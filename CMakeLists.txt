@@ -28,37 +28,59 @@ endif()
 # Dependencies
 # ------------------------------------------------------------------------
 add_subdirectory(third_party/liteui)     # provides liteui::liteui
-find_package(Threads REQUIRED)           # terminal reader thread (std::thread)
+find_package(Threads REQUIRED)
+
+# MSVC: source files contain UTF-8 text.  (After add_subdirectory, so it only
+# applies to litepaint's own targets, not to liteui's.)
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
 
 # ------------------------------------------------------------------------
-# Shared settings for every litepaint target (app + tests)
+# Sources  (see docs/architecture.md)
+# ------------------------------------------------------------------------
+# Every .cpp under src/ is picked up on the next CMake configure.
+#   src/core/ and src/io/  ->  litepaint_core   (never includes liteui.hpp,
+#                                                shared by the app and the tests)
+#   everything else         ->  the litepaint executable (src/main.cpp is the
+#                                only file that defines LITEUI_IMPLEMENTATION)
+file(GLOB_RECURSE LITEPAINT_ALL_SOURCES CONFIGURE_DEPENDS
+     RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} src/*.cpp)
+
+set(LITEPAINT_CORE_SOURCES ${LITEPAINT_ALL_SOURCES})
+list(FILTER LITEPAINT_CORE_SOURCES INCLUDE REGEX "^src/(core|io)/")
+
+set(LITEPAINT_APP_SOURCES ${LITEPAINT_ALL_SOURCES})
+list(FILTER LITEPAINT_APP_SOURCES EXCLUDE REGEX "^src/(core|io)/")
+
+# `src/` is the include root: #include "ui/widgets/button.hpp".
+# Modules are header-only to start with, so this library has no sources yet and
+# is an INTERFACE target; it becomes a STATIC library by itself as soon as a
+# .cpp appears under src/core/ or src/io/.
+if(LITEPAINT_CORE_SOURCES)
+    add_library(litepaint_core STATIC ${LITEPAINT_CORE_SOURCES})
+    target_include_directories(litepaint_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+else()
+    add_library(litepaint_core INTERFACE)
+    target_include_directories(litepaint_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+endif()
+
+# ------------------------------------------------------------------------
+# Settings shared by the app target
 # ------------------------------------------------------------------------
 add_library(litepaint_settings INTERFACE)
 target_link_libraries(litepaint_settings INTERFACE liteui::liteui Threads::Threads)
 
 if(MSVC)
-    # /utf-8: main.cpp contains UTF-8 text.  /bigobj: one huge translation unit.
-    target_compile_options(litepaint_settings INTERFACE /utf-8 /bigobj)
-endif()
-
-if(WIN32)
-    # Integrated terminal uses ConPTY (Windows 10 1809+).
-    target_compile_definitions(litepaint_settings INTERFACE
-        _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000006)
-elseif(NOT APPLE)
-    # forkpty() lives in libutil on older glibc (merged into libc since 2.34).
-    find_library(LITEPAINT_UTIL_LIBRARY util)
-    if(LITEPAINT_UTIL_LIBRARY)
-        target_link_libraries(litepaint_settings INTERFACE ${LITEPAINT_UTIL_LIBRARY})
-    endif()
+    # /bigobj: main.cpp compiles the whole liteui implementation in one object.
+    target_compile_options(litepaint_settings INTERFACE /bigobj)
 endif()
 
 # ------------------------------------------------------------------------
 # Application
 # ------------------------------------------------------------------------
-# The whole editor is the single translation unit src/main.cpp.
-add_executable(litepaint src/main.cpp)
-target_link_libraries(litepaint PRIVATE litepaint_settings)
+add_executable(litepaint ${LITEPAINT_APP_SOURCES})
+target_link_libraries(litepaint PRIVATE litepaint_core litepaint_settings)
 
 # Windows: embed the icon (Explorer, taskbar, Alt-Tab) if the resource exists.
 if(WIN32)
@@ -146,8 +168,10 @@ if(LITEPAINT_TESTS)
         endif()
     endfunction()
 
-    # ---- litepaint_test: ONE TU (tests/litepainttests.cpp) that #includes
-    # src/main.cpp and every tests/cases/*.inc ----
+    # ---- litepaint_test: tests/litepainttests.cpp #includes every
+    # tests/cases/*.inc.  It covers src/core/, src/io/ and app/app_state.hpp,
+    # none of which include liteui.hpp, so it links litepaint_core only: no
+    # window and no liteui implementation are built for the tests. ----
     # To add a test: create tests/cases/<name>.inc and #include it from
     # tests/litepainttests.cpp.  Nothing to change here.
     file(GLOB LITEPAINT_CASES CONFIGURE_DEPENDS
@@ -156,18 +180,16 @@ if(LITEPAINT_TESTS)
 
     add_executable(litepaint_test tests/litepainttests.cpp ${LITEPAINT_CASES})
     target_include_directories(litepaint_test PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    # litepainttests.cpp pulls in src/main.cpp, which defines LITEUI_IMPLEMENTATION.
     target_link_libraries(litepaint_test PRIVATE
-        litepaint_settings Catch2::Catch2WithMain)
+        litepaint_core Catch2::Catch2WithMain)
     source_group("cases" FILES ${LITEPAINT_CASES})
 
     set(_catch_env "")
-    litepaint_enable_sanitizers(litepaint_test _catch_env NO_LEAK_CHECK)
+    litepaint_enable_sanitizers(litepaint_test _catch_env)
 
     # CTest names: litepaint_<Catch2 test case name>.  Catch2 tags become labels:
-    #   ctest -L syntax        ctest -L terminal
+    #   ctest -L viewport      ctest -L io      ctest -L drawing
     set(_catch_props TIMEOUT 120)
     if(_catch_env)
         list(APPEND _catch_props ENVIRONMENT "${_catch_env}")

@@ -1,24 +1,27 @@
-// The single translation unit of the litecode test executable (litecode_test).
-//
-// The whole application lives in src/main.cpp (it also defines
-// LITEUI_IMPLEMENTATION), so the tests simply #include it: every class and
-// helper in it is then directly testable. main() is renamed so that the
-// Catch2WithMain library's own main() is the one that runs.
-//
-// To add a test file: create tests/cases/<name>.inc and add an #include below.
-// Nothing else needs to change (CMake globs tests/cases/*.inc so edits trigger
-// a rebuild).
-
-#include <catch2/catch_approx.hpp>
+// Tests cover core/, io/ and app/app_state.hpp only: none of them include
+// liteui.hpp, so no window is needed. One .inc file per domain in cases/.
 #include <catch2/catch_test_macros.hpp>
 
-// Do not define main() twice: Catch2WithMain provides the real one.
-#define main litecode_app_main
-#include "../src/main.cpp"
-#undef main
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <sstream>
+#include <string>
 
-// |x - v| <= tol (absolute). Use: CHECK(x == within(v, tol));
-inline Catch::Approx within(double v, double tol) {
-  return Catch::Approx(v).margin(tol).epsilon(0.0);
-}
+#include "app/app_state.hpp"
+#include "core/brush/brush.hpp"
+#include "core/document/drawing.hpp"
+#include "core/notice/notice.hpp"
+#include "core/viewport/viewport.hpp"
+#include "io/file_name.hpp"
+#include "io/litepaint_file.hpp"
 
+namespace
+{
+bool near(float a, float b, float eps = 0.01f) { return std::fabs(a - b) <= eps; }
+} // namespace
+
+#include "cases/drawing.inc"
+#include "cases/viewport.inc"
+#include "cases/litepaint_file.inc"
+#include "cases/app_state.inc"

@@ -1,0 +1,53 @@
+#pragma once
+#include <functional>
+#include <string>
+#include "liteui.hpp"
+#include "app/app_state.hpp"
+#include "ui/widgets/bar.hpp"
+#include "ui/widgets/size_button.hpp"
+#include "ui/widgets/swatch.hpp"
+
+// First toolbar: palette, brush sizes, and the notice / zoom readout.
+class PaletteBar
+{
+public:
+    explicit PaletteBar(AppState& state) : bar_(makeBar(48))
+    {
+        bar_.style.gap = 6;
+        for (const Rgba8& c : kPalette)
+            bar_.addChild(makeSwatch(c, state.brush));
+
+        View gap;
+        gap.style.width = Size::pixel(10);
+        gap.style.flexShrink = 0;
+        bar_.addChild(std::move(gap));
+
+        for (const BrushSize& s : kBrushSizes)
+            bar_.addChild(makeSizeButton(s.diameter, s.width, state.brush));
+
+        View spacer;
+        spacer.style.flexGrow = 1;
+        bar_.addChild(std::move(spacer));
+
+        // The readout doubles as the notice line (open/save results).
+        Text status;
+        status.label = std::function<std::string()>(
+            [&state]
+            {
+                std::string n = state.notice.current();
+                if (!n.empty())
+                    return n;
+                return std::to_string(static_cast<int>(state.viewport.zoom() * 100.0f + 0.5f)) + "%";
+            });
+        status.fontSize = 14;
+        status.color = Color{200, 200, 200};
+        bar_.addChild(status);
+    }
+    PaletteBar(const PaletteBar&) = delete;
+    PaletteBar& operator=(const PaletteBar&) = delete;
+
+    View& view() { return bar_; }
+
+private:
+    View bar_;
+};
