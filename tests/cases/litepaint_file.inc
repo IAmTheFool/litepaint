@@ -78,3 +78,190 @@ TEST_CASE("baseName handles both separators", "[io]")
     REQUIRE(baseName("/a/b/pic.litepaint") == "pic.litepaint");
     REQUIRE(baseName("pic.litepaint") == "pic.litepaint");
 }
+
+TEST_CASE("litepaint file round trip keeps the alpha of translucent strokes and shapes", "[io]")
+{
+    Drawing a;
+    a.addStroke(Stroke{{Point{1, 2}, Point{30, 40}}, Rgba8{10, 20, 30, 128}, 6.0f});
+    a.addStroke(Stroke{shape::rectPoints(shape::Box{0, 0, 50, 25}), Rgba8{200, 0, 0, 13}, 2.0f});
+    std::stringstream ss;
+    litepaint::write(ss, a);
+    Drawing b;
+    REQUIRE(litepaint::read(ss, b));
+    REQUIRE(b.strokes().size() == 2);
+    REQUIRE(b.strokes()[0].color == Rgba8{10, 20, 30, 128});
+    REQUIRE(b.strokes()[1].color.a == 13);
+    REQUIRE(b.strokes()[1].pts.size() == 5);
+}
+
+// ---- format lock (Step 10) ----
+
+TEST_CASE("litepaint writes exactly the documented text", "[io]")
+{
+    Drawing d;
+    d.setSize(640, 480);
+    d.addStroke(Stroke{{Point{1.5f, 2.0f}, Point{3.0f, 4.25f}}, Rgba8{10, 20, 30, 255}, 4.0f});
+    std::ostringstream out;
+    litepaint::write(out, d);
+    REQUIRE(out.str() == "LITEPAINT2\n640 480\n1\n10 20 30 255 4 2\n1.5 2\n3 4.25\n");
+}
+
+TEST_CASE("litepaint writes an empty page as just the header", "[io]")
+{
+    const Drawing d;
+    std::ostringstream out;
+    litepaint::write(out, d);
+    REQUIRE(out.str() == "LITEPAINT2\n816 1056\n0\n");
+}
+
+TEST_CASE("litepaint reads the documented text", "[io]")
+{
+    std::istringstream in("LITEPAINT2\n640 480\n1\n10 20 30 255 4 2\n1.5 2\n3 4.25\n");
+    Drawing d;
+    REQUIRE(litepaint::read(in, d));
+    REQUIRE(d.width() == 640);
+    REQUIRE(d.height() == 480);
+    REQUIRE(d.strokes().size() == 1);
+    REQUIRE(d.strokes()[0].pts[1].y == 4.25f);
+    REQUIRE(d.strokes()[0].width == 4.0f);
+}
+
+TEST_CASE("litepaint round trip is exact for awkward floats", "[io]")
+{
+    Drawing a;
+    a.setSize(8192, 8192);
+    a.addStroke(Stroke{{Point{0.1f, 1.0f / 3.0f}, Point{1234.5678f, 8191.99f}, Point{-0.0001f, 1e-7f},
+                        Point{3.4e10f, -2.5e-3f}},
+                       Rgba8{1, 2, 3, 4}, 0.7f});
+    std::stringstream ss;
+    litepaint::write(ss, a);
+    Drawing b;
+    REQUIRE(litepaint::read(ss, b));
+    const Stroke& x = a.strokes()[0];
+    const Stroke& y = b.strokes()[0];
+    REQUIRE(y.pts.size() == x.pts.size());
+    for (size_t i = 0; i < x.pts.size(); ++i)
+    {
+        REQUIRE(y.pts[i].x == x.pts[i].x); // bit-exact, not just close
+        REQUIRE(y.pts[i].y == x.pts[i].y);
+    }
+    REQUIRE(y.width == x.width);
+    REQUIRE(y.color == x.color);
+}
+
+TEST_CASE("litepaint writing twice gives identical bytes (open and save changes nothing)", "[io]")
+{
+    Drawing a;
+    a.addStroke(Stroke{{Point{0.1f, 0.2f}, Point{99.99f, 3.3f}}, Rgba8{9, 8, 7, 200}, 2.5f});
+    std::stringstream first;
+    litepaint::write(first, a);
+    Drawing b;
+    std::stringstream copy(first.str());
+    REQUIRE(litepaint::read(copy, b));
+    std::stringstream second;
+    litepaint::write(second, b);
+    REQUIRE(second.str() == first.str());
+}
+
+TEST_CASE("litepaint reads Windows line endings", "[io]")
+{
+    std::istringstream in("LITEPAINT2\r\n320 200\r\n1\r\n1 2 3 255 4 2\r\n5 6\r\n7 8\r\n");
+    Drawing d;
+    REQUIRE(litepaint::read(in, d));
+    REQUIRE(d.width() == 320);
+    REQUIRE(d.strokes()[0].pts[1].x == 7.0f);
+}
+
+TEST_CASE("litepaint accepts the smallest and largest page", "[io]")
+{
+    for (const char* text : {"LITEPAINT2\n1 1\n0\n", "LITEPAINT2\n8192 8192\n0\n", "LITEPAINT2\n1 8192\n0\n"})
+    {
+        std::istringstream in(text);
+        Drawing d;
+        REQUIRE(litepaint::read(in, d));
+    }
+}
+
+TEST_CASE("litepaint ignores text after the last stroke", "[io]")
+{
+    std::istringstream in("LITEPAINT2\n100 100\n0\nsome trailing notes\n");
+    Drawing d;
+    REQUIRE(litepaint::read(in, d));
+}
+
+TEST_CASE("litepaint rejects non-finite numbers and leaves the drawing alone", "[io]")
+{
+    Drawing d;
+    d.addStroke(Stroke{{Point{1, 1}, Point{2, 2}}, Rgba8{}, 1.0f});
+    const unsigned rev = d.revision();
+    for (const char* bad : {"LITEPAINT2\n100 100\n1\n1 2 3 255 nan 1\n5 5\n", "LITEPAINT2\n100 100\n1\n1 2 3 255 inf 1\n5 5\n",
+                            "LITEPAINT2\n100 100\n1\n1 2 3 255 4 1\nnan 5\n", "LITEPAINT2\n100 100\n1\n1 2 3 255 4 1\n5 inf\n"})
+    {
+        std::istringstream in(bad);
+        REQUIRE_FALSE(litepaint::read(in, d));
+    }
+    REQUIRE(d.revision() == rev);
+}
+
+TEST_CASE("litepaint clamps out-of-range colors on read", "[io]")
+{
+    std::istringstream in("LITEPAINT2\n100 100\n1\n-5 300 128 999 4 1\n5 5\n");
+    Drawing d;
+    REQUIRE(litepaint::read(in, d));
+    REQUIRE(d.strokes()[0].color == Rgba8{0, 255, 128, 255});
+}
+
+TEST_CASE("litepaint writes a non-finite coordinate as 0 so the file stays readable", "[io]")
+{
+    Drawing a;
+    a.addStroke(Stroke{{Point{std::nanf(""), 1.0f}, Point{2.0f, 3.0f}}, Rgba8{}, 1.0f});
+    std::stringstream ss;
+    litepaint::write(ss, a);
+    Drawing b;
+    REQUIRE(litepaint::read(ss, b));
+    REQUIRE(b.strokes()[0].pts[0].x == 0.0f);
+    REQUIRE(b.strokes()[0].pts[1].x == 2.0f);
+}
+
+TEST_CASE("litepaint save replaces an existing file and leaves no temporary file", "[io]")
+{
+    namespace fs = std::filesystem;
+    const std::string path = (fs::temp_directory_path() / "paint_test_atomic.litepaint").string();
+    Drawing a;
+    a.addStroke(Stroke{{Point{1, 1}, Point{2, 2}}, Rgba8{}, 1.0f});
+    REQUIRE(litepaint::save(a, path));
+    a.addStroke(Stroke{{Point{3, 3}, Point{4, 4}}, Rgba8{}, 1.0f});
+    REQUIRE(litepaint::save(a, path));
+    REQUIRE_FALSE(fs::exists(path + ".tmp"));
+    Drawing b;
+    REQUIRE(litepaint::load(b, path));
+    REQUIRE(b.strokes().size() == 2);
+    fs::remove(path);
+}
+
+TEST_CASE("litepaint failed save keeps the old file and returns false", "[io]")
+{
+    namespace fs = std::filesystem;
+    const std::string path = (fs::temp_directory_path() / "paint_test_atomic_fail.litepaint").string();
+    Drawing a;
+    a.addStroke(Stroke{{Point{1, 1}, Point{2, 2}}, Rgba8{}, 1.0f});
+    REQUIRE(litepaint::save(a, path));
+
+    fs::create_directory(path + ".tmp"); // the temporary file cannot be created
+    Drawing bigger;
+    bigger.addStroke(Stroke{{Point{9, 9}, Point{8, 8}}, Rgba8{}, 1.0f});
+    bigger.addStroke(Stroke{{Point{7, 7}, Point{6, 6}}, Rgba8{}, 1.0f});
+    REQUIRE_FALSE(litepaint::save(bigger, path));
+    fs::remove(path + ".tmp");
+
+    Drawing c;
+    REQUIRE(litepaint::load(c, path)); // the old file is intact
+    REQUIRE(c.strokes().size() == 1);
+    fs::remove(path);
+}
+
+TEST_CASE("litepaint save into a missing folder fails cleanly", "[io]")
+{
+    Drawing a;
+    REQUIRE_FALSE(litepaint::save(a, "/definitely/not/here/x.litepaint"));
+}

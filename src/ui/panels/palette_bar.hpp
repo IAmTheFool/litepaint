@@ -4,16 +4,18 @@
 #include "liteui.hpp"
 #include "app/app_state.hpp"
 #include "ui/widgets/bar.hpp"
+#include "ui/widgets/color_button.hpp"
 #include "ui/widgets/size_button.hpp"
 #include "ui/widgets/swatch.hpp"
 
-// First toolbar: palette, brush sizes, and the notice / zoom readout.
+// First toolbar: the color button (popup), palette, brush sizes, and the notice / zoom readout.
 class PaletteBar
 {
 public:
     explicit PaletteBar(AppState& state) : bar_(makeBar(48))
     {
         bar_.style.gap = 6;
+        bar_.addChild(makeColorButton(state)); // opens the color picker popup
         for (const Rgba8& c : kPalette)
             bar_.addChild(makeSwatch(c, state.brush));
 

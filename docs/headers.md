@@ -1,0 +1,1213 @@
+# Header reference
+
+One entry for every code file in Paint. Each says what the file is for, the ideas worth knowing before you edit it, and what it depends on. For the bigger picture of how they fit together, read [architecture.md](architecture.md) first. Tests are documented separately in [testing.md](testing.md). The file format has its own page, [file-format.md](file-format.md), and known gaps are listed in [known-issues.md](known-issues.md).
+
+"No UI" means the header does not include `liteui.hpp` and can be tested alone. Everything under `src/core/` and `src/io/`, and `app/app_state.hpp`, is no-UI. Everything under `src/ui/`, plus `app/app.hpp` and `main.cpp`, needs liteui.
+
+**How an entry is laid out.** Each entry gives: what the file is for; what it **depends on** and which **test** covers it; its **constants** (name, type, value, meaning); its **types** (fields with type, default and range); and every **function** with its signature, inputs (type and valid range), return value, and details (rounding, clamping, what happens on bad input). The `**Test:**` line names the file under `tests/cases/` that covers the header, or says "none" (the `src/ui/` headers are checked by compiling against `liteui.hpp` and by running the app; `docs/manual-tests.md` lists what to check by hand).
+
+**Conventions used throughout.**
+- **Three coordinate spaces.** *Document units* are what a stroke stores. The page is `Drawing::width()` x `Drawing::height()` units, from 1 x 1 to 8192 x 8192 (a new page defaults to `kPageW` x `kPageH` = 816 x 1056, US Letter at 96 dpi), and a saved file is independent of zoom and display scale. *Logical units* are what liteui lays out and what pointer events report (canvas-local: (0, 0) is the canvas's top-left corner). *Device pixels* are physical screen pixels. `dpr` is device pixels per logical unit (1 on a 96-dpi display, 2 at 200%).
+- **Zoom is in device pixels.** `zoom` 1.0 means one document unit per physical pixel on any display, and the toolbar's "100%" is `zoom` 1.0. One document unit is `pxScale() = zoom / dpr` logical units wide.
+- **Revision counters.** `Drawing::revision()`, `Viewport::revision()` and `ToolSet::previewRevision()` are `unsigned` counters that increase on every change. The canvas repaints when any of them differs from the value it saw last frame. Compare with `!=`, never `<`: they wrap around at 2^32. There is no dirty flag for model changes. The pointer's hover position (status bar) deliberately has no revision, so moving the mouse repaints nothing.
+- **One interaction at a time.** The canvas handles one of: a tool gesture (drawing a stroke or dragging a shape), panning, or dragging a scrollbar thumb. A press while another is active is ignored.
+- **Tools.** A tool turns pointer events (in document units) into changes of the document through `Drawing`'s own operations. A gesture is `pointerDown`, any number of `pointerMove`, then one `pointerUp` or `cancel`, and all of it goes to the tool that received the press, even if the selected tool changes in between.
+- **Unsaved changes.** `AppState::dirty()` is true when the drawing's revision moved on since the last save or open. Anything that would throw work away (New, Open, a file drop, closing the window) goes through `AppState::guard()`, which asks "Save changes?" first when `dirty()`.
+- **Colors** are `Rgba8`: 8 bits per channel, straight (not premultiplied) alpha, alpha last. `core/` has no liteui `Color`; `ui/color_convert.hpp` converts. The brush's `color` is always opaque: the opacity setting is separate and is combined into the stroke's alpha when a stroke is made (`Brush::strokeColor()`).
+- **Live values.** liteui accepts a function wherever a style value or a text label is expected, and calls it every frame. Widgets use this to show state (selection outline, notice text, zoom percentage) without ever being rebuilt.
+- **Widgets are functions, panels are classes.** liteui copies a `View` when it is added to a parent, so a widget is a function returning a `View`. A class is used only where lambdas capture `this` (`RootView`, the panels), and those delete copy and move.
+- **Overlays.** A popup or dialog is a full-window `Position::Absolute` view whose `display` is read live from a flag in `AppState`. **liteui's `zIndex` is global, not per parent:** every absolute view in the tree is one layer in a single list sorted by `zIndex`, for painting and hit-testing alike, and the topmost layer that has a handler under the pointer takes the press. So an absolute view nested inside an overlay needs a *higher* `zIndex` than that overlay (see `color_popup.hpp`). The current layers: color popup 100 (its panel 101), New dialog 150, "Save changes?" dialog 200.
+- **Ownership.** `AppState` owns all state. Views and panels hold references to it (or to its parts), so `AppState` must outlive every `View` built from it and must not move. `App` declares `state_` first for that reason.
+- **Sanitizing.** The model classes do not sanitize NaN/infinity: callers pass values that came from pointer events or constants. Where an input is clamped (zoom, colors read from a file, scroll offsets, page size, brush width and opacity) the entry says so.
+
+## Contents
+
+- [Where things live](#where-things-live)
+- [Entry point and wiring](#entry-point-and-wiring)
+- [Core: basic types](#core-basic-types)
+- [Core: color](#core-color)
+- [Core: document](#core-document)
+- [Core: viewport](#core-viewport)
+- [Core: brush and notice](#core-brush-and-notice)
+- [Core: tools](#core-tools)
+- [IO](#io)
+- [UI: conversion and widgets](#ui-conversion-and-widgets)
+- [UI: panels](#ui-panels)
+- [UI: root, commands and window bindings](#ui-root-commands-and-window-bindings)
+- [Build](#build)
+
+---
+
+## Where things live
+
+Every header sits under `src/`, which is the include root, so a header is always included by its path from `src/` (for example `#include "core/viewport/viewport.hpp"`). The entries below use the path from `src/`. Header names are unique.
+
+| Folder | Files |
+|---|---|
+| `src/` | `main.cpp` |
+| `app/` | `app.hpp`, `app_state.hpp` |
+| `core/color/` | `rgba.hpp`, `hsv.hpp`, `color_picker.hpp`, `recent_colors.hpp` |
+| `core/geometry/` | `point.hpp`, `smoothing.hpp` |
+| `core/document/` | `stroke.hpp`, `drawing.hpp`, `page_size.hpp` |
+| `core/viewport/` | `viewport.hpp` |
+| `core/brush/` | `brush.hpp` |
+| `core/notice/` | `notice.hpp` |
+| `core/tools/` | `tool.hpp`, `pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `shape_geometry.hpp`, `shape_tool.hpp`, `line_tool.hpp`, `rect_tool.hpp`, `ellipse_tool.hpp`, `tool_set.hpp` |
+| `io/` | `file_name.hpp`, `litepaint_file.hpp` |
+| `ui/` | `color_convert.hpp`, `root_view.hpp`, `window_bindings.hpp`, `file_commands.hpp`, `save_flow.hpp` |
+| `ui/widgets/` | `bar.hpp`, `button.hpp`, `swatch.hpp`, `size_button.hpp`, `color_button.hpp`, `icon_button.hpp`, `tool_icons.hpp`, `slider.hpp`, `brush_preview.hpp` |
+| `ui/panels/` | `palette_bar.hpp`, `brush_bar.hpp`, `file_zoom_bar.hpp`, `info_bar.hpp`, `tool_strip.hpp`, `canvas_paint.hpp`, `canvas_panel.hpp`, `color_popup.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp` |
+| `tests/` | `litepainttests.cpp` with `cases/*.inc` (see [testing.md](testing.md)) |
+| `docs/` | `architecture.md`, `headers.md`, `testing.md`, `roadmap.md`, `file-format.md`, `known-issues.md` |
+| project root | `CMakeLists.txt`, `CMakePresets.json` |
+
+The layers, lowest first: `core`, then `io`, then `ui`, then `app`, then `main.cpp`. A header may include headers from layers below its own, never from layers above, so every "Depends on" line below points down this list. `io` depends on `core` only. The one place `app` and `ui` meet: `app/app.hpp` includes `ui/root_view.hpp` and `ui/window_bindings.hpp`, while `ui/` includes `app/app_state.hpp` (the state, which has no UI in it). `core/` and `io/` never include `liteui.hpp`.
+
+---
+
+## Entry point and wiring
+
+### `main.cpp`
+The only `.cpp` in the app. It defines `LITEUI_IMPLEMENTATION` (liteui is a single-header library: exactly one translation unit compiles its implementation), includes `liteui.hpp`, then `app/app.hpp`, and runs the app.
+
+**Depends on:** `liteui.hpp`, `app/app.hpp`. Needs UI. **Test:** none (it is `main`).
+
+**Functions**
+
+**`int main()`**: constructs an `App` on the stack and returns `app.run()`. The `#define` must come before the first `#include "liteui.hpp"` in the translation unit, so it stays the first line. Because this one file compiles all of liteui, it is also why MSVC needs `/bigobj` (see `CMakeLists.txt`).
+
+### `app/app.hpp`
+Wires the application together: state, the view tree, the window, and the window-level bindings.
+
+**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/root_view.hpp`, `ui/window_bindings.hpp`. Needs UI. **Test:** none.
+
+**Types**
+
+`class App`: members, in this order (the order is the construction order, and it matters; destruction runs in reverse, so the window goes first and the state last):
+
+| Member | Type | Meaning |
+|---|---|---|
+| `state_` | `AppState` | built first, because the UI refers to it |
+| `rootView_` | `RootView` | built second, from `state_` |
+| `ui_` | `LiteUI` | the window, built last; title "Paint", 1000 x 700 |
+
+**Functions**
+
+**`App()`**: builds `rootView_` from `state_`, creates the window, hands it the root view with `ui_.setRoot(rootView_.view())` (liteui copies the `View`, and the copy's lambdas keep pointing at `state_` and the panels), then calls `installWindowBindings(ui_, state_)`. An `App` must stay where it was constructed, because those lambdas hold references into it. It has no explicit copy or move declarations: they are unavailable because `RootView` deletes its copy operations and declares no move.
+
+**`int run()`**: blocks in the platform event loop (`ui_.run()`) until the window closes, then returns 0.
+
+### `app/app_state.hpp`
+The single source of truth: the picture, the view, the brush, the selected tool, the recent colors, the notice line, the document's title and path, the unsaved-changes state, the hover position, and the open/closed flags of the two popups. Also the file commands that tie `io/` to the state. UI code gets this by reference and changes it through these commands and through the model classes' own operations.
+
+**Depends on:** `core/brush/brush.hpp`, `core/color/recent_colors.hpp`, `core/document/drawing.hpp`, `core/document/page_size.hpp`, `core/notice/notice.hpp`, `core/tools/tool_set.hpp`, `core/viewport/viewport.hpp`, `io/file_name.hpp`, `io/litepaint_file.hpp`; std: `<cmath>`, `<functional>`, `<string>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/app_state.inc` (files, unsaved changes, status bar, remembered path), `cases/page.inc` (New and page size), `cases/tools.inc` and `cases/hsv.inc` (tool selection, popups).
+
+**Types**
+
+`struct AppState`: all public members have defaults, so `AppState state;` is ready to use. Views and panels keep references to it and to its members, so it must outlive them and must not move.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `drawing` | `Drawing` | empty, 816 x 1056 | the strokes, the page size and the undo/redo history |
+| `viewport` | `Viewport` | `Viewport{kPageW, kPageH}` | zoom, scroll and scrollbar state; kept in step with the drawing's page size by `syncViewportToDrawing()` |
+| `brush` | `Brush` | default brush | color, width and opacity of the next stroke |
+| `activeTool` | `ToolId` | `ToolId::Pen` | the selected tool |
+| `tools` | `ToolSet` | one of each tool | the tool objects (they keep state between events) |
+| `recentColors` | `RecentColors` | empty | the colors drawn with, newest first |
+| `colorPickerOpen` | `bool` | false | the color popup is showing |
+| `colorPickerOpenings` | `unsigned` | 0 | how often the popup was opened; its canvases repaint when it changes |
+| `notice` | `Notice` | no message | open/save/new results, shown in the first toolbar |
+| `title` | `std::string` | `"Untitled"` | file name of the current picture (no folder) |
+| `currentPath` | `std::string` | empty | where Save writes without asking; empty until the first save or open, and after New |
+| `savedRevision` | `unsigned` | 0 | the drawing's revision at the last save or open |
+| `newDialogOpen` | `bool` | false | the New document dialog is showing |
+| `newDialogOpenings` | `unsigned` | 0 | how often it was opened; the dialog refills its fields when it changes |
+
+Private members: `pendingAction_` (`std::function<void()>`, the action waiting for the "Save changes?" answer), and `hoverX_`, `hoverY_`, `hoverValid_` (the pointer over the canvas).
+
+**Functions: tools and popups**
+
+**`Tool& currentTool()`**: `tools.get(activeTool)`.
+
+**`void openColorPicker()` / `void closeColorPicker()`**: set `colorPickerOpen`; opening also increments `colorPickerOpenings`.
+
+**`void openNewDialog()` / `void closeNewDialog()`**: the same for `newDialogOpen` and `newDialogOpenings`.
+
+**Functions: status bar**
+
+**`void setHover(float x, float y)` / `void clearHover()` / `bool hoverValid() const`**: where the pointer is over the canvas, in the **canvas's own coordinates** (what pointer events report), or nothing. It is stored that way, not as a document point, so the shown position stays right while the view zooms or scrolls under a still pointer. Hover has no revision and never repaints the canvas.
+
+**`Point hoverDoc() const`**: `viewport.toDoc` of the stored position. Meaningful only when `hoverValid()`.
+
+**`std::string cursorText() const`**: empty when there is no hover; otherwise `"x, y"`, the pixel under the pointer: each coordinate is `floor` of the document coordinate (so the page's top-left pixel is `0, 0`, and a point half a unit above the page is `-1`). Outside the page the numbers are negative or past the size; it is not clamped.
+
+**`std::string zoomText() const`**: `lround(viewport.zoom() x 100)` and `%`, for example `75%`.
+
+**`std::string statusText() const`**: `"* title  -  W x H px  -  Z%  -  N strokes"`. The `* ` is there only while `dirty()`. W and H are the drawing's page size. N is `drawing.strokes().size()`, with `1 stroke` in the singular. Separators are two spaces, a hyphen, two spaces. It does not contain the cursor position.
+
+**Functions: unsaved changes**
+
+**`bool dirty() const`**: `drawing.revision() != savedRevision`. An undo past the save point is a change. Redoing back to the saved picture still counts as dirty, because revisions only grow; it asks once too often, never once too rarely. Clear, a page-size change and every other drawing change count too.
+
+**`void markSaved()`**: `savedRevision = drawing.revision()`. `openFile`, `saveFile` and `newDocument` call it on success.
+
+**`void guard(std::function<void()> action)`**: runs `action` at once when `dirty()` is false. Otherwise it stores it as the pending action (the "Save changes?" dialog then shows, because `askingToSave()` is true). A newer guarded action **replaces** one that is still waiting, so closing the window is never swallowed by an earlier question.
+
+**`bool askingToSave() const`**: a guarded action is waiting.
+
+**`void proceed()`**: takes the pending action (if any), clears it and runs it. Called for "Don't save", and for "Save" once the save worked. Does nothing when nothing is pending.
+
+**`void cancelPending()`**: drops the pending action without running it.
+
+**Functions: documents and files**
+
+**`void syncViewportToDrawing()`**: `viewport.setDocSize(drawing.width(), drawing.height())`. Call it after anything that can change the page size.
+
+**`void newDocument(int width, int height)`**: `drawing.reset(width, height)` (sizes clamped to 1..8192, no undo history), re-fits the view, sets `title` to `"Untitled"`, clears `currentPath`, marks the document saved, and sets the notice `New W x H document`. It does not ask anything: callers go through `guard()` first.
+
+**`bool openFile(const std::string& path)`**
+- Input: a file path (any string; need not exist).
+- Returns: true if the file was read.
+- Details: on success the drawing (strokes **and page size**) is replaced, the view is re-fitted to the new page, the document is marked saved, `currentPath` becomes `path`, `title` becomes the file's base name and the notice says `Opened <n>`. On failure (missing file, wrong magic, bad page size, truncated data) the drawing, `title`, `currentPath` and the dirty state are untouched and the notice says `Could not open <n>`. `<n>` is the base name, never the full path. Loading replaces the strokes and clears the redo history; Undo afterwards removes the loaded strokes one by one.
+
+**`bool saveFile(const std::string& path)`**
+- Input: a destination path.
+- Returns: true if the file was written.
+- Details: on success the document is marked saved, `currentPath` becomes `path`, `title` becomes the base name and the notice says `Saved <n>`; on failure the notice says `Could not save <n>` and `title`, `currentPath` and the dirty state are unchanged. Writing is atomic (see `io/litepaint_file.hpp`).
+
+**`bool saveToCurrent()`**: `saveFile(currentPath)`, or false with nothing written when `currentPath` is empty (the caller then asks where; see `ui/file_commands.hpp`). A new document therefore never overwrites an earlier file by accident.
+
+**`void openDroppedGuarded(const std::vector<std::string>& paths)`**: `guard` + `openDropped`. This is what the canvas and the window use for a file drop. (A dropped file that turns out not to be a `.litepaint` file still gets the "Save changes?" question first when dirty.)
+
+**`void openDropped(const std::vector<std::string>& paths)`**
+- Input: the paths from a file drop. An **empty** list means text (not files) was dropped.
+- Details: empty list: notice `Drop a .litepaint file, not text`. Otherwise it tries the paths in order with `openFile` and stops at the first that loads (that file's `Opened <n>` notice stays; earlier failures' notices are overwritten). If none loads and there was more than one path, the notice becomes `None of the N dropped files could be opened`; with exactly one path, that file's own `Could not open <n>` notice stays.
+
+---
+
+## Core: basic types
+
+### `core/color/rgba.hpp`
+`core/` cannot use liteui's `Color`, so strokes and the brush use this plain 8-bit RGBA type; `ui/color_convert.hpp` converts at the boundary.
+
+**Depends on:** `<cstdint>`. No UI. **Test:** used by every case in `cases/drawing.inc`; compared with `==` throughout.
+
+**Types**
+
+`struct Rgba8` (aggregate; `Rgba8{r, g, b, a}` works)
+
+| Field | Type | Default | Range |
+|---|---|---|---|
+| `r`, `g`, `b` | `uint8_t` | 0 | 0..255 |
+| `a` | `uint8_t` | 255 | 0 (transparent)..255 (opaque), straight alpha |
+
+`Rgba8{}` is opaque black. `operator==` is a defaulted `constexpr` friend: it compares all four fields, so two colors that differ only in alpha are different. There is no ordering and no hash.
+
+### `core/geometry/point.hpp`
+**Depends on:** nothing. No UI. **Test:** none of its own (used by `drawing.inc` and `viewport.inc`).
+
+**Types**
+
+`struct Point { float x = 0, y = 0; }`: an aggregate, so `Point{x, y}` works. The meaning of the coordinates depends on who uses it: strokes store points in document units, and `Viewport::toDoc` returns document units. It has no operators.
+
+### `core/geometry/smoothing.hpp`
+How a stroke's sampled points become a path for drawing. The stored points never change (the file and undo are untouched); only the way they are replayed does.
+
+Raw samples drawn as straight segments show corners where the pointer was sampled coarsely. Instead the path runs through the **midpoints** of consecutive points as quadratic curves, with each sampled point as the control point (the usual "midpoint smoothing"). It is smooth where the samples bend a little, never leaves the bounding box of the samples, and starts and ends exactly on the first and last point. A vertex that turns **sharply stays a corner**, so the corners of a rectangle (and a deliberate V in a freehand stroke) are not rounded off.
+
+**Depends on:** `core/geometry/point.hpp`, `<cmath>`, `<vector>`. No UI. **Test:** `cases/smoothing.inc`.
+
+**Constants**
+
+| Name | Type | Value | Meaning |
+|---|---|---|---|
+| `kCornerTurnDegrees` | `inline constexpr float` | 60 | a turn of more than this at a vertex stays a corner (a straight segment); 45 degrees is smooth, 90 is sharp |
+
+**Functions**
+
+**`template <class PathSink> void smoothPath(const std::vector<Point>& pts, PathSink& sink)`**
+- Input: the stroke's points and a sink with `moveTo(Point)`, `lineTo(Point)` and `quadTo(Point control, Point to)`. It does not allocate.
+- Details: nothing is emitted for fewer than 2 points (a dot is not a path). Otherwise: `moveTo(pts[0])`; then for each interior point `i`, either `lineTo(pts[i])` when the turn there is a corner, or `quadTo(pts[i], midpoint(pts[i], pts[i+1]))`; and finally `lineTo(pts[last])`. Two points are therefore one straight line. A repeated point (zero-length segment) has no direction and is never a corner. The turn is measured as the angle between the incoming and the outgoing segment.
+- The canvas calls it through a small adapter around `CanvasContext` (see `canvas_paint.hpp`). The ellipse tool's 65-point outline has turns of about 6 degrees, so it gets smoother; a rectangle's 90-degree corners stay sharp.
+
+---
+
+## Core: color
+
+### `core/color/hsv.hpp`
+Hue/saturation/value, and hex text, for the color picker.
+
+**Depends on:** `core/color/rgba.hpp`, `<algorithm>`, `<cmath>`, `<cstdint>`, `<optional>`, `<string>`, `<string_view>`. No UI. **Test:** `cases/hsv.inc`.
+
+**Types**
+
+`struct Hsv { float h = 0, s = 0, v = 0; }`: `h` in degrees (any value; it wraps on conversion), `s` and `v` from 0 to 1.
+
+**Functions**
+
+**`Hsv toHsv(const Rgba8& c)`**: alpha is ignored. A gray, black or white has `s` = 0 and `h` = 0 (its hue is undefined, so 0 is picked). `v` = the largest channel / 255; `s` = (max - min) / max. Hue is in `0..360`.
+
+**`Rgba8 toRgba(const Hsv& hsv, uint8_t alpha = 255)`**: `h` is wrapped into `0..360` (360 is red again, -60 is 300), `s` and `v` are clamped to `0..1`. Each channel is rounded half up, once, at the end. Alpha is the given value. For every `Rgba8`, `toRgba(toHsv(c))` gives `c` back exactly (checked for every gray and a grid of colors).
+
+**`std::string toHex(const Rgba8& c)`**: `"#RRGGBB"`, upper-case; alpha is not written.
+
+**`std::optional<Rgba8> parseHex(std::string_view text)`**: reads `#RRGGBB`, `RRGGBB`, `#RGB` or `RGB`, any case, with spaces around ignored; the 3-digit form doubles each digit (`#F08` is `#FF0088`). Anything else (empty, wrong length, a non-hex character, `##...`, an inner space, `0x...`) gives nullopt. Alpha is 255.
+
+### `core/color/color_picker.hpp`
+The state behind the color picker popup and the maths from pointer positions to values. It keeps **HSV**, not just RGB, because a gray or black has no hue: dragging to a corner must not throw away where the hue bar was.
+
+**Depends on:** `core/color/hsv.hpp`, `<algorithm>`. No UI. **Test:** `cases/hsv.inc`.
+
+**Types**
+
+`class ColorPicker`: private state is the `Hsv` (starts at 0, 0, 0) and a revision counter.
+
+**Functions**
+
+**`const Hsv& hsv() const`**, **`Rgba8 color() const`** (`toRgba(hsv)`), **`unsigned revision() const`** (bumped by every change, so a view repaints by comparing it).
+
+**`void follow(const Rgba8& c)`**: follows a color changed elsewhere (a swatch, the hex field, a recent color). If the current HSV already gives the same red, green and blue (alpha is not compared) nothing changes and the revision is not bumped, which keeps the hue of a gray or black. Otherwise the HSV becomes `toHsv(c)`.
+
+**`void setHue(float h)`**: clamped to `0..360`. **`void setSaturationValue(float s, float v)`**: each clamped to `0..1`. Both bump the revision.
+
+**`void pickSquare(float x, float y, float w, float h)`**: a pointer at (x, y) inside a w x h saturation/value square: saturation = x / w (grows to the right), value = 1 - y / h (grows upward). Positions outside are clamped to the edge. A square with `w` or `h` <= 0 is ignored (no change, no revision bump).
+
+**`void pickHue(float x, float w)`**: a pointer at x on a hue bar of width w: hue = x / w x 360, clamped to `0..360`. `w` <= 0 is ignored.
+
+### `core/color/recent_colors.hpp`
+The colors most recently drawn with.
+
+**Depends on:** `core/color/rgba.hpp`, `<algorithm>`, `<cstddef>`, `<vector>`. No UI. **Test:** `cases/hsv.inc`.
+
+**Constants:** `RecentColors::kMax` (`static constexpr size_t`) = 10.
+
+**Types:** `class RecentColors`: a list of `Rgba8`, newest first, no duplicates.
+
+**Functions**
+
+**`const std::vector<Rgba8>& colors() const`**: the list. Empty at first. Invalidated by `use`.
+
+**`void use(const Rgba8& c)`**: puts `c` at the front. If it is already first nothing changes; if it is elsewhere it moves to the front (no duplicate); past `kMax` entries the oldest falls off. Colors are compared with `==`, alpha included. The canvas calls it at the start of every gesture of a tool whose `usesColor()` is true, with the brush's picked (opaque) color, not the translucent stroke color.
+
+---
+
+## Core: document
+
+### `core/document/stroke.hpp`
+One pen stroke, in document units (not scaled by zoom).
+
+**Depends on:** `core/color/rgba.hpp`, `core/geometry/point.hpp`, `<vector>`. No UI. **Test:** `cases/drawing.inc`.
+
+**Types**
+
+`struct Stroke` (aggregate: `Stroke{{p}, color, width}` builds a one-point stroke)
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `pts` | `std::vector<Point>` | empty | the sampled pointer positions, in document units |
+| `color` | `Rgba8` | opaque black | stroke color |
+| `width` | `float` | 1.0 | pen width in document units (it scales with zoom). Not validated |
+
+How it is drawn (`ui/panels/canvas_paint.hpp`): an empty `pts` is skipped; one point is a filled dot of diameter `width`; two or more points are a polyline with round caps and round joins.
+
+### `core/document/drawing.hpp`
+The picture: the page size and an ordered list of strokes, with undo and redo. Every change bumps `revision()`, so a view can repaint by comparing revisions instead of every handler remembering a dirty flag.
+
+**Depends on:** `core/color/rgba.hpp`, `core/document/stroke.hpp`, `<algorithm>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/drawing.inc`, `cases/page.inc`.
+
+**Constants**
+
+| Name | Type | Value | Meaning |
+|---|---|---|---|
+| `kPageW` | `inline constexpr float` | 816 | the **default** page width in document units (8.5 in at 96 dpi) |
+| `kPageH` | `inline constexpr float` | 1056 | the default page height (11 in at 96 dpi) |
+| `kMinPageSize` | `inline constexpr int` | 1 | smallest page width or height |
+| `kMaxPageSize` | `inline constexpr int` | 8192 | largest page width or height |
+| `kPageColor` | `inline constexpr Rgba8` | `{255, 255, 255, 255}` | the page's color; the eraser paints with it until we adds real transparency, and the canvas fills the page with it |
+
+**Types**
+
+`class Drawing`: private state is the stroke list, a redo stack (also a list of strokes), the page `width_` and `height_` (816 x 1056), an "a stroke is open" flag, and the revision counter. Undo works on whole strokes. Both histories are unbounded. A shape (line, rectangle, ellipse) and an eraser stroke are ordinary strokes.
+
+**Functions**
+
+**`const std::vector<Stroke>& strokes() const`**: the strokes, oldest first. The reference is invalidated by any change; do not hold it across calls that modify the drawing.
+
+**`int width() const` / `int height() const`**: the page size in document units, always within `kMinPageSize..kMaxPageSize`.
+
+**`unsigned revision() const`**: starts at 0. It increases on `beginStroke`, on `extendStroke` **only when a point was actually added**, on `addStroke`, on `clear`, on `setStrokes`, on `setDocument` and `reset`, on `setSize` **only when the size changed**, and on a successful `undo` or `redo`. `endStroke` does not change it.
+
+**`bool strokeOpen() const`**: true between `beginStroke` and `endStroke`.
+
+**`bool canUndo() const` / `bool canRedo() const`**: `canUndo` is true when no stroke is open and there is at least one stroke; `canRedo` is true when no stroke is open and the redo stack is not empty. So Undo and Redo do nothing while a stroke is being drawn.
+
+**`void beginStroke(Point p, Rgba8 color, float width)`**
+- Inputs: the first point (document units), the color (with the opacity already in its alpha), the width (document units; no validation).
+- Details: discards the redo history, appends a stroke containing just `p`, marks it open.
+
+**`bool extendStroke(Point p, float minDist)`**
+- Inputs: the next point and the minimum spacing, both in document units.
+- Returns: true if the point was added. False if no stroke is open, or if `p` is closer to the stroke's last point than `minDist` (the comparison is `dx² + dy² < minDist²`, so a point exactly `minDist` away is accepted, and `minDist` 0 accepts every point).
+- The pen passes `kPenMinSpacing / pxScale()` so points are at least about 1.5 logical pixels apart at any zoom.
+
+**`void endStroke()`**: closes the open stroke. Harmless when none is open. Does not change the revision.
+
+**`void addStroke(Stroke stroke)`**: adds a finished stroke in one step (the shape tools use this): one undo step, the redo history is discarded, no stroke is left open, one revision bump. (Pushing a 65-point ellipse through `beginStroke`/`extendStroke` would cost 65 bumps.)
+
+**`void clear()`**: removes all strokes and the redo history and closes any open stroke. The page size is kept. **Not undoable.** The revision changes even if the drawing was already empty.
+
+**`void setStrokes(std::vector<Stroke> strokes)`**: replaces the strokes only (the page size is kept), clears the redo history, closes any open stroke, bumps the revision.
+
+**`void setDocument(std::vector<Stroke> strokes, int width, int height)`**: replaces strokes **and** page size together (used by Open), clears the redo history, closes any open stroke, bumps the revision. The sizes are clamped to `kMinPageSize..kMaxPageSize`.
+
+**`void reset(int width, int height)`**: `setDocument({}, width, height)`: an empty page of that size with no undo or redo history (used by New).
+
+**`void setSize(int width, int height)`**: changes the page size (clamped) and **keeps every stroke**; strokes outside a smaller page are kept but cut off when drawn. Not undoable. Does nothing, and does not bump the revision, when the size is already that.
+
+**`bool undo()` / `bool redo()`**: return false and do nothing when `canUndo()` / `canRedo()` is false. `undo` moves the newest stroke onto the redo stack; `redo` moves it back (the same stroke, same points). Both bump the revision on success.
+
+### `core/document/page_size.hpp`
+The page sizes the New dialog offers, and reading a size the user typed.
+
+**Depends on:** `core/document/drawing.hpp`, `<array>`, `<optional>`, `<string_view>`. No UI. **Test:** `cases/page.inc`.
+
+**Constants**
+
+| Name | Type | Value | Meaning |
+|---|---|---|---|
+| `kPagePresets` | `inline constexpr std::array<PagePreset, 4>` | Letter 816 x 1056, A4 794 x 1123, HD 1920 x 1080, Square 1024 x 1024 | the preset buttons of the New dialog, in order. Letter equals the default page |
+
+**Types:** `struct PagePreset { const char* name; int width, height; }`.
+
+**Functions**
+
+**`std::optional<int> parsePageSize(std::string_view text)`**: reads a page width or height: whole decimal digits only, spaces around them ignored, from `kMinPageSize` to `kMaxPageSize`. Leading zeros are fine (`0042` is 42). Anything else gives nullopt: empty, `0`, `8193`, more than 5 digits, a sign (`-5`, `+5`), a decimal point or exponent (`3.5`, `1e3`), a letter, an inner space, a non-ASCII digit.
+
+---
+
+## Core: viewport
+
+### `core/viewport/viewport.hpp`
+Zoom, scrolling and scrollbar math for a page shown in a canvas. Pure arithmetic: no liteui, so it is unit-tested without a window. The canvas panel feeds it three things (its size, the display scale, pointer positions) and reads back the geometry to paint.
+
+**Units.** `zoom` is device pixels per document unit (1.0 is pixel-exact on any display, and the toolbar's "100%"). `dpr` is device pixels per logical unit, reported by the canvas on paint. `pxScale() = zoom / dpr` is logical units per document unit. `scrollX/Y` are the top-left of the visible part in zoomed-content logical units.
+
+The scrollable **content** is the page plus `kViewMargin` on every side. On an axis where the content fits in the view it is centered and that axis's scroll stays 0; on an axis where it does not, a scrollbar appears and the scroll runs from 0 to a maximum.
+
+**Depends on:** `core/geometry/point.hpp`, `<algorithm>`, `<cmath>`. No UI. **Test:** `cases/viewport.inc`, `cases/page.inc` (page-size changes).
+
+**Constants**
+
+| Name | Type | Value | Meaning |
+|---|---|---|---|
+| `kViewMargin` | `inline constexpr float` | 24 | backdrop margin around the page, in logical units. It does not scale with zoom |
+| `kMinZoom` | `inline constexpr float` | 0.05 | smallest zoom (5%) |
+| `kMaxZoom` | `inline constexpr float` | 32 | largest zoom (3200%) |
+| `kWheelZoomStep` | `inline constexpr float` | 1.1 | zoom factor per wheel notch |
+| `kButtonZoomStep` | `inline constexpr float` | 1.25 | zoom factor per Zoom -/+ button or Ctrl+=/Ctrl+- |
+| `kScrollbarSize` | `inline constexpr float` | 12 | scrollbar thickness in logical units. Must equal liteui's `kScrollbarThickness`; a `static_assert` in `ui/panels/canvas_paint.hpp` checks it |
+| `kMinThumbLen` | `inline constexpr float` | 24 | shortest scrollbar thumb |
+
+**Types**
+
+`struct ViewGeometry`: derived sizes, recomputed by `geometry()`. All fields start at 0 / false.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `cw`, `ch` | `float` | zoomed content size: page size x `pxScale()` + 2 x `kViewMargin` |
+| `vbar`, `hbar` | `bool` | whether the vertical / horizontal scrollbar is showing |
+| `availW`, `availH` | `float` | the view minus the scrollbars that are showing: the area the page is drawn in |
+| `offX`, `offY` | `float` | centering offset on an axis where the content fits (0 on an overflowing axis) |
+| `maxX`, `maxY` | `float` | largest scroll offset on each axis (0 when the content fits) |
+
+`struct Thumb { float pos = 0; float len = 0; }`: a scrollbar thumb's start and length along its track, in logical units.
+
+`enum class ViewDrag { None, Pan, VThumb, HThumb }`: what the pointer is currently dragging.
+
+`class Viewport`: construct with `Viewport(float docW, float docH)`, the page size in document units (must be greater than 0, not checked). The page size can change later with `setDocSize`. Private state: `zoom_` (1.0), `dpr_` (1.0, plus a flag for "has been reported", false), `scrollX_`, `scrollY_`, `viewW_`, `viewH_` (0), a pending-fit flag (true), the drag state (`None`) with its press position and the scroll at the press, and the revision counter (0).
+
+**Functions: reading state**
+
+**`float zoom()`, `dpr()`, `scrollX()`, `scrollY()`, `viewW()`, `viewH()`, `docW()`, `docH()`**: plain accessors (`docW`/`docH` are the page size the viewport was told about).
+
+**`ViewDrag drag() const`**: the active drag, `None` when idle.
+
+**`unsigned revision() const`**: bumped by every function below that changes zoom, scroll, view size or dpr (each entry says when).
+
+**`float pxScale() const`**: `zoom / dpr`, logical units per document unit.
+
+**`ViewGeometry geometry() const`**
+- Returns: the derived sizes for the current state.
+- Details: whether a bar shows depends on the other bar (a bar takes space from the other axis), so it is settled in two passes. A bar appears only when the content exceeds the available size by more than 0.5, so float rounding does not make a bar flicker when the page exactly fits. Content smaller than the view is centered (`offX` = half the spare width, never negative). Before the first layout (view 0 x 0) both bars report true; nothing is drawn then.
+
+**`Point toDoc(float x, float y) const`**
+- Inputs: a canvas-local position in logical units, any value.
+- Returns: the document-unit point under it: `(x + scrollX - offX - kViewMargin) / pxScale()`, and the same for y. It is **not** clamped to the page: over the margin or the backdrop it returns values below 0 or above the page size.
+- Mirrors where the canvas puts the page, except for the device-pixel rounding the canvas applies (under one device pixel).
+
+**Functions: zoom**
+
+**`void zoomAbout(float newZoom, float ax, float ay)`**
+- Inputs: the new zoom (clamped to `kMinZoom..kMaxZoom`; pass a finite value) and the anchor, a canvas-local position.
+- Details: the document point under the anchor stays under it. The anchor is first clamped into the visible area (0..`availW`, 0..`availH`, measured before the zoom changes), so a pointer over a scrollbar or on the edge behaves sensibly. The scroll is re-clamped afterwards, so near the content's edges the point can shift. An axis on which the content fits stays centered. It always bumps the revision, even when the clamp leaves the zoom unchanged.
+
+**`void zoomAboutCenter(float newZoom)`**: `zoomAbout` with the anchor at the middle of the visible area. Used by the buttons and shortcuts.
+
+**`void zoomWithWheel(float dy, bool precise, float x, float y)`**
+- Inputs: the wheel's vertical delta (positive = wheel down = zoom out), whether it is a precise device such as a trackpad, and the canvas-local pointer position.
+- Details: `dy` == 0 does nothing (no revision change). A notched wheel multiplies the zoom by `kWheelZoomStep` (or divides, for zoom out) per event, whatever the size of `dy`. A precise device zooms continuously: the factor is `kWheelZoomStep^(-dy / 40)`. The horizontal delta is not used.
+
+**`void requestFit()`**
+- Details: asks for "fit the page to the view". The zoom becomes the smaller of 100% and the zoom at which the page plus margins fits both axes (`(view − 2 x kViewMargin) x dpr / pageSize`), with a floor of `kMinZoom`. It **never enlarges past 100%**. The scroll resets to 0 and the revision changes. If the view size is not known yet (width or height 0), the request stays pending, nothing changes (no revision bump), and it runs by itself on the first `setViewSize` after the size is known. Each call is a new request; the Fit button and Ctrl+0 call it, and the first layout uses the same pending fit (the flag starts true).
+- **Known issue (checked by calling the functions in this order).** A pending fit runs as soon as the view size is known, using the `dpr` the viewport has at that moment, which is 1.0 until the first `setDpr`. If the first layout comes before the first paint, the startup fit is therefore computed with dpr 1 and is not repeated when `setDpr` reports the real scale. For a 1000 x 628 view on a 200% display, the startup zoom comes out at 0.549 where an explicit Fit gives 1.0. Pressing Fit (or Ctrl+0) afterwards is correct.
+
+**`void setDocSize(float w, float h)`**
+- Inputs: the new page size in document units (greater than 0).
+- Details: the page changed size (New, Open): the view fits the new page, exactly like `requestFit()` (scroll resets to 0, the zoom becomes the smaller of 100% and the zoom at which the page fits; a pending fit waits for the view size). It does nothing, and does not bump the revision, when the size is the same as before, so the user's zoom is kept. `AppState::syncViewportToDrawing()` calls it.
+
+**Functions: reports from the canvas**
+
+**`void setViewSize(float w, float h)`**
+- Inputs: the canvas's size in logical units; call it from the canvas's layout callback (every relayout, window resizes included).
+- Details: if a fit is pending, it runs now (and does nothing yet if `w` or `h` is 0). Otherwise, if the size changed, the scroll is re-clamped and the revision changes; the same size again changes nothing.
+
+**`void setDpr(float dpr)`**
+- Inputs: device pixels per logical unit; call it from the paint callback, because the display scale is only known there.
+- Details: `dpr` <= 0 is ignored, and so is a repeat of the value already reported. The first report (even 1.0) and every change are applied: the scroll is rescaled by old/new `dpr` so the same document point stays in view (zoom is in device pixels, so the page's logical size changes), a fit that is still pending runs, the scroll is clamped and the revision changes. This is why a window dragged to a monitor with another scale keeps its picture in place.
+
+**Functions: scrollbars and panning**
+
+**`Thumb verticalThumb(const ViewGeometry& g) const` / `Thumb horizontalThumb(const ViewGeometry& g) const`**
+- Inputs: a geometry from `geometry()`.
+- Returns: the thumb for that axis: `len` = track² / content, at least `kMinThumbLen` and at most the track; `pos` = scroll / maxScroll x (track − len), or 0 when there is nothing to scroll. The track length is `availH` (vertical) or `availW` (horizontal).
+- On a track shorter than `kMinThumbLen` the thumb fills the track. That is computed with `std::clamp(value, kMinThumbLen, track)` whose lower bound is then above its upper bound, which the C++ standard leaves undefined; GCC's library returns the track length (checked), other standard libraries may not.
+
+**`bool pressScrollbar(float x, float y)`**
+- Inputs: a canvas-local press position.
+- Returns: true if the press landed on a scrollbar and was consumed; false otherwise, so the caller can treat it as a press on the page.
+- Details: the vertical bar is the strip `x >= viewW − kScrollbarSize` above the bottom bar (`y < availH`); the horizontal bar is the strip `y >= viewH − kScrollbarSize` left of the right bar (`x < availW`). The small square where both bars meet is not a hit (returns false). A press on the thumb (inclusive of its ends) starts a `VThumb`/`HThumb` drag. A press on the track scrolls one page (`availH` or `availW`) towards the press, clamps, bumps the revision, and starts no drag.
+
+**`void beginPan(float x, float y)`**: starts a `Pan` drag, remembering the press position and the scroll at that moment. The viewport does not know which mouse button started it; the canvas panel tracks that. It does not check whether another drag is active.
+
+**`void dragTo(float x, float y)`**
+- Inputs: the current canvas-local pointer position. Does nothing when no drag is active.
+- Details: `Pan`: the scroll equals the scroll at the press minus the pointer's movement since the press, so the content follows the pointer. `VThumb`/`HThumb`: the scroll is the scroll at the press plus the pointer's movement along the track, scaled by `maxScroll / (track − thumbLen)` (skipped when that range is 0 or less). The result is clamped to `0..maxX/maxY`, and the revision changes (even if the scroll did not).
+
+**`void endDrag()`**: `drag()` becomes `None`. No revision change.
+
+---
+
+## Core: brush and notice
+
+### `core/brush/brush.hpp`
+The pen the next stroke uses, the palette and size presets the toolbar offers, and the maths between the sliders and the brush's values.
+
+**Depends on:** `core/color/rgba.hpp`, `<algorithm>`, `<array>`, `<cmath>`, `<cstdint>`. No UI. **Test:** `cases/brush.inc`, `cases/drawing.inc` ("Brush defaults and presets").
+
+**Constants**
+
+| Name | Type | Value | Meaning |
+|---|---|---|---|
+| `kMinBrushWidth` | `inline constexpr float` | 1 | smallest brush width, document units |
+| `kMaxBrushWidth` | `inline constexpr float` | 100 | largest brush width |
+| `kMinOpacity` | `inline constexpr float` | 0.05 | smallest opacity (5%); the largest is 1 |
+| `kPalette` | `inline constexpr std::array<Rgba8, 10>` | see the table below | the swatches, left to right, all opaque |
+| `kBrushSizes` | `inline constexpr std::array<BrushSize, 3>` | `{6, 2}`, `{12, 4}`, `{20, 8}` as `{diameter, width}` | the size buttons: thin, medium, thick |
+
+`kPalette`, in order:
+
+| Index | Color | `Rgba8` |
+|---|---|---|
+| 0 | near-black | `{20, 20, 20, 255}` |
+| 1 | white | `{255, 255, 255, 255}` |
+| 2 | red | `{220, 50, 50, 255}` |
+| 3 | orange | `{245, 166, 35, 255}` |
+| 4 | yellow | `{245, 220, 60, 255}` |
+| 5 | green | `{80, 180, 90, 255}` |
+| 6 | blue | `{50, 110, 220, 255}` |
+| 7 | purple | `{150, 80, 200, 255}` |
+| 8 | pink | `{230, 120, 170, 255}` |
+| 9 | brown | `{120, 80, 50, 255}` |
+
+**Types**
+
+`struct Brush`
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `color` | `Rgba8` | `{20, 20, 20, 255}` (the same value as `kPalette[0]`) | the color the user picked; kept opaque |
+| `width` | `float` | 4.0 (the same value as the middle preset) | width of the next stroke in document units, `kMinBrushWidth..kMaxBrushWidth` |
+| `opacity` | `float` | 1.0 | opacity of the next stroke, `kMinOpacity..1` |
+
+`struct BrushSize { float diameter; float width; }`: `width` is the stroke width in document units; `diameter` is the size of the dot drawn on its button, in logical units. Field order matters for aggregate initialization: diameter first, then width.
+
+The swatches and size buttons decide which one is "selected" by comparing exactly (`brush.color == color`, `brush.width == width`). So a preset's `width` must be a value that survives that comparison (the integers above do), and the `Brush` defaults are written out as literals rather than read from the tables: if you change a default without changing the matching table entry, nothing will be highlighted at startup. A width set with the slider or the keys is a whole number, so a preset button lights up when the slider lands on its width.
+
+**Functions: Brush**
+
+**`Rgba8 strokeColor() const`**: the color a stroke is stored with: `color` with its alpha multiplied by `opacity`, rounded half up (`opacity` 0.5 gives 128, 0.05 gives 13, 1 gives 255). The pen and the shape tools use it; the eraser does not (it paints `kPageColor`, so it ignores opacity; see known-issues.md).
+
+**`void setWidth(float w)`**: clamps to `kMinBrushWidth..kMaxBrushWidth`.
+
+**`void setOpacity(float o)`**: clamps to `kMinOpacity..1`.
+
+**`void stepWidth(int direction)`**: the `[` and `]` keys. `direction` > 0 grows, < 0 shrinks, 0 changes nothing. The step is 1 below 10, 5 from 10 to 50 and 10 above, and the result lands on a multiple of the step: from 12, up gives 15 and down gives 10; from 10, down gives 9; from 50, down gives 45 and up gives 60. The ends (1 and 100) hold. Going up from 1 and then down again retraces the same stops.
+
+**Functions: sliders** (free functions; a slider position `t` is 0 to 1, and out-of-range input is clamped)
+
+**`float sliderToWidth(float t)` / `float widthToSlider(float width)`**: the size slider is **quadratic** so small sizes get fine control: width = 1 + 99 x t², rounded to a whole number; the inverse is `sqrt((w - 1) / 99)`. Every whole width from 1 to 100 round-trips exactly. The middle of the bar is a small size (about 26).
+
+**`float sliderToOpacity(float t)` / `float opacityToSlider(float opacity)`**: linear from 5% to 100%, rounded to a whole percent. Every whole percent from 5 to 100 round-trips.
+
+### `core/notice/notice.hpp`
+A short message (open/save results) that disappears by itself. It has no timer and no fade: whoever shows it asks `current()` every frame, and the text is simply gone once it has expired.
+
+**Depends on:** `<chrono>`, `<string>`, `<utility>`. No UI. **Test:** `cases/drawing.inc` ("Notice shows text until it expires").
+
+**Types**
+
+`class Notice`: private state is the text and an expiry time on `std::chrono::steady_clock` (monotonic: it is not affected by clock changes). A new `Notice` shows nothing. Not thread-safe.
+
+**Functions**
+
+**`void set(std::string text, std::chrono::seconds ttl = std::chrono::seconds(4))`**: replaces the message and restarts the expiry, `ttl` from now. A `ttl` of 0 (or less) expires it immediately. Setting an empty string clears it.
+
+**`std::string current() const`**: the message while it is fresh (now is before the expiry), otherwise an empty string (also empty if the text itself is empty). It returns a copy.
+
+---
+
+## Core: tools
+
+A tool is an object that turns pointer events into changes of the document. The canvas converts each event to document units, builds a `ToolContext` for it and calls the tool; the tool changes the document only through `Drawing`'s named operations. Tools may keep state between events (a shape tool's preview), so `AppState` holds one instance of each in a `ToolSet`.
+
+### `core/tools/tool.hpp`
+The tool interface and the small types it speaks, with no liteui types.
+
+**Depends on:** `core/brush/brush.hpp`, `core/document/drawing.hpp`, `core/geometry/point.hpp`, `<array>`, `<cstdint>`. No UI. **Test:** `cases/tools.inc`.
+
+**Constants**
+
+| Name | Type | Value | Meaning |
+|---|---|---|---|
+| `kAllTools` | `inline constexpr std::array<ToolId, 6>` | Pen, Eraser, Line, Rect, Ellipse, Hand | every tool in toolbox order; the tool strip and the shortcuts loop over it |
+
+**Types**
+
+`enum class ToolId { Pen, Eraser, Line, Rect, Ellipse, Hand }`.
+
+`enum class PointerButton { None, Left, Middle, Right }`: which button started the gesture (`ui/` converts from liteui's).
+
+`struct PointerMods { bool shift = false, ctrl = false, alt = false; }`.
+
+`struct PointerInfo`: everything else a tool may want to know about one event.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `button` | `PointerButton` | `Left` | the button |
+| `pressure` | `float` | 0.5 | 0..1; 0.5 for a mouse. Nothing reads it yet |
+| `mods` | `PointerMods` | none held | modifier keys at this event |
+| `pointerId` | `uint32_t` | 1 | which pointer (finger, pen, mouse) |
+
+`struct ToolContext { Drawing& drawing; const Brush& brush; float pxScale; }`: what a tool may touch. Built by the caller **for each event**, so the values are current (`pxScale` changes with zoom; it is `Viewport::pxScale()`, logical units per document unit).
+
+`class Tool` (abstract; all positions are in document units). A gesture is `pointerDown`, any number of `pointerMove`, then exactly one of `pointerUp` (the pointer was released) or `cancel` (the gesture was abandoned, for example the OS took the pointer). The caller sends moves only while a gesture is active, and routes the whole gesture to the tool that got `pointerDown`.
+
+| Member | Meaning |
+|---|---|
+| `virtual void pointerDown(ToolContext&, Point docPos, const PointerInfo&) = 0` | the gesture starts |
+| `virtual void pointerMove(ToolContext&, Point docPos, const PointerInfo&) = 0` | the pointer moved during the gesture (coalesced samples arrive as separate calls) |
+| `virtual void pointerUp(ToolContext&, Point docPos, const PointerInfo&) = 0` | the pointer was released |
+| `virtual void cancel(ToolContext&) = 0` | the gesture was abandoned |
+| `virtual bool pansView() const` (false) | a left drag with this tool moves the view instead of reaching the tool. Only the Hand tool; the canvas does the panning, and such a tool never receives pointer events |
+| `virtual bool usesColor() const` (true) | the tool paints with the brush's color. False for the eraser and the Hand tool, so they do not count as a color the user drew with |
+| `virtual const Stroke* preview() const` (null) | a shape being dragged that is not in the document yet; the canvas draws it on top of the picture. Valid until the next event sent to the tool |
+| `virtual unsigned previewRevision() const` (0) | changes whenever `preview()` changes; compare with `!=` |
+
+**Functions**
+
+**`const char* toolName(ToolId id)`**: `"Pen"`, `"Eraser"`, `"Line"`, `"Rectangle"`, `"Ellipse"`, `"Hand"`.
+
+**`char toolKey(ToolId id)`**: the upper-case letter that selects the tool, with no modifier: Pen `B`, Eraser `E`, Line `L`, Rectangle `R`, Ellipse `O`, Hand `H`. The letters are unique.
+
+### `core/tools/pen_tool.hpp`
+Freehand drawing: one stroke per gesture, in the brush's `strokeColor()` (color with opacity) and width **as they are at press time**.
+
+**Depends on:** `core/tools/tool.hpp`. No UI. **Test:** `cases/tools.inc`.
+
+**Constants:** `kPenMinSpacing` (`inline constexpr float`) = 1.5: points closer than this to the previous point of a stroke are dropped. It is in **logical (screen) units**, so the stroke density looks the same at any zoom; the tool divides it by `ctx.pxScale`.
+
+**Types:** `class PenTool : public Tool` (not final: the eraser derives from it).
+- `pointerDown`: `drawing.beginStroke(docPos, brush.strokeColor(), brush.width)`.
+- `pointerMove`: `drawing.extendStroke(docPos, kPenMinSpacing / pxScale)`. Does nothing when the stroke was closed behind its back (Clear).
+- `pointerUp`: `drawing.endStroke()` (the release position is not added).
+- `cancel`: `drawing.endStroke()`: a cancelled gesture **keeps** what was drawn so far.
+- A click without moving makes a one-point stroke (a dot).
+
+### `core/tools/eraser_tool.hpp`
+Erases by drawing strokes in the page color. A pen whose color is fixed, so spacing, closing and cancel are the pen's.
+
+**Depends on:** `core/tools/pen_tool.hpp`. No UI. **Test:** `cases/tools.inc`, `cases/brush.inc`.
+
+**Types:** `class EraserTool final : public PenTool`. `pointerDown` begins a stroke in `kPageColor` (always opaque: **opacity is ignored**) with the brush's width. `usesColor()` is false. Limitation : it paints white; it does not make pixels transparent, and erased areas stay in the file as strokes (see known-issues.md).
+
+### `core/tools/hand_tool.hpp`
+The Hand tool: a left-button drag pans the view. Panning changes the view, not the document, and the canvas already pans with the middle and right buttons, so the canvas does it. This tool only says so through `pansView()` (true) and does nothing if it is ever sent an event. `usesColor()` is false.
+
+**Depends on:** `core/tools/tool.hpp`. No UI. **Test:** `cases/tools.inc`.
+
+**Types:** `class HandTool final : public Tool`.
+
+### `core/tools/shape_geometry.hpp`
+Pure geometry for the shape tools, in document units, in `namespace shape`.
+
+**Depends on:** `core/geometry/point.hpp`, `<algorithm>`, `<cmath>`, `<vector>`. No UI. **Test:** `cases/shapes.inc`.
+
+**Constants:** `shape::kEllipseSegments` (`inline constexpr int`) = 64: an ellipse is a closed polyline of this many segments.
+
+**Types:** `struct shape::Box { float x0, y0, x1, y1; float w() const; float h() const; }`: an axis-aligned box with `x0 <= x1` and `y0 <= y1`.
+
+**Functions**
+
+**`Point constrainLine(Point a, Point b)`**: snaps the direction a to b to the nearest multiple of 45 degrees, keeping the length. `a == b` gives `b`. The eight directions are exact (a table, not `cos`/`sin`), so a horizontal or vertical result has exactly 0 in the other coordinate.
+
+**`Box makeBox(Point a, Point b, bool square, bool fromCenter)`**: the box for a drag from `a` to `b`. `square`: both sides become the longer side of the drag, toward `b`. `fromCenter`: `a` is the center and `b` a corner, so the box grows both ways. Dragging in any direction gives a normalized box.
+
+**`std::vector<Point> rectPoints(const Box& b)`**: a closed outline of 5 points (top-left, top-right, bottom-right, bottom-left, top-left again).
+
+**`std::vector<Point> ellipsePoints(const Box& b)`**: the ellipse inscribed in the box as `kEllipseSegments + 1` points, starting at the rightmost point and going clockwise on screen; the last point is exactly the first.
+
+### `core/tools/shape_tool.hpp`
+The base of the line, rectangle and ellipse tools. While the pointer is down it keeps a live **preview** (a `Stroke` the canvas draws on top of the picture); the document is not touched until release, when the shape becomes **one stroke** (`Drawing::addStroke`), so undo and the file format need no change.
+
+**Depends on:** `core/tools/tool.hpp`. No UI. **Test:** `cases/shapes.inc`, `cases/brush.inc`.
+
+**Constants:** `kShapeMinDrag` (`inline constexpr float`) = 3: a drag shorter than this, in **screen units** (so it does not depend on zoom), makes no shape. A plain click draws nothing.
+
+**Types:** `class ShapeTool : public Tool`. Modifiers are read from **every** event (Shift constrains, Alt draws from the center), so the preview follows them while dragging, and the **release event's** modifiers decide the final shape. The brush (color with opacity, width) is read at press time.
+- `pointerDown`: remembers the start point, the stroke color and the width; the preview is empty.
+- `pointerMove`: recomputes the preview; `previewRevision()` changes only when the preview was or is non-empty (moves that stay too small change nothing).
+- `pointerUp`: builds the final points; if the shape is big enough it is added with `addStroke`; the preview is cleared.
+- `cancel`: clears the preview, adds nothing. Events without a press are ignored.
+- `preview()` is null unless a gesture is active and the shape is big enough.
+- Protected, pure virtual: `std::vector<Point> shapePoints(Point start, Point end, const PointerMods& mods, float minDist) const`: the outline for a drag, or an empty list when it is too small (`minDist` is in document units, `kShapeMinDrag / pxScale`).
+
+### `core/tools/line_tool.hpp`, `core/tools/rect_tool.hpp`, `core/tools/ellipse_tool.hpp`
+**Depends on:** `core/tools/shape_geometry.hpp`, `core/tools/shape_tool.hpp`. No UI. **Test:** `cases/shapes.inc`.
+
+| Class | Outline | Shift | Alt | Kept only if |
+|---|---|---|---|---|
+| `LineTool` | 2 points | snaps the end to a multiple of 45 degrees (`constrainLine`) | the press point is the middle of the line | its length is at least `minDist` |
+| `RectTool` | 5 points, closed | a square | draws from the center | **both** sides are at least `minDist` |
+| `EllipseTool` | 65 points, closed | a circle | draws from the center | both sides are at least `minDist` |
+
+All are `final` subclasses of `ShapeTool`. A perfectly flat rectangle or ellipse drag (one side 0) draws nothing.
+
+### `core/tools/tool_set.hpp`
+One instance of every tool, so a tool's state (a shape's preview) lives as long as the app, not per gesture.
+
+**Depends on:** every tool header above. No UI. **Test:** `cases/tools.inc`, `cases/shapes.inc`.
+
+**Types:** `class ToolSet`.
+
+**Functions**
+
+**`Tool& get(ToolId id)`**: the tool for `id`. Every id has its own distinct object.
+
+**`unsigned previewRevision() const`**: the sum of every tool's `previewRevision()`, so it changes whenever any preview changes. The sum wraps harmlessly; compare with `!=`, never `<`. The canvas polls it.
+
+---
+
+## IO
+
+### `io/file_name.hpp`
+**Depends on:** `<string>`. No UI. **Test:** `cases/litepaint_file.inc` ("baseName handles both separators").
+
+**Functions**
+
+**`inline std::string baseName(const std::string& path)`**
+- Input: any string; it need not be a real path.
+- Returns: the part after the last `/` or `\`, or the whole string if there is no separator; empty if the path ends with a separator.
+- Details: both separators are accepted on every platform, so a Windows path is handled on Linux and the reverse. It looks at the text only and never touches the filesystem. A colon is not a separator, so `C:pic.litepaint` is returned whole.
+
+### `io/litepaint_file.hpp`
+The `.litepaint` file: the page size and the stroke list as plain whitespace-separated text. Depends on `core/` only. The format is specified in [file-format.md](file-format.md); this entry covers the code.
+
+```
+LITEPAINT2
+<width> <height>
+<strokeCount>
+<r> <g> <b> <a> <strokeWidth> <pointCount>
+<x> <y>
+<x> <y>
+...                  (the stroke block repeats for every stroke)
+```
+
+Coordinates are in document units, so a save/open round trip is independent of zoom and display scale. Colors and the page size are written as integers. Floats are written in the **shortest form that reads back as exactly the same float** (`std::to_chars`), so a save then an open loses nothing and writing the same drawing twice gives identical bytes. Reading is token-based, so any mix of spaces, tabs, `\n` and `\r\n` between values is fine. Version 1 (`LITEPAINT1`, no size line, meaning the default 816 x 1056 page) is still read, never written.
+
+**Depends on:** `core/document/drawing.hpp`; std: `<algorithm>`, `<charconv>`, `<cmath>`, `<filesystem>`, `<fstream>`, `<istream>`, `<ostream>`, `<string>`, `<system_error>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/litepaint_file.inc`, `cases/page.inc`.
+
+**Constants** (namespace `litepaint`)
+
+| Name | Type | Value | Meaning |
+|---|---|---|---|
+| `kMagic` | `inline constexpr const char*` | `"LITEPAINT2"` | the version written; first token of every file |
+| `kMagicV1` | `inline constexpr const char*` | `"LITEPAINT1"` | the old version, accepted when reading |
+
+**Functions** (namespace `litepaint`)
+
+**`inline void write(std::ostream& out, const Drawing& drawing)`**: writes the magic, the page size, the stroke count and every stroke in the format above, one `\n` after each line. A non-finite coordinate or width (which no tool produces) is written as `0` so the file stays readable. It does not check the stream afterwards or change its flags.
+
+**`inline bool read(std::istream& in, Drawing& drawing)`**
+- Returns: true if the whole stream parsed.
+- Details: **all or nothing.** Strokes are collected into a local list, and the drawing is replaced (through `setDocument`: strokes **and page size**, redo history cleared, revision changed) only after every stroke was read; on any error it is left exactly as it was. A version 1 file sets the page to 816 x 1056, whatever size was open before.
+- Errors: wrong or missing magic; for version 2 a missing or non-numeric page size, or a width or height outside 1..8192; missing or non-numeric values (the stroke count, any header value, any coordinate); a non-finite stroke width or coordinate; fewer points than a header promises.
+- Not errors: colors outside 0..255 are clamped instead of rejected; a stroke with `pointCount` 0 is accepted and becomes an empty stroke; trailing data after the last stroke is ignored.
+- The up-front reservations are capped (4096 strokes, 65536 points per stroke), so a corrupt count cannot trigger a huge allocation; it just fails when the data runs out.
+
+**`inline bool save(const Drawing& drawing, const std::string& path)`**
+- Details: **atomic.** It writes to `<path>.tmp` (binary mode, truncated), checks the stream, and renames the temporary file over `path`. A failed or interrupted save leaves the old file intact and no temporary file behind. False if the temporary file cannot be created or written, or the rename fails (a read-only or locked target, a missing folder).
+
+**`inline bool load(Drawing& drawing, const std::string& path)`**: opens the file in binary mode and calls `read`. False if it cannot be opened or `read` fails (and then the drawing is untouched). Line endings do not matter when reading.
+
+---
+
+## UI: conversion and widgets
+
+### `ui/color_convert.hpp`
+The one place `core`'s `Rgba8` meets liteui's `Color`.
+
+**Depends on:** `liteui.hpp`, `core/color/rgba.hpp`. Needs UI. **Test:** none.
+
+**Functions**
+
+**`inline Color toColor(const Rgba8& c)`**: returns `Color{c.r, c.g, c.b, c.a}`; channel for channel, nothing is rescaled and alpha is kept. Global namespace. There is no conversion back from `Color` to `Rgba8`.
+
+### `ui/widgets/bar.hpp`
+**Depends on:** `liteui.hpp`. Needs UI. **Test:** none.
+
+**Functions**
+
+**`inline View makeBar(float height)`**
+- Input: the bar's height in logical units.
+- Returns: an empty horizontal bar for a panel to fill: a row, children centered vertically, gap 10, full width, the given fixed height, `flexShrink` 0 (it never squeezes), padding `{0, 12, 0, 12}` (top, right, bottom, left, so 12 on the left and right only), background `(45, 45, 48)`. A panel can override any of this after the call (`PaletteBar` sets the gap to 6).
+
+### `ui/widgets/button.hpp`
+A text button. A plain function, not a class: liteui copies a `View` when it is added to a parent, so there is nothing to keep alive afterwards.
+
+**Depends on:** `liteui.hpp`, `<functional>`, `<string>`, `<utility>`. Needs UI. **Test:** none.
+
+**Functions**
+
+**`inline View makeButton(std::function<std::string()> label, Color bg, Color hover, PointerCallback onClick)`**
+- Inputs: a label function (called every frame, so the text can change), the background color, the hover color, and the click handler.
+- Returns: the button: a `View` with one white 14-pt `Text` child, padding `{6, 14, 6, 14}` (top, right, bottom, left), corner radius 4, `flexShrink` 0 so it is never squeezed below its label, pointer cursor. `hover` becomes the style's `hoverColor`.
+
+**`inline View makeButton(const std::string& label, Color bg, Color hover, PointerCallback onClick)`**: the same with a fixed label (captured by copy). Passing a string literal picks this overload; passing a lambda picks the first.
+
+### `ui/widgets/swatch.hpp`
+**Depends on:** `liteui.hpp`, `core/brush/brush.hpp`, `ui/color_convert.hpp`. Needs UI. **Test:** none.
+
+**Functions**
+
+**`inline View makeSwatch(Rgba8 color, Brush& brush)`**
+- Returns: a 26 x 26 square (corner radius 6, `flexShrink` 0, pointer cursor) filled with `color`. Clicking it sets `brush.color` to `color`.
+- The selection outline is **read live**: the border is 3 thick and blue `(70, 150, 240)` while `brush.color == color`, otherwise 1 thick and grey `(110, 110, 115)`. Nothing is rebuilt when the selection changes. Two swatches with the same color would both show as selected.
+- The view keeps a reference to `brush`, so the brush must outlive it (it lives in `AppState`). `color` is captured by value.
+
+### `ui/widgets/size_button.hpp`
+**Depends on:** `liteui.hpp`, `core/brush/brush.hpp`. Needs UI. **Test:** none.
+
+**Functions**
+
+**`inline View makeSizeButton(float diameter, float width, Brush& brush)`**
+- Inputs: the dot's diameter on the button (logical units), the stroke width it selects (document units), the brush.
+- Returns: a 32 x 32 round button (corner radius 16, `flexShrink` 0, content centered, background `(70, 70, 75)`, hover `(90, 90, 96)`, pointer cursor) with a light dot `(235, 235, 235)` of the given diameter in the middle. Clicking sets `brush.width` to `width`.
+- The border is read live: 2 thick and blue `(70, 150, 240)` while `brush.width == width`, otherwise 1 thick and grey `(90, 90, 95)`. This grey is a little darker than the swatch's.
+- Keeps a reference to `brush`, so the brush must outlive it.
+
+### `ui/widgets/color_button.hpp`
+The button that opens the color picker popup. A canvas, not a plain view, so it can show a rainbow tile.
+
+**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/color_convert.hpp`, `<memory>`. Needs UI. **Test:** none.
+
+**Functions**
+
+**`inline View makeColorButton(AppState& state)`**
+- Returns: a 30 x 30 canvas (`flexShrink` 0, pointer cursor, tooltip "Pick a color"): a rounded rainbow tile (5-stop diagonal gradient: red, amber, green, blue, purple), with the brush's current color in a white-framed rounded square in the middle, so it reads as "pick a color" and not as one more palette swatch. A click calls `state.openColorPicker()`.
+- The tile repaints when `brush.color` changes (its dirty source compares the last painted color). It keeps a reference to `state`.
+
+### `ui/widgets/icon_button.hpp`
+A square button with a glyph drawn through the canvas path API (no image files).
+
+**Depends on:** `liteui.hpp`, `<functional>`, `<string>`, `<utility>`. Needs UI. **Test:** none.
+
+**Types:** `using IconPainter = std::function<void(CanvasContext&, float w, float h)>`: draws a glyph into a w x h canvas.
+
+**Functions**
+
+**`inline View makeIconButton(float size, IconPainter paint, std::function<bool()> selected, std::function<void()> onClick, std::string tooltip = "")`**
+- Returns: a `size` x `size` button (corner radius 6, `flexShrink` 0, content centered, background `(70, 70, 75)`, hover `(90, 90, 96)`, pointer cursor, the given tooltip) with one canvas child of `size - 12` x `size - 12` that draws the glyph **once**.
+- `selected` is polled every frame: the border is 2 thick and blue `(70, 150, 240)` while it returns true, otherwise 1 thick and grey `(90, 90, 95)`. Nothing is rebuilt when the selection changes.
+- The click goes to the button (the canvas child has no handlers of its own).
+
+### `ui/widgets/tool_icons.hpp`
+The glyphs of the tool strip, as `IconPainter`-compatible functions drawing into a w x h canvas with the path API, in light grey `(235, 235, 235)` unless noted.
+
+**Depends on:** `liteui.hpp`. Needs UI. **Test:** none.
+
+**Functions:** `drawPenIcon` (an amber-tipped pencil pointing to the lower left), `drawEraserIcon` (a tilted pink block eraser), `drawLineIcon` (a diagonal line), `drawRectIcon` (a rectangle outline), `drawEllipseIcon` (an ellipse outline), `drawHandIcon` (four arrows pointing outward: "move the view"). All have the signature `void(CanvasContext&, float w, float h)`.
+
+### `ui/widgets/slider.hpp`
+A horizontal slider drawn on a canvas.
+
+**Depends on:** `liteui.hpp`, `<algorithm>`, `<functional>`, `<memory>`, `<utility>`. Needs UI. **Test:** none (the maths behind it is in `core/brush/brush.hpp`).
+
+**Functions**
+
+**`inline View makeSlider(float width, std::function<float()> get, std::function<void(float)> set)`**
+- Inputs: the slider's width in logical units; `get` returns the position `t` (0 to 1; out-of-range values are clamped when drawn); `set` receives the new `t`. What `t` means (a size, a percentage) is up to the caller.
+- Returns: a `width` x 22 canvas (`flexShrink` 0, pointer cursor): a 4-high rounded track `(95, 95, 100)` with the part left of the thumb in blue `(70, 150, 240)`, and a round thumb `(235, 235, 235)` of radius 7. The thumb center runs from 8 to `width - 8`.
+- `get` is polled every frame (the dirty source compares it with the last painted value), so the thumb follows changes made elsewhere (the `[` `]` keys, a preset button) without a rebuild.
+- Press and drag set the position from the pointer: `t = (x - 8) / (width - 16)`, clamped to 0..1, so dragging outside the bar clamps. The press is claimed (`stopPropagation`), so the drag keeps arriving outside the slider; the drag ends on release or cancel, or when the left button is no longer held.
+
+### `ui/widgets/brush_preview.hpp`
+A small preview of the brush.
+
+**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/color_convert.hpp`, `<algorithm>`, `<memory>`. Needs UI. **Test:** none.
+
+**Functions**
+
+**`inline View makeBrushPreview(AppState& state)`**
+- Returns: a 40 x 40 canvas (tooltip "Brush preview"): a white rounded square (radius 6, `kPageColor`) with a dot of diameter `clamp(brush.width x pxScale, 1, 34)` (so it shows the size **as it looks on screen now**, and changes with zoom) in `brush.strokeColor()` (color with opacity), and a faint grey ring around it so a white brush is still visible. A 100-unit brush at 100% zoom therefore shows as a 34-pixel dot, not its true size.
+- It repaints when the width, color, opacity or `pxScale` change. Keeps a reference to `state`.
+
+---
+
+## UI: panels
+
+A panel is a class that builds one region of the screen in its constructor, exposes it as `view()`, and deletes copy and move (stateful ones capture `this`). `RootView` holds the panels as members and adds copies of their views to its own tree after they are built. Every panel takes `AppState&` and keeps no state of its own except the canvas and the popups' interaction state.
+
+### `ui/panels/palette_bar.hpp`
+The first toolbar: the color button, palette, brush sizes, and a readout on the right.
+
+**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/widgets/bar.hpp`, `ui/widgets/color_button.hpp`, `ui/widgets/size_button.hpp`, `ui/widgets/swatch.hpp`; std: `<functional>`, `<string>`. Needs UI. **Test:** none.
+
+**Types**
+
+`class PaletteBar`: `explicit PaletteBar(AppState& state)`, `View& view()`. The bar is `makeBar(48)` with the gap set to 6. Left to right:
+
+1. the color button (`makeColorButton`), which opens the color popup;
+2. one swatch per `kPalette` entry;
+3. a 10-unit-wide spacer view (`flexShrink` 0), so the visible space between the last swatch and the first size button is 6 + 10 + 6 = 22;
+4. one size button per `kBrushSizes` entry;
+5. an empty view with `flexGrow` 1 that takes the remaining width;
+6. the status text.
+
+**Status text (14 pt, grey `(200, 200, 200)`).** The notice while it is fresh (`state.notice.current()`); otherwise the zoom as a whole percentage, `int(zoom x 100 + 0.5)` followed by `%` (rounded half up). The label is a function, so it is re-read every frame and the notice disappears by itself when it expires.
+
+### `ui/panels/brush_bar.hpp`
+The second toolbar: the brush's live preview and the size and opacity sliders.
+
+**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/widgets/bar.hpp`, `ui/widgets/brush_preview.hpp`, `ui/widgets/slider.hpp`; std: `<cmath>`, `<functional>`, `<string>`. Needs UI. **Test:** none (see `cases/brush.inc` for the maths).
+
+**Types**
+
+`class BrushBar`: `explicit BrushBar(AppState& state)`, `View& view()`. A `makeBar(44)` with the gap set to 8. Left to right: the brush preview (40 x 40); the label "Size" (in a 34-wide box); a 150-wide slider (`sliderToWidth` / `widthToSlider`, so it sets `brush.setWidth(...)`); the width as a whole number (30-wide box); a 14-wide gap; the label "Opacity" (52-wide box); a 150-wide slider (`sliderToOpacity` / `opacityToSlider`, so it sets `brush.setOpacity(...)`); the opacity as a whole percent (40-wide box, `lround(opacity x 100)` and `%`). Labels and values are 13 pt (labels grey `(170, 170, 175)`, values `(220, 220, 225)`); the values are live and sit in fixed-width boxes so the bar does not jitter. The three size presets stay in the palette bar.
+
+### `ui/panels/file_zoom_bar.hpp`
+The third toolbar: file commands, undo/redo and zoom buttons.
+
+**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/file_commands.hpp`, `ui/widgets/bar.hpp`, `ui/widgets/button.hpp`. Needs UI. **Test:** none.
+
+**Types**
+
+`class FileZoomBar`: `explicit FileZoomBar(AppState& state)`, `View& view()`. A `makeBar(42)` with these buttons, left to right. Open and Save are blue (`(0, 110, 200)`, hover `(20, 130, 225)`); all others are grey (`(70, 70, 75)`, hover `(90, 90, 96)`). Every handler keeps a reference to `state`.
+
+| Button | Action |
+|---|---|
+| New... | `newCommand`: asks "Save changes?" first when dirty, then opens the New document dialog |
+| Open... | `openCommand`: asks "Save changes?" first when dirty, then the open picker (title "Open Painting", filter "LiteUI Paint" `*.litepaint`), then `state.openFile(path)`. Cancelling the picker does nothing |
+| Save | `saveCommand`: saves to `state.currentPath` without asking when it has one, otherwise asks where |
+| Save As... | `saveAsCommand`: always asks where |
+| Clear | `drawing.clear()`. Not undoable, and there is no confirmation (it does make the document dirty) |
+| Undo / Redo | `drawing.undo()` / `drawing.redo()`; nothing happens when there is nothing to undo/redo, and the buttons do not change appearance |
+| Zoom - / Zoom + | `viewport.zoomAboutCenter` with the zoom divided / multiplied by `kButtonZoomStep` |
+| 100% | `viewport.zoomAboutCenter(1.0f)` |
+| Fit | `viewport.requestFit()` |
+
+### `ui/panels/info_bar.hpp`
+The status bar (fourth row).
+
+**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/widgets/bar.hpp`; std: `<functional>`, `<string>`. Needs UI. **Test:** none (the text itself is built in `AppState` and tested there).
+
+**Types**
+
+`class InfoBar`: `explicit InfoBar(AppState& state)`, `View& view()`. A `makeBar(28)` with, left to right, all 13 pt grey `(200, 200, 200)` and re-read every frame: `state.statusText()` (title with a leading `* ` when unsaved, page size, zoom, stroke count); a spacer with `flexGrow` 1; `state.cursorText()` in a fixed 120-wide box (so the text on its right does not jitter while the numbers change length; empty when the pointer is not over the canvas); and the pan hint `wheel: zoom   middle / right drag: pan`.
+
+### `ui/panels/tool_strip.hpp`
+The vertical strip left of the canvas: one button per tool.
+
+**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/widgets/icon_button.hpp`, `ui/widgets/tool_icons.hpp`. Needs UI. **Test:** none.
+
+**Types**
+
+`class ToolStrip`: `explicit ToolStrip(AppState& state)`, `View& view()`. A column 48 wide (`flexShrink` 0, items centered, gap 6, padding `{8, 6, 8, 6}`, background `(45, 45, 48)`) with one 36 x 36 icon button per entry of `kAllTools`, in that order. A button is selected while `state.activeTool` equals its tool, and clicking it sets `state.activeTool`. The tooltip is `<toolName> (<toolKey>)`, for example `Pen (B)`.
+
+### `ui/panels/canvas_paint.hpp`
+Everything that calls `CanvasContext` for the canvas. Free functions, all `inline`, none of them change any state.
+
+**Depends on:** `liteui.hpp`, `core/document/drawing.hpp`, `core/geometry/smoothing.hpp`, `core/viewport/viewport.hpp`, `ui/color_convert.hpp`; std: `<cmath>`. Needs UI. **Test:** none.
+
+At include time a `static_assert` checks `kScrollbarSize == kScrollbarThickness`, so the core's constant cannot drift from liteui's.
+
+**Functions**
+
+**`inline void drawDropOverlay(CanvasContext& ctx)`**: drawn over everything while a file is dragged over the canvas. A translucent blue wash `(0, 110, 200, 60)` over the whole canvas, a 4-wide blue `(60, 160, 255)` border drawn at an inset of 2, and the text "Drop to open" (default font, 18 pt, white) centered both ways.
+
+**`inline void drawStroke(CanvasContext& ctx, const Stroke& st)`**: draws one stroke in document units (the caller has already set a translate/scale so that document units map onto the page). An empty stroke is skipped; a stroke with one point is a filled circle of radius `width / 2`; two or more points are replayed through `smoothPath` (see `core/geometry/smoothing.hpp`) as a smooth path with round caps and round joins at the stroke's width and color (alpha included). A stroke is stroked as **one path**, so a translucent stroke that crosses itself does not darken within itself; two separate strokes do darken where they overlap.
+
+**`inline void drawStrokes(CanvasContext& ctx, const Drawing& drawing)`**: `drawStroke` for every stroke, oldest first.
+
+**`inline void drawScrollbars(CanvasContext& ctx, const Viewport& vp, const ViewGeometry& g)`**: for each bar that is showing (`g.vbar`, `g.hbar`) it draws a track `(45, 45, 48)` and a rounded thumb `(110, 110, 115)` (corner radius 3) at the position and length from `vp.verticalThumb(g)` / `vp.horizontalThumb(g)`. The bar is `kScrollbarSize` (12) thick.
+- Vertical: track at `x = w - 12`, from `y = 0` for `g.availH`; thumb inset 2 from the track's sides and 1 from its ends.
+- Horizontal: track at `y = h - 12`, from `x = 0` for `g.availW`; same insets.
+- When both show, the corner square where they meet is filled with the track color.
+
+**`inline void paintCanvas(CanvasContext& ctx, const Viewport& vp, const Drawing& drawing, const Stroke* preview, bool dropHover)`**
+- Details, in order:
+  1. fill the backdrop `(30, 30, 30)`;
+  2. compute the page origin **in device pixels** (`(floor(offX x dpr) - round(scrollX x dpr)) / dpr + kViewMargin`, and the same for y) so a 100% page lands exactly on the pixel grid at any display scale, including fractional ones such as 125% and 150%; the page is `drawing.width()` x `drawing.height()` units;
+  3. clip everything that follows to the visible area (`availW` x `availH`) so nothing draws over the scrollbars;
+  4. draw a drop shadow (the page rectangle shifted by 3 in x and y, black at alpha 90) and the page filled with `kPageColor`;
+  5. draw the strokes clipped to the page (strokes can lie outside it; they are simply cut off), then `preview` (the active tool's live shape, may be null) on top;
+  6. draw a 1-wide page border `(90, 90, 95)`;
+  7. leave the clip, draw the scrollbars, then the drop overlay if `dropHover`.
+- It only reads. The caller must have reported the display scale to the viewport first (`CanvasPanel` does); until then `vp.dpr()` is 1.
+
+### `ui/panels/canvas_panel.hpp`
+The canvas: it fills everything under the toolbars and right of the tool strip. It owns only interaction state (which pointer is in a tool gesture, which mouse button pans, whether Space is held, the drop highlight, what revisions it last painted); the picture and the view live in `AppState`. Pinned in memory, because its callbacks capture `this`. It knows about the view (pan, scrollbars, wheel, drop) and nothing about drawing: pointer events for the picture go to the active tool.
+
+**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `core/tools/tool.hpp`, `ui/panels/canvas_paint.hpp`; std: `<cstdint>`. Needs UI. **Test:** none; the logic it drives is tested through `Drawing`, `Viewport` and the tools.
+
+**Types**
+
+`class CanvasPanel`: `explicit CanvasPanel(AppState& state)`, `View& view()`. The view is a focusable canvas (`isCanvas`), `Size::fit()` in both directions with `flexGrow` 1, so in the row next to the tool strip it takes the remaining width and stretches to the row's height.
+
+| Private field | Type | Initial | Meaning |
+|---|---|---|---|
+| `state_` | `AppState&` | the argument | the shared state |
+| `canvas_` | `View` | | the view returned by `view()` |
+| `spaceHeld_` | `bool` | false | Space is down: a left drag pans |
+| `gesture_` | `bool` | false | a tool gesture is in progress, started by `activePointer_` |
+| `gestureTool_` | `ToolId` | `Pen` | the tool that got the press; the whole gesture goes to it even if `activeTool` changes |
+| `activePointer_` | `uint32_t` | 0 | id of the pointer that started the gesture, so a second finger cannot scribble into it. `gesture_` is what says whether one is active |
+| `panButton_` | `MouseButton` | `None` | the button that started the current pan (left with Hand or Space, middle, or right) |
+| `dropHover_` | `bool` | false | a file is being dragged over the canvas |
+| `localDirty_` | `bool` | true | repaint needed for a reason that has no revision (the drop highlight); starts true so the first frame paints |
+| `lastDrawingRev_`, `lastViewportRev_`, `lastPreviewRev_` | `unsigned` | `~0u` | revisions seen at the last poll; start at the maximum so the first poll reports a change |
+
+Private helpers: `panWithLeft()` (`spaceHeld_` or the current tool's `pansView()`); `toInfo(e)` and `toButton` (convert liteui's `PointerEvent` to `PointerInfo`); `context()` (builds the `ToolContext` for one event); `gestureTool()`; `beginGesture(e)` (records the pointer and tool, adds the brush color to `recentColors` if the tool `usesColor()`, then calls `pointerDown` at the document point under the pointer); `endGesture(e)` (`pointerUp`, then clears the flags); `cancelGesture()` (`cancel`, then clears the flags); `setDropHover(on)` (sets the flag and `localDirty_` only when the value changes); `onMove` and `onUp`.
+
+**Behavior (the callbacks set up in the constructor)**
+
+- **Paint.** Reports the display scale to the viewport (`setDpr`), records the viewport revision so that report does not trigger a second repaint, then calls `paintCanvas` with the active gesture's tool preview (or null).
+- **Repaint polling.** The dirty source returns true when `localDirty_` is set or the drawing, viewport or tool-preview revision changed since the last poll, then clears `localDirty_` and stores the current revisions. Nothing else asks for a repaint. The hover position is not polled.
+- **Layout.** Passes the canvas width and height to `viewport.setViewSize` on every relayout (window resizes included). The position arguments are ignored.
+- **Wheel.** `viewport.zoomWithWheel(dy, precise, x, y)` about the pointer, then `stopPropagation()` so liteui's built-in scrolling does not pan as well.
+- **Pointer down.** Ignored while a drag or a gesture is active. Left button: if the press is on a scrollbar (`pressScrollbar`) that is all; otherwise, when `panWithLeft()` a pan starts (`beginPan`, `panButton_` = left), else a tool gesture starts. Middle or right button: a pan starts and the button is remembered. Any other button is ignored. A handled press calls `stopPropagation()`, which makes the canvas the capture target, so the moves and the release keep arriving even outside the canvas.
+- **Pointer move.** First stores the hover position (`state.setHover`). Then nothing else happens unless a drag or gesture is active. A pan needs `panButton_` still held and a thumb drag needs the left button held; if the button is no longer held (a release was missed) the drag ends. A gesture only follows the pointer that started it, and ends (`pointerUp`) if the left button is no longer held. Handlers run once per frame but a pointer can report several positions in that time, so the panel sends every coalesced sample (converted from window to canvas coordinates with `toLocal`) to the tool as its own `pointerMove` when there are any, otherwise the event position.
+- **Pointer leave.** Clears the hover position.
+- **Pointer up.** Ends a pan when the same button is released, a thumb drag on the left release, and a gesture (`pointerUp` at the release position) when the same pointer releases the left button.
+- **Pointer cancel** (focus loss, the OS taking the pointer). Ends any viewport drag, and cancels the gesture if the cancelled pointer is the one in it (`Tool::cancel`: the pen keeps what it drew, a shape is discarded).
+- **Keyboard.** The canvas is focusable (a left press on it gives it focus). Space down sets `spaceHeld_`; Space up and losing focus clear it. liteui delivers key-up only to the focused view, so Space-to-pan works while the canvas has focus: not after a click on a toolbar button until the canvas is clicked again. If focus is lost while Space is held (alt-tab), pressing and releasing Space once clears it.
+- **Drag and drop.** Entering turns the highlight on when the drag carries files (`hasFiles`), leaving turns it off, dropping turns it off and calls `state.openDroppedGuarded(paths)`. The drop handler does not call `stopPropagation()`.
+- **Cursor.** A function: the closed hand during a pan, the open hand when a left drag would pan (Hand tool or Space), otherwise a crosshair (also during a thumb drag).
+
+Edge behavior worth knowing: a stroke may start or run outside the page (on the backdrop), and its points are stored but cut off when drawn. Pressing Clear in the middle of a stroke closes it in the drawing, so the rest of that gesture adds nothing (the panel's own flag is reset on release). A touch or a pen counts as the left button, and a second finger while one is drawing is ignored.
+
+### `ui/panels/color_popup.hpp`
+The color picker, shown as a popup over everything else.
+
+A full-window `Position::Absolute` overlay (`zIndex` 100, `display` read live from `state.colorPickerOpen`) swallows pointer presses and the wheel, and a press on it **closes** the popup. The panel is a second absolute view inside it at `zIndex` **101**: liteui's `zIndex` is global, so a panel at a lower value would sit under the overlay and every press meant for it would close the popup. The panel's own presses and wheel turns call `stopPropagation()` so they do not reach the overlay behind it.
+
+**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `core/color/color_picker.hpp`, `ui/color_convert.hpp`; std: `<memory>`, `<string>`. Needs UI. **Test:** none (the maths is `cases/hsv.inc`).
+
+**Types**
+
+`class ColorPopup`: `explicit ColorPopup(AppState& state)`, `View& view()` (the overlay). Pinned in memory. The panel is at left 12, top 52 (just under the first toolbar, where the color button is; change `kPanelLeft` and `kPanelTop` if the palette bar changes), 220 wide with padding 10, background `(45, 45, 48)`, radius 8, a 1-thick border `(100, 100, 105)`. Top to bottom:
+
+1. the **saturation/value square**, 200 x 150: the hue's pure color with a white-to-transparent gradient left to right and a transparent-to-black gradient top to bottom, and a ring marker at (s, 1 - v). Press and drag call `ColorPicker::pickSquare`;
+2. the **hue bar**, 200 x 16: a 7-stop rainbow gradient with a bar marker. Press and drag call `ColorPicker::pickHue`;
+3. a row with a 26 x 26 preview swatch of the brush color and the **hex field** (100 x 26, placeholder `#RRGGBB`);
+4. **Recent**: a 12 pt label and up to `RecentColors::kMax` slots of 16 x 16 (gap 4) showing `state.recentColors`; a slot is shown only when it has a color, and clicking one applies it.
+
+Every pick writes `state.brush.color` (alpha untouched). Private state: a `ColorPicker`, the hex field's `TextInputState`, the last seen picker revisions and popup openings for the two canvases, and the two drag flags.
+
+**Behavior**
+- Each frame the canvases' dirty sources call `refresh()`: the picker follows `state.brush.color` (so a color changed elsewhere is picked up), the hex text is rewritten to `#RRGGBB` unless the field has focus, and a canvas repaints when the picker's revision or `colorPickerOpenings` changed (the latter so the canvases repaint when the popup comes back).
+- The hex field applies valid text as you type (`parseHex`; invalid text is ignored while typing) and tidies it to `#RRGGBB` on Enter. A pick or recent-color click overwrites the text even if the field has focus.
+- Closing: a press outside the panel, or Esc (`window_bindings.hpp`).
+
+### `ui/panels/confirm_dialog.hpp`
+The "Save changes?" question as a **modal** dialog.
+
+A full-window `Position::Absolute` overlay (`zIndex` 200, above the other popups) with a dim backdrop `(0, 0, 0, 140)`, shown while `state.askingToSave()`. It swallows presses and the wheel, so nothing underneath receives them. The panel is an ordinary **child** of the overlay (not a second absolute view), centered by the overlay's flex layout, so it paints and hit-tests as part of its overlay. Buttons inside it still get their clicks: liteui delivers a click to the view that was pressed, not to whoever stopped the press.
+
+**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/file_commands.hpp`, `ui/widgets/button.hpp`; std: `<functional>`, `<string>`. Needs UI. **Test:** none (the guard logic is `cases/app_state.inc`).
+
+**Types**
+
+`class ConfirmDialog`: `explicit ConfirmDialog(AppState& state)`, `View& view()`. The panel is 380 wide, padding `{18, 20, 18, 20}`, gap 14, background `(45, 45, 48)`, radius 10. Contents: the heading "Save changes?" (18 pt), the live line `<title> has unsaved changes.` (14 pt), and three buttons:
+
+| Button | Action |
+|---|---|
+| Save (blue) | `saveCommand(state)` (to the current file, or asks where); if it succeeded, `state.proceed()`. A cancelled picker or a failed write leaves the question open |
+| Don't save | `state.proceed()` |
+| Cancel | `state.cancelPending()` (also Esc) |
+
+### `ui/panels/new_document_dialog.hpp`
+The "New document" dialog: a modal overlay like the confirm dialog (`zIndex` 150, panel an ordinary child, shown while `state.newDialogOpen`).
+
+**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `core/document/page_size.hpp`, `ui/widgets/button.hpp`; std: `<functional>`, `<memory>`, `<string>`. Needs UI. **Test:** none (`parsePageSize` and `newDocument` are `cases/page.inc`).
+
+**Types**
+
+`class NewDocumentDialog`: `explicit NewDocumentDialog(AppState& state)`, `View& view()`. Pinned in memory. The panel is 420 wide, padding `{18, 20, 18, 20}`, gap 14. Top to bottom: the heading "New document"; one button per `kPagePresets` entry (Letter, A4, HD, Square) that fills both fields; a row `Width [ ] Height [ ] px` with two 90 x 28 fields; a red message line; the buttons Create (blue) and Cancel.
+
+**Behavior**
+- The fields start at the **current page size** each time the dialog opens. They are refilled by a hidden 1 x 1 canvas whose dirty source runs every frame while the dialog is visible and compares `state.newDialogOpenings` (the same trick as the color popup); the width field then takes keyboard focus. The fields can show the previous text for one frame.
+- The message under the fields is live: empty while both fields parse with `parsePageSize`, otherwise `Width and height must be whole numbers from 1 to 8192.`
+- Create (or Enter in a field) does nothing while a field is invalid; otherwise it calls `state.newDocument(w, h)` and closes the dialog. Cancel and Esc close it. There is no background option yet (the page is white).
+
+---
+
+## UI: root, commands and window bindings
+
+### `ui/root_view.hpp`
+Top-level layout and wiring only. Pinned in memory (no copy or move).
+
+**Depends on:** `liteui.hpp`, `app/app_state.hpp`, and every panel header under `ui/panels/` (brush bar, canvas panel, color popup, confirm dialog, file/zoom bar, info bar, New dialog, palette bar, tool strip). Needs UI. **Test:** none.
+
+**Types**
+
+`class RootView`: `explicit RootView(AppState& state)`, `View& view()`. Members, in construction (and declaration) order: `PaletteBar`, `BrushBar`, `FileZoomBar`, `InfoBar`, `ToolStrip`, `CanvasPanel`, `ColorPopup`, `NewDocumentDialog`, `ConfirmDialog`, then the `body_` row and the root `View`. The root is a full-width, full-height column. Its children, in order: the four bars (heights 48, 44, 42, 28); the `body_` row (full width, `flexGrow` 1: the tool strip, then the canvas, which takes the rest); and last the three overlays (color popup 100/101, New dialog 150, confirm dialog 200). The overlays are absolute, so they take no space in the column. The copies keep the panels' lambdas, which point at the panel objects, so the panels must stay where they are.
+
+### `ui/file_commands.hpp`
+The file commands, shared by the buttons, the shortcuts and the "Save changes?" dialog, so they all behave the same. The pickers are modal and synchronous, so they are safe to call from a click or key handler.
+
+**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/save_flow.hpp`. Needs UI. **Test:** none (the state logic is `cases/app_state.inc`).
+
+**Functions**
+
+**`inline bool saveCommand(AppState& state)`**: Save / Ctrl+S. Saves to `state.currentPath` without asking when it has one (`saveToCurrent`), otherwise asks where. Returns whether a file was written (false for a cancelled picker or a failed write).
+
+**`inline bool saveAsCommand(AppState& state)`**: Save As / Ctrl+Shift+S: always asks where.
+
+**`inline void openCommand(AppState& state)`**: Open / Ctrl+O: `state.guard(...)` around the open picker, so it asks "Save changes?" first when dirty; a cancelled picker does nothing.
+
+**`inline void newCommand(AppState& state)`**: New / Ctrl+N: `state.guard([&]{ state.openNewDialog(); })`.
+
+### `ui/save_flow.hpp`
+**Depends on:** `liteui.hpp`, `app/app_state.hpp`. Needs UI. **Test:** none.
+
+**Functions**
+
+**`inline bool saveWithPicker(AppState& state)`**: shows the save picker (title "Save Painting", default name `untitled.litepaint`, filter "LiteUI Paint" `*.litepaint`, default extension `litepaint`) and calls `state.saveFile(path)`. False if the user cancelled or the write failed (the notice says which).
+
+### `ui/window_bindings.hpp`
+Window-level input that no single view owns: file drops anywhere in the window, closing the window, and the keyboard shortcuts.
+
+**Depends on:** `liteui.hpp`, `app/app_state.hpp` (which also brings in `kButtonZoomStep`), `core/tools/tool.hpp`, `ui/file_commands.hpp`. Needs UI. **Test:** none.
+
+**Functions**
+
+**`inline void installWindowBindings(LiteUI& ui, AppState& state)`**
+- Details: sets the window's file-drop handler (`state.openDroppedGuarded(paths)`; a drop on the toolbars, with no highlight), the close-request handler (`state.guard([&]{ ui.forceClose(); })`, so closing a window with unsaved work asks first and closes at once when there is nothing to lose), and registers the shortcuts below. The canvas has its own drop handler that does not stop propagation, so whether a canvas drop also reaches the window handler depends on liteui's event routing; if it does, the second call only repeats the first: a clean document opens the file twice (harmless), and a dirty one replaces its waiting "Save changes?" question with an identical one, so it is asked once. The shortcuts are app-global: no focused view is needed. `state` must outlive `ui`, because the handlers keep a reference to it.
+- `window_bindings_detail::keyForLetter(char)` maps a tool's letter to liteui's `Key` (core knows the letter, liteui knows the key).
+
+| Shortcut | Action |
+|---|---|
+| Ctrl + `=` / Ctrl + `-` | zoom in / out about the view center, x or / `kButtonZoomStep` |
+| Ctrl + `1` | zoom 100% |
+| Ctrl + `0` | fit the page to the view |
+| Ctrl + `Z` / Ctrl + `Y` | undo / redo |
+| `[` / `]` | brush width down / up one stop (`Brush::stepWidth`) |
+| `B` `E` `L` `R` `O` `H` | select Pen, Eraser, Line, Rectangle, Ellipse, Hand (`toolKey`). Ignored while the color popup, the New dialog or the "Save changes?" dialog is open, because their text fields type letters |
+| Ctrl + `N` | New (closes the color popup first) |
+| Ctrl + `O` | Open (closes the color popup first) |
+| Ctrl + `S` | Save (`saveCommand`) |
+| Ctrl + Shift + `S` | Save As |
+| `Esc` | cancels the "Save changes?" question if it is up; otherwise closes the New dialog if it is open; otherwise closes the color popup |
+
+The Ctrl+N/O/S shortcuts are ignored while the "Save changes?" question or the New dialog is up. Holding Space to pan is not a shortcut: it is handled by the canvas while it has focus (see `canvas_panel.hpp`).
+
+---
+
+## Build
+
+### `CMakeLists.txt`
+Requires CMake 3.21 or newer and a C++23 compiler. Expects liteui at `third_party/liteui` (it provides `liteui::liteui`).
+
+**Targets.**
+
+| Target | Kind | What it is |
+|---|---|---|
+| `litepaint` | executable | every `.cpp` under `src/` outside `core/` and `io/` (today only `src/main.cpp`); links `litepaint_core` and `litepaint_settings` |
+| `litepaint_core` | `INTERFACE`, or `STATIC` once a `.cpp` exists under `src/core/` or `src/io/` | the include root `src/`, and the sources shared by the app and the tests. It must never include liteui |
+| `litepaint_settings` | `INTERFACE` | liteui, Threads, and `/bigobj` on MSVC (`main.cpp` compiles the whole liteui implementation in one object) |
+| `litepaint_test` | executable | `tests/litepainttests.cpp` and the `tests/cases/*.inc` files; links `litepaint_core` and `Catch2::Catch2WithMain` only. Only exists when `LITEPAINT_TESTS` is ON |
+
+**Options.**
+
+| Option | Default | Meaning |
+|---|---|---|
+| `LITEPAINT_TESTS` | ON | build the tests |
+| `LITEPAINT_SANITIZE` | OFF | build the tests (not the app) with AddressSanitizer, and UBSan on GCC/Clang. On MSVC the `/RTC` runtime checks are removed from the Debug flags first, because they are incompatible with ASan |
+
+**Sources.** `.cpp` files are found with a glob (`CONFIGURE_DEPENDS`) that is re-checked at every build, so adding one needs no CMake edit. Files under `src/core/` and `src/io/` go to `litepaint_core`, everything else under `src/` to the executable. `src/main.cpp` is the only file that defines `LITEUI_IMPLEMENTATION`.
+
+**Compiler settings.** C++23, required. `compile_commands.json` is exported. MSVC links the runtime statically (`MultiThreaded`, or `MultiThreadedDebug` in Debug), so no Visual C++ Redistributable is needed, and compiles with `/utf-8`. The `/utf-8` option is added after liteui, so it applies to litepaint's targets only. On non-Windows the C language is enabled too, only for liteui's vendored Wayland protocol `.c` files.
+
+**Windows icon.** If `packaging/windows/litepaint.rc` exists it is added to the executable, and it is rebuilt when `packaging/icons/litepaint.ico` changes.
+
+**Install.** `install(TARGETS litepaint)` into the `bin` directory. On Linux, if they exist: `packaging/linux/litepaint.desktop` goes to `share/applications` and `packaging/icons/litepaint.png` to `share/icons/hicolor/256x256/apps`. There is currently no `packaging/` folder, so these are skipped.
+
+**Packaging (Linux).** A `.deb` through CPack: `cpack --config <build dir>/CPackConfig.cmake -G DEB`, where `<build dir>` is the preset's build directory (for example `build/release`). Package name `litepaint`, prefix `/usr`, section `devel`, shared-library dependencies detected automatically, default `.deb` file name. `include(CPack)` must stay after the `install()` rules and the `CPACK_*` variables.
+
+**Tests.** Catch2 v3 is taken from an installed package if there is one; otherwise v3.8.1 is downloaded with `FetchContent`. Every `tests/cases/*.inc` is found by a glob and listed in the executable as a header-only file (so IDEs show it, in a "cases" group); `tests/` is on the include path. Adding a test is a new `.inc` plus one `#include` in `tests/litepainttests.cpp`, with nothing to change here (the cases themselves are listed in [testing.md](testing.md)). CTest runs each Catch2 case on its own as `litepaint_<case name>` with a 120-second timeout, and each case's Catch2 tag becomes a CTest label (`ctest -L viewport`, `ctest -L io`, `ctest -R "undo"`). The helper function `litepaint_enable_sanitizers(target env_var [NO_LEAK_CHECK])` adds the sanitizer flags to a test target and returns the extra `ENVIRONMENT` entry the CTest tests need (`ASAN_OPTIONS=detect_leaks=0` with `NO_LEAK_CHECK` on non-MSVC; no current target uses it).
+
+### `CMakePresets.json`
+Ready-made configure, build and test presets (schema version 3, which needs CMake 3.21). Use them as `cmake --preset <name>`, `cmake --build --preset <name>` and `ctest --preset <name>`. All presets use the Ninja generator.
+
+**Hidden base presets**
+
+| Name | What it sets |
+|---|---|
+| `windows-base` | usable only when the host is Windows; `cl.exe` as the C++ compiler; architecture `x64` and toolset `host=x64` with strategy `external` |
+| `linux-base` | usable only when the host is Linux; `gcc` as the C compiler (for liteui's `.c` files) and `g++` as the C++ compiler |
+
+The `external` strategy means CMake does not set up the MSVC environment itself: run the Windows presets from a shell where `cl.exe` is already on `PATH` (an x64 Native Tools or Developer prompt).
+
+**Configure presets** (each has a build preset of the same name)
+
+| Name | Inherits | Build directory (under `build/`) | Cache variables |
+|---|---|---|---|
+| `msvc-debug` | `windows-base` | `debug` | `CMAKE_BUILD_TYPE=Debug` |
+| `msvc-release` | `windows-base` | `release` | `CMAKE_BUILD_TYPE=Release` |
+| `msvc-debug-profile` | `msvc-debug` | `debug-profile` | `LITEUI_PROFILE=ON` |
+| `msvc-release-profile` | `msvc-release` | `release-profile` | `LITEUI_PROFILE=ON` |
+| `msvc-debug-asan` | `msvc-debug` | `debug-asan` | `LITEROOM_SANITIZE=ON` |
+| `gcc-debug` | `linux-base` | `debug` | `CMAKE_BUILD_TYPE=Debug` |
+| `gcc-release` | `linux-base` | `release` | `CMAKE_BUILD_TYPE=Release` |
+| `gcc-debug-profile` | `gcc-debug` | `debug-profile` | `LITEUI_PROFILE=ON` |
+| `gcc-release-profile` | `gcc-release` | `release-profile` | `LITEUI_PROFILE=ON` |
+| `gcc-debug-asan` | `gcc-debug` | `debug-asan` | `LITEROOM_SANITIZE=ON` |
+
+The MSVC and GCC presets share build directory names; that is fine because only one family is usable on a given host.
+
+**Test presets.** `test-base` (hidden) prints output for failing tests, sets a default timeout of 300 seconds and makes `ctest` fail when no tests are found (for example when configured with `LITEPAINT_TESTS=OFF`). Presets `msvc-debug`, `msvc-release`, `gcc-debug` and `gcc-release` inherit it for the matching configure preset; `msvc-debug-asan` and `gcc-debug-asan` also exclude tests labeled `golden`. There are no test presets for the profile builds. The 300 seconds only applies to tests without their own timeout, and every case already has 120 seconds from `CMakeLists.txt`.
+
+**Mismatches to know about.**
+- The `*-asan` presets set `LITEROOM_SANITIZE`, but `CMakeLists.txt` reads `LITEPAINT_SANITIZE`. Unless liteui's own `CMakeLists.txt` reads the first name, those presets currently build without sanitizers.
+- No test uses the `golden` label, so the exclude filter does nothing.
+- `LITEUI_PROFILE` is not read by the root `CMakeLists.txt`; it is passed through to liteui.

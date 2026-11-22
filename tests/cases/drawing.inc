@@ -126,3 +126,23 @@ TEST_CASE("Brush defaults and presets", "[brush]")
         hasDefaultSize = hasDefaultSize || s.width == b.width;
     REQUIRE(hasDefaultSize); // the initially selected size has a button
 }
+
+TEST_CASE("Drawing addStroke adds a finished stroke as one undo step", "[drawing]")
+{
+    Drawing d;
+    d.beginStroke(Point{0, 0}, Rgba8{}, 1.0f);
+    d.endStroke();
+    d.undo(); // leaves something to redo
+    REQUIRE(d.canRedo());
+    const unsigned rev = d.revision();
+
+    d.addStroke(Stroke{{Point{1, 1}, Point{5, 5}}, Rgba8{1, 2, 3, 255}, 7.0f});
+    REQUIRE(d.revision() != rev);
+    REQUIRE(d.strokes().size() == 1);
+    REQUIRE(d.strokes()[0].pts.size() == 2);
+    REQUIRE(d.strokes()[0].width == 7.0f);
+    REQUIRE_FALSE(d.strokeOpen());
+    REQUIRE_FALSE(d.canRedo()); // like any new stroke, it discards redo
+    REQUIRE(d.undo());
+    REQUIRE(d.strokes().empty());
+}

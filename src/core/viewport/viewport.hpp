@@ -50,6 +50,8 @@ class Viewport
 public:
     Viewport(float docW, float docH) : docW_(docW), docH_(docH) {}
 
+    float docW() const { return docW_; }
+    float docH() const { return docH_; }
     float zoom() const { return zoom_; }
     float dpr() const { return dpr_; }
     float scrollX() const { return scrollX_; }
@@ -149,6 +151,17 @@ public:
     {
         needFit_ = true;
         fit();
+    }
+
+    // The page changed size (New, Open): the view fits the new page, like Fit.
+    // Does nothing when the size is the same, so the user's zoom is kept.
+    void setDocSize(float w, float h)
+    {
+        if (w == docW_ && h == docH_)
+            return;
+        docW_ = w;
+        docH_ = h;
+        requestFit();
     }
 
     // ---- Canvas reports -------------------------------------------------------

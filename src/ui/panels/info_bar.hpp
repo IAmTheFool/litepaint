@@ -5,24 +5,29 @@
 #include "app/app_state.hpp"
 #include "ui/widgets/bar.hpp"
 
-// Third row: one line describing the document, with a pan hint.
+// Third row, the status bar: the document line on the left (title, size, zoom,
+// strokes), the pointer position in document units, and a pan hint on the right.
+// All of it is read live from AppState, so nothing is rebuilt.
 class InfoBar
 {
 public:
     explicit InfoBar(AppState& state) : bar_(makeBar(28))
     {
-        Text text;
-        text.label = std::function<std::string()>(
-            [&state]
-            {
-                return state.title + "  -  " + std::to_string(static_cast<int>(kPageW)) + " x " +
-                       std::to_string(static_cast<int>(kPageH)) + " px  -  " +
-                       std::to_string(state.drawing.strokes().size()) +
-                       " strokes  -  wheel: zoom   middle / right drag: pan";
-            });
-        text.fontSize = 13;
-        text.color = Color{200, 200, 200};
-        bar_.addChild(text);
+        bar_.addChild(makeText([&state] { return state.statusText(); }));
+
+        View spacer;
+        spacer.style.flexGrow = 1;
+        bar_.addChild(std::move(spacer));
+
+        // A fixed-width box, so the text on its right does not jitter while the
+        // numbers change length.
+        View cursor;
+        cursor.style.width = Size::pixel(120);
+        cursor.style.flexShrink = 0;
+        cursor.addChild(makeText([&state] { return state.cursorText(); }));
+        bar_.addChild(std::move(cursor));
+
+        bar_.addChild(makeText([] { return std::string("wheel: zoom   middle / right drag: pan"); }));
     }
     InfoBar(const InfoBar&) = delete;
     InfoBar& operator=(const InfoBar&) = delete;
@@ -30,5 +35,14 @@ public:
     View& view() { return bar_; }
 
 private:
+    static Text makeText(std::function<std::string()> label)
+    {
+        Text t;
+        t.label = std::move(label);
+        t.fontSize = 13;
+        t.color = Color{200, 200, 200};
+        return t;
+    }
+
     View bar_;
 };
