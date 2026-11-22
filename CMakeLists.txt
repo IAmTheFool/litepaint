@@ -19,6 +19,10 @@ endif()
 option(LITEPAINT_TESTS    "litepaint: build unit tests (Catch2)" ON)
 option(LITEPAINT_SANITIZE "litepaint: build the tests with AddressSanitizer" OFF)
 
+# Windows GUI subsystem: src/main.cpp defines a plain `int main()`.  Set this
+# OFF if the entry point is changed to `WinMain`/`wWinMain`.
+option(LITEPAINT_WIN_USES_MAIN "litepaint: GUI subsystem with a standard main() entry point" ON)
+
 # MSVC's ASan is incompatible with the default /RTC1 runtime checks.
 if(LITEPAINT_SANITIZE AND MSVC)
     string(REGEX REPLACE "/RTC[1csu]+" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
@@ -82,8 +86,15 @@ endif()
 add_executable(litepaint ${LITEPAINT_APP_SOURCES})
 target_link_libraries(litepaint PRIVATE litepaint_core litepaint_settings)
 
-# Windows: embed the icon (Explorer, taskbar, Alt-Tab) if the resource exists.
 if(WIN32)
+    # GUI subsystem: no console window behind the app.
+    set_target_properties(litepaint PROPERTIES WIN32_EXECUTABLE ON)
+    if(MSVC AND LITEPAINT_WIN_USES_MAIN)
+        # Keep a standard main() entry point under the GUI subsystem.
+        target_link_options(litepaint PRIVATE /ENTRY:mainCRTStartup)
+    endif()
+
+    # Embed the icon (Explorer, taskbar, Alt-Tab) if the resource exists.
     set(LITEPAINT_RC ${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/litepaint.rc)
     if(EXISTS ${LITEPAINT_RC})
         enable_language(RC)
@@ -109,10 +120,14 @@ if(UNIX AND NOT APPLE)
         install(FILES packaging/icons/litepaint.png
                 DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps)
     endif()
+    if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE)
+        install(FILES LICENSE
+                DESTINATION ${CMAKE_INSTALL_DOCDIR})
+    endif()
 endif()
 
 # ------------------------------------------------------------------------
-# Packaging (.deb via CPack):  cpack --config build/CPackConfig.cmake -G DEB
+# Packaging (.deb via CPack):  cpack --config build/release/CPackConfig.cmake -G DEB
 # ------------------------------------------------------------------------
 if(UNIX AND NOT APPLE)
     set(CPACK_GENERATOR                    "DEB")
@@ -121,7 +136,8 @@ if(UNIX AND NOT APPLE)
     set(CPACK_PACKAGE_CONTACT              "Roshan <chaudharyroshan2020@gmail.com>")
     set(CPACK_PACKAGE_DESCRIPTION_SUMMARY  "Lightweight paint app")
     set(CPACK_PACKAGING_INSTALL_PREFIX     "/usr")
-    set(CPACK_DEBIAN_PACKAGE_SECTION       "devel")
+    set(CPACK_STRIP_FILES                  ON)
+    set(CPACK_DEBIAN_PACKAGE_SECTION       "graphics")
     set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS     ON)
     set(CPACK_DEBIAN_FILE_NAME             DEB-DEFAULT)
     include(CPack)   # must come after the install() rules and CPACK_* variables
@@ -133,6 +149,10 @@ endif()
 if(LITEPAINT_TESTS)
     include(CTest)
     include(FetchContent)
+
+    # Keep Catch2 out of `cmake --install` / the .deb when it is fetched.
+    set(CATCH_INSTALL_DOCS   OFF CACHE BOOL "" FORCE)
+    set(CATCH_INSTALL_EXTRAS OFF CACHE BOOL "" FORCE)
 
     # Prefer an installed Catch2 v3, otherwise download a pinned release.
     find_package(Catch2 3 QUIET)

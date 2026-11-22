@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Litepaint
+Comment=Lightweight paint app
+Exec=litepaint
+Icon=litepaint
+Terminal=false
+Categories=Graphics;2DGraphics;RasterGraphics;
+StartupWMClass=litepaint
