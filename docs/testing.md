@@ -20,7 +20,7 @@ The tests cover `core/`, `io/` and `state/`. None of those include `liteui.hpp`,
 
 The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are checked by compiling them against `liteui.hpp` and by running the app. This is why logic that can be tested is kept out of the UI: `Viewport` (zoom, scroll, scrollbar and drag math), the tools, the color picker maths, the status text, the unsaved-changes tracking and the file commands' state logic all live in `core/` or `AppState` and are tested through plain function calls, while the panels only forward events to them and show what they return.
 
-242 cases in 13 files. A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 242.
+258 cases in 14 files. A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 258.
 
 | Tag | Cases | Files | Covers |
 |---|---|---|---|
@@ -29,12 +29,13 @@ The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are
 | `erase` | 3 | `history.inc` | `StrokeMode::Erase` strokes through draw, undo and redo, and the mode numbers |
 | `notice` | 1 | `drawing.inc` | `Notice` |
 | `state` | 15 | `state.inc` | the parts of `AppState` alone: `DocumentSession`, `PendingAction`, `UiState`, `ToolState`, and how they fit |
+| `overlays` | 16 | `overlays.inc` | which popups and dialogs are open, priority, the "Save changes?" question as an overlay, Escape |
 | `layering` | 2 | `layering.inc` | the include rules between `core`, `io`, `state`, `ui` and `app`, checked on the source files |
 | `brush` | 19 | `brush.inc`, `drawing.inc` | `Brush` (width, opacity, stepping), the slider maths, `kPalette`, `kBrushSizes` |
 | `viewport` | 16 | `viewport.inc`, `page.inc` | `Viewport`, including `setDocSize` |
 | `io` | 30 | `litepaint_file.inc`, `page.inc` | `litepaint::write/read/save/load` (all three versions, stroke modes), `baseName` |
-| `app` | 54 | `app_state.inc`, `page.inc`, `tools.inc`, `shapes.inc`, `hsv.inc`, `brush.inc`, `history.inc`, `state.inc` | `AppState` |
-| `dirty` | 19 | `app_state.inc`, `state.inc` | unsaved changes and `guard()` |
+| `app` | 54 | `app_state.inc`, `page.inc`, `tools.inc`, `shapes.inc`, `hsv.inc`, `brush.inc`, `history.inc`, `state.inc`, `overlays.inc` | `AppState` |
+| `dirty` | 26 | `app_state.inc`, `state.inc`, `overlays.inc` | unsaved changes and `guard()` |
 | `status` | 11 | `app_state.inc`, `state.inc` | hover, `cursorText`, `zoomText`, `statusText` (free functions of `state/status_text.hpp`) |
 | `path` | 10 | `app_state.inc`, `state.inc` | the remembered path, Save and Save As |
 | `tools` | 27 | `tools.inc`, `hsv.inc`, `brush.inc`, `state.inc` | the `Tool` interface, `PenTool`, `EraserTool`, `HandTool`, `ToolSet`, `kAllTools` |
@@ -120,7 +121,7 @@ Tests that touch the disk write to `std::filesystem::temp_directory_path()` unde
 ### `tests/litepainttests.cpp`
 The single translation unit of the unit tests.
 
-**Includes:** `<catch2/catch_test_macros.hpp>`; std `<chrono>`, `<cmath>`, `<filesystem>`, `<fstream>`, `<map>`, `<set>`, `<sstream>`, `<string>`, `<type_traits>`; project headers `state/app_state.hpp`, `state/document_session.hpp`, `state/pending_action.hpp`, `state/status_text.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/brush/brush.hpp`, `core/color/color_picker.hpp`, `core/color/hsv.hpp`, `core/color/recent_colors.hpp`, `core/document/drawing.hpp`, `core/document/history.hpp`, `core/document/page_size.hpp`, `core/document/stroke.hpp`, `core/geometry/smoothing.hpp`, `core/notice/notice.hpp`, every header under `core/tools/`, `core/viewport/viewport.hpp`, `io/file_name.hpp`, `io/litepaint_file.hpp`. Then, in this order, `cases/drawing.inc`, `cases/history.inc`, `cases/viewport.inc`, `cases/litepaint_file.inc`, `cases/app_state.inc`, `cases/state.inc`, `cases/layering.inc`, `cases/tools.inc`, `cases/shapes.inc`, `cases/hsv.inc`, `cases/brush.inc`, `cases/smoothing.inc`, `cases/page.inc`. The order matters only where a file uses another's helper (see above).
+**Includes:** `<catch2/catch_test_macros.hpp>`; std `<chrono>`, `<cmath>`, `<filesystem>`, `<fstream>`, `<map>`, `<set>`, `<sstream>`, `<string>`, `<type_traits>`; project headers `state/app_state.hpp`, `state/document_session.hpp`, `state/overlays.hpp`, `state/pending_action.hpp`, `state/status_text.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/brush/brush.hpp`, `core/color/color_picker.hpp`, `core/color/hsv.hpp`, `core/color/recent_colors.hpp`, `core/document/drawing.hpp`, `core/document/history.hpp`, `core/document/page_size.hpp`, `core/document/stroke.hpp`, `core/geometry/smoothing.hpp`, `core/notice/notice.hpp`, every header under `core/tools/`, `core/viewport/viewport.hpp`, `io/file_name.hpp`, `io/litepaint_file.hpp`. Then, in this order, `cases/drawing.inc`, `cases/history.inc`, `cases/viewport.inc`, `cases/litepaint_file.inc`, `cases/app_state.inc`, `cases/state.inc`, `cases/overlays.inc`, `cases/layering.inc`, `cases/tools.inc`, `cases/shapes.inc`, `cases/hsv.inc`, `cases/brush.inc`, `cases/smoothing.inc`, `cases/page.inc`. The order matters only where a file uses another's helper (see above).
 
 **Functions**
 
@@ -191,11 +192,33 @@ The parts `AppState` is made of, each used alone. Headers: `state/document_sessi
 | PendingAction cancel drops the action | `state` `dirty` | not waiting, and `proceed()` runs nothing |
 | PendingAction: the newest request replaces one that is waiting | `state` `dirty` | only the second action runs |
 | PendingAction: the action may ask again while it runs | `state` `dirty` | the new question is waiting after `proceed()`, not lost |
-| UiState counts how often each dialog was opened | `state` | closing does not count |
+| UiState counts how often each dialog was opened | `state` | `openOverlay` / `closeOverlay` and `overlays().isOpen/openings` for the picker and the New dialog; closing does not count |
 | UiState remembers the hover position until it is cleared | `state` `status` | `hoverX()`, `hoverY()`, `hoverValid()` |
 | ToolState starts on the pen and currentTool follows activeTool | `state` `tools` | the pen first, then the eraser's object |
 | AppState is the document, tool and ui parts side by side | `state` | `static_assert`s on the base classes; a part used through its own reference is the same object |
 | AppState file operations tell the user and re-fit the view, the session does not | `state` `app` | `saveFile` and `openFile` set the notice and the viewport's size; a bare `DocumentSession` loads the same file with neither |
+
+### `tests/cases/overlays.inc`
+`Overlays` and `Overlay` (`state/overlays.hpp`), `UiState::openOverlay/closeOverlay`, and through `AppState` the "Save changes?" question as an overlay and `dismissTopOverlay()` (Escape). Defines the helper `makeDirty(state)` in an anonymous namespace.
+
+| Case | Tag | What it checks |
+|---|---|---|
+| Overlay order is the priority: later is shown over earlier | `overlays` | `ColorPicker < NewDialog < ConfirmSave`, three overlays |
+| Overlays start with nothing open | `overlays` | no overlay open, no top, no dialog, every opening count 0 |
+| Overlays open and close independently and count every opening | `overlays` | opening twice counts twice, closing does not count, closing a closed one is harmless |
+| Overlays: the one with the highest priority is on top | `overlays` | `top()` follows the opens and closes, and the one underneath shows again |
+| Overlays: a popup alone is not a dialog, the New dialog is | `overlays` | `dialogOpen()` is false with only the picker open |
+| Overlays: ConfirmSave cannot be opened or closed by hand | `overlays` | `openOverlay` / `closeOverlay` ignore it; only a waiting action opens it |
+| AppState: a guarded action that has to ask opens ConfirmSave | `overlays` `dirty` | open, on top, counted once, `dialogOpen()` |
+| AppState: a guarded action with nothing to lose opens no overlay | `overlays` `dirty` | the action ran, nothing open |
+| AppState: proceed and cancelPending close ConfirmSave | `overlays` `dirty` | proceed runs the action, cancel does not; both close it |
+| AppState: a newer question replaces the waiting one without reopening | `overlays` `dirty` | still open, opened once, only the second action runs |
+| AppState: an action that asks again keeps ConfirmSave open | `overlays` `dirty` | after the first `proceed()` the new question is open |
+| AppState: ConfirmSave is open exactly when a question waits | `overlays` `dirty` | `askingToSave() == isOpen(ConfirmSave)` after every step of a mixed sequence |
+| AppState: closing the window over the New dialog stacks the question on top | `overlays` `dirty` | both open, the question on top; after the answer the dialog is still open and on top |
+| dismissTopOverlay does nothing when no overlay is open | `overlays` | returns false |
+| dismissTopOverlay closes the color picker | `overlays` | returns true, then false |
+| dismissTopOverlay closes one overlay at a time, the top first | `overlays` | question (as Cancel, the action does not run), then the dialog, then the picker |
 
 ### `tests/cases/layering.inc`
 The include rules of `architecture.md` rule 1, checked on the source files themselves (the path to `src/` comes from `__FILE__`; the case skips itself if `src/` is not next to `tests/`). Defines `layerMayInclude`, `layerMayUseLiteui`, `sourceRoot` and `layeringViolations` in an anonymous namespace.
@@ -381,8 +404,8 @@ Colors: `Hsv`, hex text, `ColorPicker`, `RecentColors`, and the color-related fi
 | RecentColors moves a reused color to the front without duplicating it | `color` | reusing the oldest of 3 moves it to the front (size stays 3); reusing the front changes nothing |
 | RecentColors keeps at most kMax and drops the oldest | `color` | after 12 distinct colors there are 10, the newest first and colors 1 and 2 gone |
 | Tools say whether they paint with the brush color | `color` `tools` | `usesColor()` is true for Pen, Line, Rect, Ellipse and false for Eraser |
-| AppState starts with the color picker closed and no recent colors | `color` `app` | `colorPickerOpen` false, no recent colors |
-| AppState opens and closes the color picker and counts the openings | `color` `app` | `openColorPicker()` sets the flag and changes `colorPickerOpenings` each time; `closeColorPicker()` clears it |
+| AppState starts with the color picker closed and no recent colors | `color` `app` | the picker is not open, no recent colors |
+| AppState opens and closes the color picker and counts the openings | `color` `app` | `openOverlay(ColorPicker)` opens it and changes `openings(ColorPicker)` each time; `closeOverlay` closes it |
 
 ### `tests/cases/brush.inc`
 `Brush`, the slider maths, and how the tools use opacity. Headers: `core/brush/brush.hpp`, the tools.
@@ -457,7 +480,7 @@ Variable page size, New document and file format v2. Headers: `core/document/pag
 | AppState open updates the page size and the view | `page` `app` | opening a 640 x 480 file sets the drawing size, the viewport page size and a clean document |
 | AppState a failed open leaves the page size alone | `page` `app` | size and viewport page size stay |
 | AppState New goes through the unsaved-changes question first | `page` `app` | with unsaved work, the New dialog does not open until `proceed()`; Cancel never opens it; a clean document opens it at once |
-| AppState opens and closes the New dialog and counts the openings | `page` `app` | `openNewDialog` sets the flag and changes `newDialogOpenings`; `closeNewDialog` clears it |
+| AppState opens and closes the New dialog and counts the openings | `page` `app` | `openOverlay(NewDialog)` opens it and changes `openings(NewDialog)`; `closeOverlay` closes it |
 | Strokes drawn on one page size survive a resize and stay saveable | `page` `app` | after `setSize(100, 100)` the stroke is kept, the document is dirty, and a save and open round trip keeps size and stroke |
 
 ---

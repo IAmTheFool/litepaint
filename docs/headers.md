@@ -16,7 +16,7 @@ One entry for every code file in Paint. Each says what the file is for, the idea
 - **Colors** are `Rgba8`: 8 bits per channel, straight (not premultiplied) alpha, alpha last. `core/` has no liteui `Color`; `ui/color_convert.hpp` converts. The brush's `color` is always opaque: the opacity setting is separate and is combined into the stroke's alpha when a stroke is made (`Brush::strokeColor()`).
 - **Live values.** liteui accepts a function wherever a style value or a text label is expected, and calls it every frame. Widgets use this to show state (selection outline, notice text, zoom percentage) without ever being rebuilt.
 - **Widgets are functions, panels are classes.** liteui copies a `View` when it is added to a parent, so a widget is a function returning a `View`. A class is used only where lambdas capture `this` (`RootView`, the panels), and those delete copy and move.
-- **Overlays.** A popup or dialog is a full-window `Position::Absolute` view whose `display` is read live from a flag in `AppState`. **liteui's `zIndex` is global, not per parent:** every absolute view in the tree is one layer in a single list sorted by `zIndex`, for painting and hit-testing alike, and the topmost layer that has a handler under the pointer takes the press. So an absolute view nested inside an overlay needs a *higher* `zIndex` than that overlay (see `color_popup.hpp`). The current layers: color popup 100 (its panel 101), New dialog 150, "Save changes?" dialog 200.
+- **Overlays.** A popup or dialog is a full-window `Position::Absolute` view whose `display` is read live from `state.overlays()`. **liteui's `zIndex` is global, not per parent:** every absolute view in the tree is one layer in a single list sorted by `zIndex`, for painting and hit-testing alike, and the topmost layer that has a handler under the pointer takes the press. So an absolute view nested inside an overlay needs a *higher* `zIndex` than that overlay (see `color_popup.hpp`). The current layers: color popup 100 (its panel 101), New dialog 150, "Save changes?" dialog 200.
 - **Ownership.** `AppState` owns all state. Views and panels hold references to it (or to its parts), so `AppState` must outlive every `View` built from it and must not move. `App` declares `state_` first for that reason.
 - **Sanitizing.** The model classes do not sanitize NaN/infinity: callers pass values that came from pointer events or constants. Where an input is clamped (zoom, colors read from a file, scroll offsets, page size, brush width and opacity) the entry says so.
 
@@ -47,7 +47,7 @@ Every header sits under `src/`, which is the include root, so a header is always
 |---|---|
 | `src/` | `main.cpp` |
 | `app/` | `app.hpp` |
-| `state/` | `app_state.hpp`, `document_session.hpp`, `tool_state.hpp`, `ui_state.hpp`, `pending_action.hpp`, `status_text.hpp` |
+| `state/` | `app_state.hpp`, `document_session.hpp`, `tool_state.hpp`, `ui_state.hpp`, `overlays.hpp`, `pending_action.hpp`, `status_text.hpp` |
 | `core/color/` | `rgba.hpp`, `hsv.hpp`, `color_picker.hpp`, `recent_colors.hpp` |
 | `core/geometry/` | `point.hpp`, `smoothing.hpp` |
 | `core/document/` | `stroke.hpp`, `history.hpp`, `drawing.hpp`, `page_size.hpp` |
@@ -108,7 +108,7 @@ Wires the application together: state, the view tree, the window, and the window
 ### `state/app_state.hpp`
 The single source of truth: the four parts below, the view of the page, and the operations that tie them together (open a file AND re-fit the view AND tell the user). UI code gets this by reference and changes it through these operations and through the model classes' own operations.
 
-**Depends on:** `state/document_session.hpp`, `state/pending_action.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/viewport/viewport.hpp`; std: `<functional>`, `<string>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/app_state.inc` (files, unsaved changes, status bar, remembered path), `cases/page.inc` (New and page size), `cases/history.inc` (undo and redo), `cases/tools.inc` and `cases/hsv.inc` (tool selection, popups), `cases/state.inc` (how the parts fit).
+**Depends on:** `state/document_session.hpp`, `state/overlays.hpp`, `state/pending_action.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/viewport/viewport.hpp`; std: `<functional>`, `<optional>`, `<string>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/app_state.inc` (files, unsaved changes, status bar, remembered path), `cases/overlays.inc` (the "Save changes?" overlay, Esc), `cases/page.inc` (New and page size), `cases/history.inc` (undo and redo), `cases/tools.inc` and `cases/hsv.inc` (tool selection, popups), `cases/state.inc` (how the parts fit).
 
 **Types**
 
@@ -118,7 +118,7 @@ The single source of truth: the four parts below, the view of the page, and the 
 |---|---|---|
 | (from `DocumentSession`) | | `drawing`, `title`, `currentPath`, `savedRevision`, `dirty()`, `markSaved()` |
 | (from `ToolState`) | | `brush`, `activeTool`, `tools`, `recentColors`, `currentTool()` |
-| (from `UiState`) | | `notice`, the two dialogs' flags and counters, the hover position |
+| (from `UiState`) | | `notice`, `overlays()` with `openOverlay` / `closeOverlay`, the hover position |
 | `viewport` | `Viewport` | `Viewport{kPageW, kPageH}`: zoom, scroll and scrollbar state; kept in step with the drawing's page size by `syncViewportToDrawing()` |
 
 Private member: `pending_` (a `PendingAction`, the action waiting for the "Save changes?" answer).
@@ -133,13 +133,17 @@ Private member: `pending_` (a `PendingAction`, the action waiting for the "Save 
 
 **Functions: unsaved changes**
 
-**`void guard(std::function<void()> action)`**: `PendingAction::request(dirty(), action)`: runs `action` at once when the document is clean. Otherwise it is held (the "Save changes?" dialog then shows, because `askingToSave()` is true). A newer guarded action **replaces** one that is still waiting, so closing the window is never swallowed by an earlier question.
+**`void guard(std::function<void()> action)`**: `PendingAction::request(dirty(), action)`: runs `action` at once when the document is clean. Otherwise it is held and `Overlay::ConfirmSave` opens (the "Save changes?" dialog shows, and `askingToSave()` is true). A newer guarded action **replaces** one that is still waiting, so closing the window is never swallowed by an earlier question.
 
 **`bool askingToSave() const`**: a guarded action is waiting.
 
-**`void proceed()`**: runs the held action (if any) and clears it. Called for "Don't save", and for "Save" once the save worked. Does nothing when nothing is held.
+**`void proceed()`**: runs the held action (if any) and clears it; `ConfirmSave` closes unless that action asked a new question. Called for "Don't save", and for "Save" once the save worked. Does nothing when nothing is held.
 
-**`void cancelPending()`**: drops the held action without running it.
+**`void cancelPending()`**: drops the held action without running it and closes `ConfirmSave`.
+
+**`bool dismissTopOverlay()`**: closes the overlay that is on top (`overlays().top()`): the "Save changes?" question counts as Cancel (`cancelPending()`), a dialog or popup just closes. Returns false when no overlay was open. This is what Esc does.
+
+Private: `syncConfirmOverlay()` makes `ConfirmSave` open exactly when an action waits. `guard`, `proceed` and `cancelPending` call it, and nothing else can change that overlay.
 
 **Functions: documents and files** (each is a `DocumentSession` operation plus the view and a message)
 
@@ -214,7 +218,7 @@ What the user draws with.
 ### `state/ui_state.hpp`
 State that only matters to what is on screen. None of it is part of the document.
 
-**Depends on:** `core/notice/notice.hpp`. No UI. **Test:** `cases/state.inc`, `cases/app_state.inc`, `cases/hsv.inc`.
+**Depends on:** `core/notice/notice.hpp`, `state/overlays.hpp`. No UI. **Test:** `cases/state.inc`, `cases/overlays.inc`, `cases/app_state.inc`, `cases/hsv.inc`.
 
 **Types**
 
@@ -223,22 +227,41 @@ State that only matters to what is on screen. None of it is part of the document
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `notice` | `Notice` | no message | open/save/new results, shown in the first toolbar |
-| `colorPickerOpen` | `bool` | false | the color popup is showing |
-| `colorPickerOpenings` | `unsigned` | 0 | how often the popup was opened; its canvases repaint when it changes |
-| `newDialogOpen` | `bool` | false | the New document dialog is showing |
-| `newDialogOpenings` | `unsigned` | 0 | how often it was opened; the dialog refills its fields when it changes |
 
-Private members: `hoverX_`, `hoverY_`, `hoverValid_` (the pointer over the canvas).
+Protected member: `overlays_` (an `Overlays`; `AppState` also writes `ConfirmSave` there). Private members: `hoverX_`, `hoverY_`, `hoverValid_` (the pointer over the canvas).
 
 **Functions**
 
-**`void openColorPicker()` / `void closeColorPicker()`**: set `colorPickerOpen`; opening also increments `colorPickerOpenings`.
+**`const Overlays& overlays() const`**: which popups and dialogs are open (see `state/overlays.hpp`). The overlays' `display` lambdas and the shortcut gates read this.
 
-**`void openNewDialog()` / `void closeNewDialog()`**: the same for `newDialogOpen` and `newDialogOpenings`.
+**`void openOverlay(Overlay o)` / `void closeOverlay(Overlay o)`**: open or close the color picker or the New dialog. Opening counts in `openings(o)` every time, even when it is already open. **`ConfirmSave` is ignored here**: it is open exactly while an action waits, and only `AppState::guard`, `proceed` and `cancelPending` change that.
 
 **`void setHover(float x, float y)` / `void clearHover()` / `bool hoverValid() const`**: where the pointer is over the canvas, in the **canvas's own coordinates** (what pointer events report), or nothing. It is stored that way, not as a document point, so the shown position stays right while the view zooms or scrolls under a still pointer. Hover has no revision and never repaints the canvas.
 
 **`float hoverX() const` / `float hoverY() const`**: the stored position (canvas coordinates). `AppState::hoverDoc()` turns it into a document point.
+
+### `state/overlays.hpp`
+Which popups and dialogs are open. Several can be open at once (the "Save changes?" question comes up over an open New dialog when the window is closed), so this is a set with a fixed priority, not a single value.
+
+**Depends on:** std: `<array>`, `<cstddef>`, `<cstdint>`, `<optional>`. No UI. **Test:** `cases/overlays.inc`, `cases/state.inc`.
+
+**Types**
+
+`enum class Overlay : std::uint8_t`: `ColorPicker` (a popup: closes on an outside click, shortcuts still work), `NewDialog` (a dialog: needs an answer first), `ConfirmSave` (the "Save changes?" question, over everything else). **The order is the priority**: a later one is shown over an earlier one (it matches their `zIndex` in the UI: 100/101, 150, 200), takes Esc first, and counts as on top. `kOverlayCount` is 3.
+
+`class Overlays`: read-only to everyone but `UiState` (which opens and closes `ColorPicker` and `NewDialog`) and `AppState` (which owns `ConfirmSave`), so the question's overlay can never disagree with the pending action.
+
+**Functions**
+
+**`bool isOpen(Overlay o) const`**.
+
+**`unsigned openings(Overlay o) const`**: how often `o` was opened (starts at 0, counts every opening, closing does not count). A view that must refill or repaint when its overlay comes back compares this with the value it saw last (`new_document_dialog.hpp`, `color_popup.hpp`).
+
+**`bool any() const`**: some overlay is open. The tool letter shortcuts wait while this is true (the hex and size fields type letters).
+
+**`bool dialogOpen() const`**: the New dialog or the "Save changes?" question is open, so the file shortcuts (Ctrl+N/O/S) wait. A popup alone does not count: Ctrl+N and Ctrl+O close the color picker and go on.
+
+**`std::optional<Overlay> top() const`**: the open overlay with the highest priority, or nothing.
 
 ### `state/pending_action.hpp`
 An action that waits for the user's answer to "Save changes?". Knows nothing about documents: the caller says whether asking is needed.
@@ -957,7 +980,7 @@ The button that opens the color picker popup. A canvas, not a plain view, so it 
 **Functions**
 
 **`inline View makeColorButton(AppState& state)`**
-- Returns: a 30 x 30 canvas (`flexShrink` 0, pointer cursor, tooltip "Pick a color"): a rounded rainbow tile (5-stop diagonal gradient: red, amber, green, blue, purple), with the brush's current color in a white-framed rounded square in the middle, so it reads as "pick a color" and not as one more palette swatch. A click calls `state.openColorPicker()`.
+- Returns: a 30 x 30 canvas (`flexShrink` 0, pointer cursor, tooltip "Pick a color"): a rounded rainbow tile (5-stop diagonal gradient: red, amber, green, blue, purple), with the brush's current color in a white-framed rounded square in the middle, so it reads as "pick a color" and not as one more palette swatch. A click calls `state.openOverlay(Overlay::ColorPicker)`.
 - The tile repaints when `brush.color` changes (its dirty source compares the last painted color). It keeps a reference to `state`.
 
 ### `ui/widgets/icon_button.hpp`
@@ -1154,7 +1177,7 @@ Edge behavior worth knowing: a stroke may start or run outside the page (on the 
 ### `ui/panels/color_popup.hpp`
 The color picker, shown as a popup over everything else.
 
-A full-window `Position::Absolute` overlay (`zIndex` 100, `display` read live from `state.colorPickerOpen`) swallows pointer presses and the wheel, and a press on it **closes** the popup. The panel is a second absolute view inside it at `zIndex` **101**: liteui's `zIndex` is global, so a panel at a lower value would sit under the overlay and every press meant for it would close the popup. The panel's own presses and wheel turns call `stopPropagation()` so they do not reach the overlay behind it.
+A full-window `Position::Absolute` overlay (`zIndex` 100, `display` read live from `state.overlays().isOpen(Overlay::ColorPicker)`) swallows pointer presses and the wheel, and a press on it **closes** the popup. The panel is a second absolute view inside it at `zIndex` **101**: liteui's `zIndex` is global, so a panel at a lower value would sit under the overlay and every press meant for it would close the popup. The panel's own presses and wheel turns call `stopPropagation()` so they do not reach the overlay behind it.
 
 **Depends on:** `liteui.hpp`, `state/app_state.hpp`, `core/color/color_picker.hpp`, `ui/color_convert.hpp`; std: `<memory>`, `<string>`. Needs UI. **Test:** none (the maths is `cases/hsv.inc`).
 
@@ -1170,7 +1193,7 @@ A full-window `Position::Absolute` overlay (`zIndex` 100, `display` read live fr
 Every pick writes `state.brush.color` (alpha untouched). Private state: a `ColorPicker`, the hex field's `TextInputState`, the last seen picker revisions and popup openings for the two canvases, and the two drag flags.
 
 **Behavior**
-- Each frame the canvases' dirty sources call `refresh()`: the picker follows `state.brush.color` (so a color changed elsewhere is picked up), the hex text is rewritten to `#RRGGBB` unless the field has focus, and a canvas repaints when the picker's revision or `colorPickerOpenings` changed (the latter so the canvases repaint when the popup comes back).
+- Each frame the canvases' dirty sources call `refresh()`: the picker follows `state.brush.color` (so a color changed elsewhere is picked up), the hex text is rewritten to `#RRGGBB` unless the field has focus, and a canvas repaints when the picker's revision or `overlays().openings(Overlay::ColorPicker)` changed (the latter so the canvases repaint when the popup comes back).
 - The hex field applies valid text as you type (`parseHex`; invalid text is ignored while typing) and tidies it to `#RRGGBB` on Enter. A pick or recent-color click overwrites the text even if the field has focus.
 - Closing: a press outside the panel, or Esc (`window_bindings.hpp`).
 
@@ -1192,7 +1215,7 @@ A full-window `Position::Absolute` overlay (`zIndex` 200, above the other popups
 | Cancel | `state.cancelPending()` (also Esc) |
 
 ### `ui/panels/new_document_dialog.hpp`
-The "New document" dialog: a modal overlay like the confirm dialog (`zIndex` 150, panel an ordinary child, shown while `state.newDialogOpen`).
+The "New document" dialog: a modal overlay like the confirm dialog (`zIndex` 150, panel an ordinary child, shown while `Overlay::NewDialog` is open).
 
 **Depends on:** `liteui.hpp`, `state/app_state.hpp`, `core/document/page_size.hpp`, `ui/widgets/button.hpp`; std: `<functional>`, `<memory>`, `<string>`. Needs UI. **Test:** none (`parsePageSize` and `newDocument` are `cases/page.inc`).
 
@@ -1201,7 +1224,7 @@ The "New document" dialog: a modal overlay like the confirm dialog (`zIndex` 150
 `class NewDocumentDialog`: `explicit NewDocumentDialog(AppState& state)`, `View& view()`. Pinned in memory. The panel is 420 wide, padding `{18, 20, 18, 20}`, gap 14. Top to bottom: the heading "New document"; one button per `kPagePresets` entry (Letter, A4, HD, Square) that fills both fields; a row `Width [ ] Height [ ] px` with two 90 x 28 fields; a red message line; the buttons Create (blue) and Cancel.
 
 **Behavior**
-- The fields start at the **current page size** each time the dialog opens. They are refilled by a hidden 1 x 1 canvas whose dirty source runs every frame while the dialog is visible and compares `state.newDialogOpenings` (the same trick as the color popup); the width field then takes keyboard focus. The fields can show the previous text for one frame.
+- The fields start at the **current page size** each time the dialog opens. They are refilled by a hidden 1 x 1 canvas whose dirty source runs every frame while the dialog is visible and compares `state.overlays().openings(Overlay::NewDialog)` (the same trick as the color popup); the width field then takes keyboard focus. The fields can show the previous text for one frame.
 - The message under the fields is live: empty while both fields parse with `parsePageSize`, otherwise `Width and height must be whole numbers from 1 to 8192.`
 - Create (or Enter in a field) does nothing while a field is invalid; otherwise it calls `state.newDocument(w, h)` and closes the dialog. Cancel and Esc close it. There is no background option yet (the page is white; transparency comes with Phase 2).
 
@@ -1231,7 +1254,7 @@ The file commands, shared by the buttons, the shortcuts and the "Save changes?" 
 
 **`inline void openCommand(AppState& state)`**: Open / Ctrl+O: `state.guard(...)` around the open picker, so it asks "Save changes?" first when dirty; a cancelled picker does nothing.
 
-**`inline void newCommand(AppState& state)`**: New / Ctrl+N: `state.guard([&]{ state.openNewDialog(); })`.
+**`inline void newCommand(AppState& state)`**: New / Ctrl+N: `state.guard([&]{ state.openOverlay(Overlay::NewDialog); })`.
 
 ### `ui/save_flow.hpp`
 **Depends on:** `liteui.hpp`, `state/app_state.hpp`. Needs UI. **Test:** none.
@@ -1263,9 +1286,9 @@ Window-level input that no single view owns: file drops anywhere in the window, 
 | Ctrl + `O` | Open (closes the color popup first) |
 | Ctrl + `S` | Save (`saveCommand`) |
 | Ctrl + Shift + `S` | Save As |
-| `Esc` | cancels the "Save changes?" question if it is up; otherwise closes the New dialog if it is open; otherwise closes the color popup |
+| `Esc` | `state.dismissTopOverlay()`: closes the overlay that is on top, one per press: the "Save changes?" question (as Cancel), then the New dialog, then the color popup |
 
-The Ctrl+N/O/S shortcuts are ignored while the "Save changes?" question or the New dialog is up. Holding Space to pan is not a shortcut: it is handled by the canvas while it has focus (see `canvas_panel.hpp`).
+The Ctrl+N/O/S shortcuts are ignored while `state.overlays().dialogOpen()` (the "Save changes?" question or the New dialog is up); the tool letters while `state.overlays().any()`. Holding Space to pan is not a shortcut: it is handled by the canvas while it has focus (see `canvas_panel.hpp`).
 
 ---
 

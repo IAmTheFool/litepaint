@@ -33,5 +33,5 @@ inline void openCommand(AppState& state)
 // shows the size dialog.
 inline void newCommand(AppState& state)
 {
-    state.guard([&state] { state.openNewDialog(); });
+    state.guard([&state] { state.openOverlay(Overlay::NewDialog); });
 }

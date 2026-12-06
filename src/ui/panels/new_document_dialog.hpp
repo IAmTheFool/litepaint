@@ -9,7 +9,7 @@
 
 // The "New document" dialog: a modal overlay (full-window Position::Absolute
 // layer, zIndex 150) with size presets, width and height fields, Create and
-// Cancel. Shown while AppState::newDialogOpen. The fields start at the current
+// Cancel. Shown while Overlay::NewDialog is open. The fields start at the current
 // page size each time it opens. Create does nothing while a field is invalid
 // (the message says what is wrong); Esc cancels.
 // Pinned in memory: the callbacks capture `this`.
@@ -24,7 +24,7 @@ public:
         overlay_.style.right = 0.0f;
         overlay_.style.bottom = 0.0f;
         overlay_.style.zIndex = 150;
-        overlay_.style.display = [this] { return state_.newDialogOpen ? Display::Flex : Display::None; };
+        overlay_.style.display = [this] { return state_.overlays().isOpen(Overlay::NewDialog) ? Display::Flex : Display::None; };
         overlay_.style.backgroundColor = Color{0, 0, 0, 140};
         overlay_.style.justifyContent = Justify::Center;
         overlay_.style.alignItems = Align::Center;
@@ -95,7 +95,7 @@ private:
         if (!w || !h)
             return; // the message under the fields says why
         state_.newDocument(*w, *h);
-        state_.closeNewDialog();
+        state_.closeOverlay(Overlay::NewDialog);
     }
 
     View makePresetRow()
@@ -158,7 +158,7 @@ private:
         const Color blue{0, 110, 200}, blueHover{20, 130, 225};
         const Color grey{70, 70, 75}, greyHover{90, 90, 96};
         row.addChild(makeButton("Create", blue, blueHover, [this] { create(); }));
-        row.addChild(makeButton("Cancel", grey, greyHover, [this] { state_.closeNewDialog(); }));
+        row.addChild(makeButton("Cancel", grey, greyHover, [this] { state_.closeOverlay(Overlay::NewDialog); }));
         return row;
     }
 
@@ -174,9 +174,9 @@ private:
         probe.onPaint = [](CanvasContext&) {};
         probe.canvasDirtySource = [this]
         {
-            if (seenOpenings_ != state_.newDialogOpenings)
+            if (seenOpenings_ != state_.overlays().openings(Overlay::NewDialog))
             {
-                seenOpenings_ = state_.newDialogOpenings;
+                seenOpenings_ = state_.overlays().openings(Overlay::NewDialog);
                 setSize(state_.drawing.width(), state_.drawing.height());
                 widthState_->requestFocus = true;
             }

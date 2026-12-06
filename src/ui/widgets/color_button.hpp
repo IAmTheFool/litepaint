@@ -47,6 +47,6 @@ inline View makeColorButton(AppState& state)
     };
     v.canvasDirtySource = [&state, lastPainted, painted]
     { return !*painted || !(*lastPainted == state.brush.color); };
-    v.onClick = [&state] { state.openColorPicker(); };
+    v.onClick = [&state] { state.openOverlay(Overlay::ColorPicker); };
     return v;
 }

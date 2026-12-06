@@ -243,20 +243,20 @@ TEST_CASE("Tools say whether they paint with the brush color", "[color][tools]")
 TEST_CASE("AppState starts with the color picker closed and no recent colors", "[color][app]")
 {
     AppState state;
-    REQUIRE_FALSE(state.colorPickerOpen);
+    REQUIRE_FALSE(state.overlays().isOpen(Overlay::ColorPicker));
     REQUIRE(state.recentColors.colors().empty());
 }
 
 TEST_CASE("AppState opens and closes the color picker and counts the openings", "[color][app]")
 {
     AppState state;
-    const unsigned n = state.colorPickerOpenings;
-    state.openColorPicker();
-    REQUIRE(state.colorPickerOpen);
-    REQUIRE(state.colorPickerOpenings != n);
-    state.closeColorPicker();
-    REQUIRE_FALSE(state.colorPickerOpen);
-    const unsigned m = state.colorPickerOpenings;
-    state.openColorPicker();
-    REQUIRE(state.colorPickerOpenings != m);
+    const unsigned n = state.overlays().openings(Overlay::ColorPicker);
+    state.openOverlay(Overlay::ColorPicker);
+    REQUIRE(state.overlays().isOpen(Overlay::ColorPicker));
+    REQUIRE(state.overlays().openings(Overlay::ColorPicker) != n);
+    state.closeOverlay(Overlay::ColorPicker);
+    REQUIRE_FALSE(state.overlays().isOpen(Overlay::ColorPicker));
+    const unsigned m = state.overlays().openings(Overlay::ColorPicker);
+    state.openOverlay(Overlay::ColorPicker);
+    REQUIRE(state.overlays().openings(Overlay::ColorPicker) != m);
 }

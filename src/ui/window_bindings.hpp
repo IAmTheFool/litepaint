@@ -46,20 +46,11 @@ inline void installWindowBindings(LiteUI& ui, AppState& state)
     ui.addShortcut(ctrl, Key::Y, [&state] { state.redo(); });
     ui.addShortcut(KeyModifiers{}, Key::LeftBracket, [&state] { state.brush.stepWidth(-1); });
     ui.addShortcut(KeyModifiers{}, Key::RightBracket, [&state] { state.brush.stepWidth(+1); });
-    ui.addShortcut(KeyModifiers{}, Key::Escape, [&state]
-    {
-        if (state.askingToSave())
-            state.cancelPending();
-        else if (state.newDialogOpen)
-            state.closeNewDialog();
-        else
-            state.closeColorPicker();
-    });
+    ui.addShortcut(KeyModifiers{}, Key::Escape, [&state] { state.dismissTopOverlay(); });
 
     // ---- tools: one plain letter each (B E L R O H, see toolKey) ----
     // Not while a popup or dialog is up: the hex and size fields type letters.
-    auto noOverlay = [&state]
-    { return !state.colorPickerOpen && !state.newDialogOpen && !state.askingToSave(); };
+    auto noOverlay = [&state] { return !state.overlays().any(); };
     for (ToolId id : kAllTools)
     {
         const Key key = window_bindings_detail::keyForLetter(toolKey(id));
@@ -71,8 +62,9 @@ inline void installWindowBindings(LiteUI& ui, AppState& state)
     }
 
     // ---- files: Ctrl+N / O / S, Ctrl+Shift+S ----
-    // Not while the "Save changes?" question or the New dialog is up.
-    auto fileOk = [&state] { return !state.askingToSave() && !state.newDialogOpen; };
+    // Not while the "Save changes?" question or the New dialog is up (a popup
+    // alone does not stop them: Ctrl+N and Ctrl+O close the color picker first).
+    auto fileOk = [&state] { return !state.overlays().dialogOpen(); };
     KeyModifiers ctrlShift;
     ctrlShift.ctrl = true;
     ctrlShift.shift = true;
@@ -80,7 +72,7 @@ inline void installWindowBindings(LiteUI& ui, AppState& state)
     {
         if (fileOk())
         {
-            state.closeColorPicker();
+            state.closeOverlay(Overlay::ColorPicker);
             newCommand(state);
         }
     });
@@ -88,7 +80,7 @@ inline void installWindowBindings(LiteUI& ui, AppState& state)
     {
         if (fileOk())
         {
-            state.closeColorPicker();
+            state.closeOverlay(Overlay::ColorPicker);
             openCommand(state);
         }
     });

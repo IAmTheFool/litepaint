@@ -295,31 +295,31 @@ TEST_CASE("AppState New goes through the unsaved-changes question first", "[page
 {
     AppState s;
     drawOneStroke(s);
-    s.guard([&s] { s.openNewDialog(); }); // what the New... button does
+    s.guard([&s] { s.openOverlay(Overlay::NewDialog); }); // what the New... button does
     REQUIRE(s.askingToSave());
-    REQUIRE_FALSE(s.newDialogOpen);
+    REQUIRE_FALSE(s.overlays().isOpen(Overlay::NewDialog));
     s.cancelPending();
-    REQUIRE_FALSE(s.newDialogOpen);
+    REQUIRE_FALSE(s.overlays().isOpen(Overlay::NewDialog));
 
-    s.guard([&s] { s.openNewDialog(); });
+    s.guard([&s] { s.openOverlay(Overlay::NewDialog); });
     s.proceed(); // Don't save
-    REQUIRE(s.newDialogOpen);
+    REQUIRE(s.overlays().isOpen(Overlay::NewDialog));
 
     AppState clean;
-    clean.guard([&clean] { clean.openNewDialog(); });
-    REQUIRE(clean.newDialogOpen); // nothing to lose: straight to the size dialog
+    clean.guard([&clean] { clean.openOverlay(Overlay::NewDialog); });
+    REQUIRE(clean.overlays().isOpen(Overlay::NewDialog)); // nothing to lose: straight to the size dialog
 }
 
 TEST_CASE("AppState opens and closes the New dialog and counts the openings", "[page][app]")
 {
     AppState s;
-    REQUIRE_FALSE(s.newDialogOpen);
-    const unsigned n = s.newDialogOpenings;
-    s.openNewDialog();
-    REQUIRE(s.newDialogOpen);
-    REQUIRE(s.newDialogOpenings != n);
-    s.closeNewDialog();
-    REQUIRE_FALSE(s.newDialogOpen);
+    REQUIRE_FALSE(s.overlays().isOpen(Overlay::NewDialog));
+    const unsigned n = s.overlays().openings(Overlay::NewDialog);
+    s.openOverlay(Overlay::NewDialog);
+    REQUIRE(s.overlays().isOpen(Overlay::NewDialog));
+    REQUIRE(s.overlays().openings(Overlay::NewDialog) != n);
+    s.closeOverlay(Overlay::NewDialog);
+    REQUIRE_FALSE(s.overlays().isOpen(Overlay::NewDialog));
 }
 
 TEST_CASE("Strokes drawn on one page size survive a resize and stay saveable", "[page][app]")

@@ -159,20 +159,20 @@ TEST_CASE("PendingAction: the action may ask again while it runs", "[state][dirt
 TEST_CASE("UiState counts how often each dialog was opened", "[state]")
 {
     UiState u;
-    REQUIRE_FALSE(u.colorPickerOpen);
-    REQUIRE_FALSE(u.newDialogOpen);
-    u.openColorPicker();
-    u.openColorPicker();
-    REQUIRE(u.colorPickerOpen);
-    REQUIRE(u.colorPickerOpenings == 2);
-    u.closeColorPicker();
-    REQUIRE_FALSE(u.colorPickerOpen);
-    REQUIRE(u.colorPickerOpenings == 2); // closing does not count
-    u.openNewDialog();
-    REQUIRE(u.newDialogOpen);
-    REQUIRE(u.newDialogOpenings == 1);
-    u.closeNewDialog();
-    REQUIRE_FALSE(u.newDialogOpen);
+    REQUIRE_FALSE(u.overlays().isOpen(Overlay::ColorPicker));
+    REQUIRE_FALSE(u.overlays().isOpen(Overlay::NewDialog));
+    u.openOverlay(Overlay::ColorPicker);
+    u.openOverlay(Overlay::ColorPicker);
+    REQUIRE(u.overlays().isOpen(Overlay::ColorPicker));
+    REQUIRE(u.overlays().openings(Overlay::ColorPicker) == 2);
+    u.closeOverlay(Overlay::ColorPicker);
+    REQUIRE_FALSE(u.overlays().isOpen(Overlay::ColorPicker));
+    REQUIRE(u.overlays().openings(Overlay::ColorPicker) == 2); // closing does not count
+    u.openOverlay(Overlay::NewDialog);
+    REQUIRE(u.overlays().isOpen(Overlay::NewDialog));
+    REQUIRE(u.overlays().openings(Overlay::NewDialog) == 1);
+    u.closeOverlay(Overlay::NewDialog);
+    REQUIRE_FALSE(u.overlays().isOpen(Overlay::NewDialog));
 }
 
 TEST_CASE("UiState remembers the hover position until it is cleared", "[state][status]")

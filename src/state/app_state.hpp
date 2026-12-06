@@ -1,9 +1,11 @@
 #pragma once
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 #include "state/document_session.hpp"
+#include "state/overlays.hpp"
 #include "state/pending_action.hpp"
 #include "state/tool_state.hpp"
 #include "state/ui_state.hpp"
@@ -58,11 +60,40 @@ struct AppState : DocumentSession, ToolState, UiState
 
     // ---- unsaved changes ----
     // Runs `action` now when there is nothing to lose; otherwise it waits for
-    // the answer to "Save changes?" (see PendingAction).
-    void guard(std::function<void()> action) { pending_.request(dirty(), std::move(action)); }
+    // the answer to "Save changes?" (see PendingAction), and the ConfirmSave
+    // overlay is open exactly as long as it waits.
+    void guard(std::function<void()> action)
+    {
+        pending_.request(dirty(), std::move(action));
+        syncConfirmOverlay();
+    }
     bool askingToSave() const { return pending_.waiting(); }
-    void proceed() { pending_.proceed(); }
-    void cancelPending() { pending_.cancel(); }
+    void proceed()
+    {
+        pending_.proceed();
+        syncConfirmOverlay(); // the action may have asked a new question
+    }
+    void cancelPending()
+    {
+        pending_.cancel();
+        syncConfirmOverlay();
+    }
+
+    // ---- overlays ----
+    // Closes the overlay that is on top: the "Save changes?" question counts as
+    // Cancel, a dialog or popup just closes. Returns false when none was open.
+    // This is what Escape does.
+    bool dismissTopOverlay()
+    {
+        const std::optional<Overlay> top = overlays_.top();
+        if (!top)
+            return false;
+        if (*top == Overlay::ConfirmSave)
+            cancelPending();
+        else
+            closeOverlay(*top);
+        return true;
+    }
 
     // ---- file operations: the session's, plus the view and a message ----
 
@@ -131,5 +162,14 @@ struct AppState : DocumentSession, ToolState, UiState
     }
 
 private:
+    // ConfirmSave is open iff an action is waiting, and nothing else can change it.
+    void syncConfirmOverlay()
+    {
+        if (pending_.waiting() && !overlays_.isOpen(Overlay::ConfirmSave))
+            overlays_.open(Overlay::ConfirmSave);
+        else if (!pending_.waiting())
+            overlays_.close(Overlay::ConfirmSave);
+    }
+
     PendingAction pending_;
 };

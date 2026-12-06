@@ -9,7 +9,7 @@
 // The "Save changes?" question as a modal dialog: a full-window
 // Position::Absolute layer (zIndex above the color popup) that dims the app and
 // swallows pointer events, with the panel centered on it. It shows while
-// AppState::askingToSave() and answers through AppState:
+// Overlay::ConfirmSave (open while an action waits) and answers through AppState:
 //
 //   Save        saves (to the current file, or asks where), then goes on with the waiting action; if the
 //               save is cancelled or fails, the question stays
@@ -28,7 +28,7 @@ public:
         overlay_.style.right = 0.0f;
         overlay_.style.bottom = 0.0f;
         overlay_.style.zIndex = 200;
-        overlay_.style.display = [&state] { return state.askingToSave() ? Display::Flex : Display::None; };
+        overlay_.style.display = [&state] { return state.overlays().isOpen(Overlay::ConfirmSave) ? Display::Flex : Display::None; };
         overlay_.style.backgroundColor = Color{0, 0, 0, 140};
         overlay_.style.justifyContent = Justify::Center;
         overlay_.style.alignItems = Align::Center;

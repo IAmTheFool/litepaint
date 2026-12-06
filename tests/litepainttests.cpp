@@ -14,6 +14,7 @@
 
 #include "state/app_state.hpp"
 #include "state/document_session.hpp"
+#include "state/overlays.hpp"
 #include "state/pending_action.hpp"
 #include "state/status_text.hpp"
 #include "state/tool_state.hpp"
@@ -53,6 +54,7 @@ bool near(float a, float b, float eps = 0.01f) { return std::fabs(a - b) <= eps;
 #include "cases/litepaint_file.inc"
 #include "cases/app_state.inc"
 #include "cases/state.inc"
+#include "cases/overlays.inc"
 #include "cases/layering.inc"
 #include "cases/tools.inc"
 #include "cases/shapes.inc"

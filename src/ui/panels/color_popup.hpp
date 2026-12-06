@@ -35,12 +35,12 @@ public:
         overlay_.style.right = 0.0f;
         overlay_.style.bottom = 0.0f;
         overlay_.style.zIndex = kOverlayZ;
-        overlay_.style.display = [this] { return state_.colorPickerOpen ? Display::Flex : Display::None; };
+        overlay_.style.display = [this] { return state_.overlays().isOpen(Overlay::ColorPicker) ? Display::Flex : Display::None; };
         // A press outside the panel closes it, and nothing underneath (the
         // canvas, the toolbars) sees that press or the wheel.
         overlay_.onPointerDown = [this](PointerEvent& e)
         {
-            state_.closeColorPicker();
+            state_.closeOverlay(Overlay::ColorPicker);
             e.stopPropagation();
         };
         overlay_.onWheel = [](WheelEvent& e) { e.stopPropagation(); };
@@ -111,9 +111,9 @@ private:
         picker_.follow(state_.brush.color);
         if (hexState_ && !hexState_->focused && hexState_->text != toHex(state_.brush.color))
             setHexText();
-        const bool dirty = lastPickerRev != picker_.revision() || lastOpening != state_.colorPickerOpenings;
+        const bool dirty = lastPickerRev != picker_.revision() || lastOpening != state_.overlays().openings(Overlay::ColorPicker);
         lastPickerRev = picker_.revision();
-        lastOpening = state_.colorPickerOpenings;
+        lastOpening = state_.overlays().openings(Overlay::ColorPicker);
         return dirty;
     }
 
