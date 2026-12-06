@@ -163,12 +163,14 @@ Private members: `pendingAction_` (`std::function<void()>`, the action waiting f
 
 **`void syncViewportToDrawing()`**: `viewport.setDocSize(drawing.width(), drawing.height())`. Call it after anything that can change the page size.
 
+**`bool undo()` / `bool redo()`**: `drawing.undo()` / `drawing.redo()`, and when one did something, `syncViewportToDrawing()`, because an undo or redo can be a page-size change. Return whether anything happened. The buttons and the Ctrl+Z / Ctrl+Y shortcuts call these, never `drawing` directly (architecture rule 14).
+
 **`void newDocument(int width, int height)`**: `drawing.reset(width, height)` (sizes clamped to 1..8192, no undo history), re-fits the view, sets `title` to `"Untitled"`, clears `currentPath`, marks the document saved, and sets the notice `New W x H document`. It does not ask anything: callers go through `guard()` first.
 
 **`bool openFile(const std::string& path)`**
 - Input: a file path (any string; need not exist).
 - Returns: true if the file was read.
-- Details: on success the drawing (strokes **and page size**) is replaced, the view is re-fitted to the new page, the document is marked saved, `currentPath` becomes `path`, `title` becomes the file's base name and the notice says `Opened <n>`. On failure (missing file, wrong magic, bad page size, truncated data) the drawing, `title`, `currentPath` and the dirty state are untouched and the notice says `Could not open <n>`. `<n>` is the base name, never the full path. Loading replaces the strokes and clears the redo history; Undo afterwards removes the loaded strokes one by one.
+- Details: on success the drawing (strokes **and page size**) is replaced, the view is re-fitted to the new page, the document is marked saved, `currentPath` becomes `path`, `title` becomes the file's base name and the notice says `Opened <n>`. On failure (missing file, wrong magic, bad page size, truncated data) the drawing, `title`, `currentPath` and the dirty state are untouched and the notice says `Could not open <n>`. `<n>` is the base name, never the full path. Loading starts a fresh history: Undo afterwards does nothing until something is edited (the loaded strokes are the starting point, not steps).
 
 **`bool saveFile(const std::string& path)`**
 - Input: a destination path.
@@ -294,26 +296,29 @@ The colors most recently drawn with.
 ## Core: document
 
 ### `core/document/stroke.hpp`
-One pen stroke, in document units (not scaled by zoom).
+One pen stroke, in document units (not scaled by zoom), and how it combines with what is under it.
 
-**Depends on:** `core/color/rgba.hpp`, `core/geometry/point.hpp`, `<vector>`. No UI. **Test:** `cases/drawing.inc`.
+**Depends on:** `core/color/rgba.hpp`, `core/geometry/point.hpp`, `<cstdint>`, `<vector>`. No UI. **Test:** `cases/drawing.inc`, `cases/history.inc`.
 
 **Types**
 
-`struct Stroke` (aggregate: `Stroke{{p}, color, width}` builds a one-point stroke)
+`enum class StrokeMode : std::uint8_t`: `Normal` (0) paints the stroke's color over the picture; `Erase` (1) removes what is under it. **The numbers are part of the `.litepaint` format (version 3): never renumber.** How `Erase` looks is the renderer's decision (`paintColor()` in `ui/panels/canvas_paint.hpp`): today it paints the page color.
+
+`struct Stroke` (aggregate: `Stroke{{p}, color, width}` builds a one-point normal stroke; `Stroke{{p}, color, width, StrokeMode::Erase}` an erase stroke)
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `pts` | `std::vector<Point>` | empty | the sampled pointer positions, in document units |
 | `color` | `Rgba8` | opaque black | stroke color |
 | `width` | `float` | 1.0 | pen width in document units (it scales with zoom). Not validated |
+| `mode` | `StrokeMode` | `Normal` | how the stroke combines with what is under it. The color of an `Erase` stroke is not used to paint it (the eraser stores `kPageColor`) |
 
 How it is drawn (`ui/panels/canvas_paint.hpp`): an empty `pts` is skipped; one point is a filled dot of diameter `width`; two or more points are a polyline with round caps and round joins.
 
 ### `core/document/drawing.hpp`
-The picture: the page size and an ordered list of strokes, with undo and redo. Every change bumps `revision()`, so a view can repaint by comparing revisions instead of every handler remembering a dirty flag.
+The picture: the page size and an ordered list of strokes, with undo and redo kept as a history of commands (see `core/document/history.hpp`). Every change bumps `revision()`, so a view can repaint by comparing revisions instead of every handler remembering a dirty flag.
 
-**Depends on:** `core/color/rgba.hpp`, `core/document/stroke.hpp`, `<algorithm>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/drawing.inc`, `cases/page.inc`.
+**Depends on:** `core/color/rgba.hpp`, `core/document/history.hpp`, `core/document/stroke.hpp`, `<algorithm>`, `<memory>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/drawing.inc`, `cases/history.inc`, `cases/page.inc`.
 
 **Constants**
 
@@ -323,11 +328,11 @@ The picture: the page size and an ordered list of strokes, with undo and redo. E
 | `kPageH` | `inline constexpr float` | 1056 | the default page height (11 in at 96 dpi) |
 | `kMinPageSize` | `inline constexpr int` | 1 | smallest page width or height |
 | `kMaxPageSize` | `inline constexpr int` | 8192 | largest page width or height |
-| `kPageColor` | `inline constexpr Rgba8` | `{255, 255, 255, 255}` | the page's color; the eraser paints with it until we adds real transparency, and the canvas fills the page with it |
+| `kPageColor` | `inline constexpr Rgba8` | `{255, 255, 255, 255}` | the page's color; the canvas fills the page with it, and paints `Erase` strokes with it until the canvas can make real transparency |
 
 **Types**
 
-`class Drawing`: private state is the stroke list, a redo stack (also a list of strokes), the page `width_` and `height_` (816 x 1056), an "a stroke is open" flag, and the revision counter. Undo works on whole strokes. Both histories are unbounded. A shape (line, rectangle, ellipse) and an eraser stroke are ordinary strokes.
+`class Drawing`: private state is a `Page` (the stroke list and the page `width` and `height`, 816 x 1056 to begin with), a `History` (the undo and redo steps), an "a stroke is open" flag, and the revision counter. **Every edit is one undo step**: a finished stroke, `addStroke`, `clear` and `setSize` each run a command through the history, and a stroke drawn live is recorded when `endStroke` closes it. Replacing the whole document (`setDocument`, `reset`, `setStrokes`) starts a fresh history. The history keeps at most `History::kMaxSteps` (1000) undo steps. A shape (line, rectangle, ellipse) and an eraser stroke are ordinary strokes; the eraser's have mode `Erase`. `Drawing` owns its commands, so it can be moved but **not copied**.
 
 **Functions**
 
@@ -335,36 +340,69 @@ The picture: the page size and an ordered list of strokes, with undo and redo. E
 
 **`int width() const` / `int height() const`**: the page size in document units, always within `kMinPageSize..kMaxPageSize`.
 
-**`unsigned revision() const`**: starts at 0. It increases on `beginStroke`, on `extendStroke` **only when a point was actually added**, on `addStroke`, on `clear`, on `setStrokes`, on `setDocument` and `reset`, on `setSize` **only when the size changed**, and on a successful `undo` or `redo`. `endStroke` does not change it.
+**`unsigned revision() const`**: starts at 0. It increases on `beginStroke`, on `extendStroke` **only when a point was actually added**, on `addStroke`, on `clear` **only when there was something to clear**, on `setStrokes`, on `setDocument` and `reset`, on `setSize` **only when the size changed**, and on a successful `undo` or `redo`. `endStroke` does not change it.
 
 **`bool strokeOpen() const`**: true between `beginStroke` and `endStroke`.
 
-**`bool canUndo() const` / `bool canRedo() const`**: `canUndo` is true when no stroke is open and there is at least one stroke; `canRedo` is true when no stroke is open and the redo stack is not empty. So Undo and Redo do nothing while a stroke is being drawn.
+**`bool canUndo() const` / `bool canRedo() const`**: `canUndo` is true when no stroke is open and there is at least one undo step; `canRedo` is true when no stroke is open and there is at least one redo step. So Undo and Redo do nothing while a stroke is being drawn.
 
-**`void beginStroke(Point p, Rgba8 color, float width)`**
-- Inputs: the first point (document units), the color (with the opacity already in its alpha), the width (document units; no validation).
-- Details: discards the redo history, appends a stroke containing just `p`, marks it open.
+**`void beginStroke(Point p, Rgba8 color, float width, StrokeMode mode = StrokeMode::Normal)`**
+- Inputs: the first point (document units), the color (with the opacity already in its alpha), the width (document units; no validation), and the mode (the eraser passes `Erase`).
+- Details: closes (and records) a stroke that is still open, discards the redo history, appends a stroke containing just `p`, marks it open. The stroke is on the page at once so it shows while it is drawn, but it is not an undo step until `endStroke`.
 
 **`bool extendStroke(Point p, float minDist)`**
 - Inputs: the next point and the minimum spacing, both in document units.
 - Returns: true if the point was added. False if no stroke is open, or if `p` is closer to the stroke's last point than `minDist` (the comparison is `dx² + dy² < minDist²`, so a point exactly `minDist` away is accepted, and `minDist` 0 accepts every point).
 - The pen passes `kPenMinSpacing / pxScale()` so points are at least about 1.5 logical pixels apart at any zoom.
 
-**`void endStroke()`**: closes the open stroke. Harmless when none is open. Does not change the revision.
+**`void endStroke()`**: closes the open stroke and **records it as one undo step**. Harmless (and records nothing) when none is open, which is what the pen's `pointerUp` relies on after a Clear. Does not change the revision.
 
 **`void addStroke(Stroke stroke)`**: adds a finished stroke in one step (the shape tools use this): one undo step, the redo history is discarded, no stroke is left open, one revision bump. (Pushing a 65-point ellipse through `beginStroke`/`extendStroke` would cost 65 bumps.)
 
-**`void clear()`**: removes all strokes and the redo history and closes any open stroke. The page size is kept. **Not undoable.** The revision changes even if the drawing was already empty.
+**`void clear()`**: removes all strokes, as **one undo step** (a stroke that is still open is closed first, so it is cleared with the rest and the tool's later moves add nothing). The page size is kept and the redo history is discarded. Does nothing, with no step and no revision change, when the page is already empty.
 
-**`void setStrokes(std::vector<Stroke> strokes)`**: replaces the strokes only (the page size is kept), clears the redo history, closes any open stroke, bumps the revision.
+**`void setStrokes(std::vector<Stroke> strokes)`**: replaces the strokes only (the page size is kept), starts a fresh history, closes any open stroke, bumps the revision.
 
-**`void setDocument(std::vector<Stroke> strokes, int width, int height)`**: replaces strokes **and** page size together (used by Open), clears the redo history, closes any open stroke, bumps the revision. The sizes are clamped to `kMinPageSize..kMaxPageSize`.
+**`void setDocument(std::vector<Stroke> strokes, int width, int height)`**: replaces strokes **and** page size together (used by Open), starts a fresh history (the loaded picture is the starting point, not a series of undo steps), closes any open stroke, bumps the revision. The sizes are clamped to `kMinPageSize..kMaxPageSize`.
 
 **`void reset(int width, int height)`**: `setDocument({}, width, height)`: an empty page of that size with no undo or redo history (used by New).
 
-**`void setSize(int width, int height)`**: changes the page size (clamped) and **keeps every stroke**; strokes outside a smaller page are kept but cut off when drawn. Not undoable. Does nothing, and does not bump the revision, when the size is already that.
+**`void setSize(int width, int height)`**: changes the page size (clamped) and **keeps every stroke**; strokes outside a smaller page are kept but cut off when drawn. **One undo step** (a Resize command that remembers the old size). Does nothing, with no step and no revision bump, when the size is already that. Undo and redo can change the size too, so whoever shows the page must follow it: the UI goes through `AppState::undo()` / `redo()`, which re-sync the viewport.
 
-**`bool undo()` / `bool redo()`**: return false and do nothing when `canUndo()` / `canRedo()` is false. `undo` moves the newest stroke onto the redo stack; `redo` moves it back (the same stroke, same points). Both bump the revision on success.
+**`bool undo()` / `bool redo()`**: return false and do nothing when `canUndo()` / `canRedo()` is false. `undo` reverts the newest step (a stroke is moved to the redo side, a Clear puts its strokes back, a Resize restores the old size); `redo` applies it again, restoring exactly what was undone. Both bump the revision on success. **The UI calls `AppState::undo()` / `redo()`, not these.**
+
+### `core/document/history.hpp`
+The undo and redo machinery: a `Command` per kind of edit, and the `History` that stacks them. `Drawing` is the only user; nothing outside `core/document/` creates a command.
+
+**Depends on:** `core/document/stroke.hpp`, `<cstddef>`, `<deque>`, `<memory>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/history.inc`.
+
+**Types**
+
+`struct Page`: `strokes` (`std::vector<Stroke>`), `width`, `height`. What an edit changes.
+
+`class Command`: abstract. `apply(Page&)` does the edit, `revert(Page&)` takes it back; after `revert` the page must be exactly as before `apply`, and `apply` after `revert` must redo it exactly. **A command owns whatever it removed from the page** (strokes are moved, never copied).
+
+| Command | Does | Holds |
+|---|---|---|
+| `AddStrokeCommand` | puts one stroke on top of the page. Built with a stroke (`addStroke`), or empty to record a stroke that was already drawn live (`endStroke`) | the stroke while it is not applied |
+| `ClearCommand` | removes every stroke | the removed strokes while it is applied |
+| `ResizeCommand(oldW, oldH, newW, newH)` | changes the page size | the two sizes; the strokes are untouched |
+
+`class History`: two stacks of owned commands. Move-only (copy is deleted). **`kMaxSteps`** = 1000 undo steps; past that the oldest is dropped, which is safe because a command only needs the page as the step after it left it.
+
+**Functions**
+
+**`bool canUndo() const` / `bool canRedo() const`**, **`std::size_t undoSteps() const` / `redoSteps() const`**: whether, and how many.
+
+**`void execute(Page& page, std::unique_ptr<Command> cmd)`**: applies `cmd` to the page, then records it. Discards the redo steps.
+
+**`void record(std::unique_ptr<Command> cmd)`**: records an edit that is **already on the page**. Discards the redo steps.
+
+**`void discardRedo()`**: drops the redo steps only.
+
+**`bool undo(Page& page)` / `bool redo(Page& page)`**: revert / re-apply the newest step and move it to the other stack. False when there is none.
+
+**`void reset()`**: drops every step on both stacks.
 
 ### `core/document/page_size.hpp`
 The page sizes the New dialog offers, and reading a size the user typed.
@@ -604,7 +642,7 @@ The tool interface and the small types it speaks, with no liteui types.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `button` | `PointerButton` | `Left` | the button |
-| `pressure` | `float` | 0.5 | 0..1; 0.5 for a mouse. Nothing reads it yet |
+| `pressure` | `float` | 0.5 | 0..1; 0.5 for a mouse. Nothing reads it yet (Phase 2) |
 | `mods` | `PointerMods` | none held | modifier keys at this event |
 | `pointerId` | `uint32_t` | 1 | which pointer (finger, pen, mouse) |
 
@@ -644,11 +682,11 @@ Freehand drawing: one stroke per gesture, in the brush's `strokeColor()` (color 
 - A click without moving makes a one-point stroke (a dot).
 
 ### `core/tools/eraser_tool.hpp`
-Erases by drawing strokes in the page color. A pen whose color is fixed, so spacing, closing and cancel are the pen's.
+Erases by drawing strokes of mode `Erase`. A pen whose mode is fixed, so spacing, closing and cancel are the pen's.
 
 **Depends on:** `core/tools/pen_tool.hpp`. No UI. **Test:** `cases/tools.inc`, `cases/brush.inc`.
 
-**Types:** `class EraserTool final : public PenTool`. `pointerDown` begins a stroke in `kPageColor` (always opaque: **opacity is ignored**) with the brush's width. `usesColor()` is false. Limitation : it paints white; it does not make pixels transparent, and erased areas stay in the file as strokes (see known-issues.md).
+**Types:** `class EraserTool final : public PenTool`. `pointerDown` begins a stroke of mode `StrokeMode::Erase` with color `kPageColor` (always opaque: **opacity is ignored**) and the brush's width. `usesColor()` is false. Limitation until Phase 2: the canvas paints an `Erase` stroke in the page color, so it looks white; it does not make pixels transparent, and erased areas stay in the file as strokes (see known-issues.md).
 
 ### `core/tools/hand_tool.hpp`
 The Hand tool: a left-button drag pans the view. Panning changes the view, not the document, and the canvas already pans with the middle and right buttons, so the canvas does it. This tool only says so through `pansView()` (true) and does nothing if it is ever sent an event. `usesColor()` is false.
@@ -733,25 +771,26 @@ One instance of every tool, so a tool's state (a shape's preview) lives as long 
 The `.litepaint` file: the page size and the stroke list as plain whitespace-separated text. Depends on `core/` only. The format is specified in [file-format.md](file-format.md); this entry covers the code.
 
 ```
-LITEPAINT2
+LITEPAINT3
 <width> <height>
 <strokeCount>
-<r> <g> <b> <a> <strokeWidth> <pointCount>
+<mode> <r> <g> <b> <a> <strokeWidth> <pointCount>
 <x> <y>
 <x> <y>
 ...                  (the stroke block repeats for every stroke)
 ```
 
-Coordinates are in document units, so a save/open round trip is independent of zoom and display scale. Colors and the page size are written as integers. Floats are written in the **shortest form that reads back as exactly the same float** (`std::to_chars`), so a save then an open loses nothing and writing the same drawing twice gives identical bytes. Reading is token-based, so any mix of spaces, tabs, `\n` and `\r\n` between values is fine. Version 1 (`LITEPAINT1`, no size line, meaning the default 816 x 1056 page) is still read, never written.
+Coordinates are in document units, so a save/open round trip is independent of zoom and display scale. Colors, the stroke mode (`0` normal, `1` erase) and the page size are written as integers. Floats are written in the **shortest form that reads back as exactly the same float** (`std::to_chars`), so a save then an open loses nothing and writing the same drawing twice gives identical bytes. Reading is token-based, so any mix of spaces, tabs, `\n` and `\r\n` between values is fine. Version 2 (`LITEPAINT2`: the same without the `<mode>` column, every stroke normal) and version 1 (`LITEPAINT1`: also no size line, meaning the default 816 x 1056 page) are still read, never written.
 
-**Depends on:** `core/document/drawing.hpp`; std: `<algorithm>`, `<charconv>`, `<cmath>`, `<filesystem>`, `<fstream>`, `<istream>`, `<ostream>`, `<string>`, `<system_error>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/litepaint_file.inc`, `cases/page.inc`.
+**Depends on:** `core/document/drawing.hpp` (and so `stroke.hpp`); std: `<algorithm>`, `<charconv>`, `<cmath>`, `<filesystem>`, `<fstream>`, `<istream>`, `<ostream>`, `<string>`, `<system_error>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/litepaint_file.inc`, `cases/page.inc`.
 
 **Constants** (namespace `litepaint`)
 
 | Name | Type | Value | Meaning |
 |---|---|---|---|
-| `kMagic` | `inline constexpr const char*` | `"LITEPAINT2"` | the version written; first token of every file |
-| `kMagicV1` | `inline constexpr const char*` | `"LITEPAINT1"` | the old version, accepted when reading |
+| `kMagic` | `inline constexpr const char*` | `"LITEPAINT3"` | the version written; first token of every file |
+| `kMagicV2` | `inline constexpr const char*` | `"LITEPAINT2"` | the previous version, accepted when reading |
+| `kMagicV1` | `inline constexpr const char*` | `"LITEPAINT1"` | the oldest version, accepted when reading |
 
 **Functions** (namespace `litepaint`)
 
@@ -759,8 +798,8 @@ Coordinates are in document units, so a save/open round trip is independent of z
 
 **`inline bool read(std::istream& in, Drawing& drawing)`**
 - Returns: true if the whole stream parsed.
-- Details: **all or nothing.** Strokes are collected into a local list, and the drawing is replaced (through `setDocument`: strokes **and page size**, redo history cleared, revision changed) only after every stroke was read; on any error it is left exactly as it was. A version 1 file sets the page to 816 x 1056, whatever size was open before.
-- Errors: wrong or missing magic; for version 2 a missing or non-numeric page size, or a width or height outside 1..8192; missing or non-numeric values (the stroke count, any header value, any coordinate); a non-finite stroke width or coordinate; fewer points than a header promises.
+- Details: **all or nothing.** Strokes are collected into a local list, and the drawing is replaced (through `setDocument`: strokes **and page size**, a fresh undo history, revision changed) only after every stroke was read; on any error it is left exactly as it was. A version 1 file sets the page to 816 x 1056, whatever size was open before. A version 1 or 2 file gives every stroke mode `Normal`.
+- Errors: wrong or missing magic; for versions 2 and 3 a missing or non-numeric page size, or a width or height outside 1..8192; missing or non-numeric values (the stroke count, any header value, any coordinate); a stroke mode that is missing, not a number, or not `0` or `1` (version 3: a mode this build does not know is refused, never guessed); a non-finite stroke width or coordinate; fewer points than a header promises.
 - Not errors: colors outside 0..255 are clamped instead of rejected; a stroke with `pointCount` 0 is accepted and becomes an empty stroke; trailing data after the last stroke is ignored.
 - The up-front reservations are capped (4096 strokes, 65536 points per stroke), so a corrupt count cannot trigger a huge allocation; it just fails when the data runs out.
 
@@ -929,8 +968,8 @@ The third toolbar: file commands, undo/redo and zoom buttons.
 | Open... | `openCommand`: asks "Save changes?" first when dirty, then the open picker (title "Open Painting", filter "LiteUI Paint" `*.litepaint`), then `state.openFile(path)`. Cancelling the picker does nothing |
 | Save | `saveCommand`: saves to `state.currentPath` without asking when it has one, otherwise asks where |
 | Save As... | `saveAsCommand`: always asks where |
-| Clear | `drawing.clear()`. Not undoable, and there is no confirmation (it does make the document dirty) |
-| Undo / Redo | `drawing.undo()` / `drawing.redo()`; nothing happens when there is nothing to undo/redo, and the buttons do not change appearance |
+| Clear | `drawing.clear()`. One undo step (Undo brings everything back), and there is no confirmation (it does make the document dirty) |
+| Undo / Redo | `state.undo()` / `state.redo()`; nothing happens when there is nothing to undo/redo, and the buttons do not change appearance |
 | Zoom - / Zoom + | `viewport.zoomAboutCenter` with the zoom divided / multiplied by `kButtonZoomStep` |
 | 100% | `viewport.zoomAboutCenter(1.0f)` |
 | Fit | `viewport.requestFit()` |
@@ -964,7 +1003,9 @@ At include time a `static_assert` checks `kScrollbarSize == kScrollbarThickness`
 
 **`inline void drawDropOverlay(CanvasContext& ctx)`**: drawn over everything while a file is dragged over the canvas. A translucent blue wash `(0, 110, 200, 60)` over the whole canvas, a 4-wide blue `(60, 160, 255)` border drawn at an inset of 2, and the text "Drop to open" (default font, 18 pt, white) centered both ways.
 
-**`inline void drawStroke(CanvasContext& ctx, const Stroke& st)`**: draws one stroke in document units (the caller has already set a translate/scale so that document units map onto the page). An empty stroke is skipped; a stroke with one point is a filled circle of radius `width / 2`; two or more points are replayed through `smoothPath` (see `core/geometry/smoothing.hpp`) as a smooth path with round caps and round joins at the stroke's width and color (alpha included). A stroke is stroked as **one path**, so a translucent stroke that crosses itself does not darken within itself; two separate strokes do darken where they overlap.
+**`inline Color paintColor(const Stroke& st)`**: the color a stroke is painted with: its own color for a `Normal` stroke, **`kPageColor` for an `Erase` stroke**. This is the one place that decides how `Erase` looks. liteui can composite with `CompositeOp::DestinationOut`, but the page and its backdrop share one surface (it would cut through to the backdrop) and the Windows backend only has `SourceOver`, `Copy` and `Lighter`. Real transparency needs the strokes drawn into their own layer first; change it here when that exists.
+
+**`inline void drawStroke(CanvasContext& ctx, const Stroke& st)`**: draws one stroke in document units (the caller has already set a translate/scale so that document units map onto the page). An empty stroke is skipped; a stroke with one point is a filled circle of radius `width / 2`; two or more points are replayed through `smoothPath` (see `core/geometry/smoothing.hpp`) as a smooth path with round caps and round joins at the stroke's width and `paintColor` (alpha included). A stroke is stroked as **one path**, so a translucent stroke that crosses itself does not darken within itself; two separate strokes do darken where they overlap.
 
 **`inline void drawStrokes(CanvasContext& ctx, const Drawing& drawing)`**: `drawStroke` for every stroke, oldest first.
 
@@ -1077,7 +1118,7 @@ The "New document" dialog: a modal overlay like the confirm dialog (`zIndex` 150
 **Behavior**
 - The fields start at the **current page size** each time the dialog opens. They are refilled by a hidden 1 x 1 canvas whose dirty source runs every frame while the dialog is visible and compares `state.newDialogOpenings` (the same trick as the color popup); the width field then takes keyboard focus. The fields can show the previous text for one frame.
 - The message under the fields is live: empty while both fields parse with `parsePageSize`, otherwise `Width and height must be whole numbers from 1 to 8192.`
-- Create (or Enter in a field) does nothing while a field is invalid; otherwise it calls `state.newDocument(w, h)` and closes the dialog. Cancel and Esc close it. There is no background option yet (the page is white).
+- Create (or Enter in a field) does nothing while a field is invalid; otherwise it calls `state.newDocument(w, h)` and closes the dialog. Cancel and Esc close it. There is no background option yet (the page is white; transparency comes with Phase 2).
 
 ---
 

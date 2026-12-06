@@ -103,7 +103,7 @@ TEST_CASE("litepaint writes exactly the documented text", "[io]")
     d.addStroke(Stroke{{Point{1.5f, 2.0f}, Point{3.0f, 4.25f}}, Rgba8{10, 20, 30, 255}, 4.0f});
     std::ostringstream out;
     litepaint::write(out, d);
-    REQUIRE(out.str() == "LITEPAINT2\n640 480\n1\n10 20 30 255 4 2\n1.5 2\n3 4.25\n");
+    REQUIRE(out.str() == "LITEPAINT3\n640 480\n1\n0 10 20 30 255 4 2\n1.5 2\n3 4.25\n");
 }
 
 TEST_CASE("litepaint writes an empty page as just the header", "[io]")
@@ -111,7 +111,66 @@ TEST_CASE("litepaint writes an empty page as just the header", "[io]")
     const Drawing d;
     std::ostringstream out;
     litepaint::write(out, d);
-    REQUIRE(out.str() == "LITEPAINT2\n816 1056\n0\n");
+    REQUIRE(out.str() == "LITEPAINT3\n816 1056\n0\n");
+}
+
+TEST_CASE("litepaint writes an erase stroke with mode 1", "[io]")
+{
+    Drawing d;
+    d.setSize(100, 100);
+    d.addStroke(Stroke{{Point{1, 2}, Point{3, 4}}, Rgba8{255, 255, 255, 255}, 8.0f, StrokeMode::Erase});
+    std::ostringstream out;
+    litepaint::write(out, d);
+    REQUIRE(out.str() == "LITEPAINT3\n100 100\n1\n1 255 255 255 255 8 2\n1 2\n3 4\n");
+}
+
+TEST_CASE("litepaint v3 round trip keeps every stroke's mode", "[io]")
+{
+    Drawing a;
+    a.addStroke(Stroke{{Point{1, 1}, Point{2, 2}}, Rgba8{1, 2, 3, 255}, 4.0f, StrokeMode::Normal});
+    a.addStroke(Stroke{{Point{3, 3}, Point{4, 4}}, kPageColor, 9.0f, StrokeMode::Erase});
+    a.addStroke(Stroke{{Point{5, 5}, Point{6, 6}}, Rgba8{7, 8, 9, 128}, 1.0f, StrokeMode::Normal});
+    std::stringstream ss;
+    litepaint::write(ss, a);
+    Drawing b;
+    REQUIRE(litepaint::read(ss, b));
+    REQUIRE(b.strokes().size() == 3);
+    REQUIRE(b.strokes()[0].mode == StrokeMode::Normal);
+    REQUIRE(b.strokes()[1].mode == StrokeMode::Erase);
+    REQUIRE(b.strokes()[1].width == 9.0f);
+    REQUIRE(b.strokes()[2].mode == StrokeMode::Normal);
+    REQUIRE(b.strokes()[2].color == Rgba8{7, 8, 9, 128});
+}
+
+TEST_CASE("litepaint still reads version 2: every stroke is a normal stroke", "[io]")
+{
+    // A v2 file has no mode column. White strokes in it may have been made by
+    // the old eraser, but they cannot be told from white pen strokes, so they
+    // stay normal strokes (and look the same).
+    std::istringstream in("LITEPAINT2\n640 480\n2\n10 20 30 255 4 2\n1 1\n2 2\n255 255 255 255 9 1\n5 5\n");
+    Drawing d;
+    REQUIRE(litepaint::read(in, d));
+    REQUIRE(d.width() == 640);
+    REQUIRE(d.strokes().size() == 2);
+    REQUIRE(d.strokes()[0].color == Rgba8{10, 20, 30, 255});
+    REQUIRE(d.strokes()[0].mode == StrokeMode::Normal);
+    REQUIRE(d.strokes()[1].color == kPageColor);
+    REQUIRE(d.strokes()[1].mode == StrokeMode::Normal);
+}
+
+TEST_CASE("litepaint v3 rejects a mode it does not know, or a missing one", "[io]")
+{
+    for (const char* bad : {"LITEPAINT3\n100 100\n1\n2 1 2 3 255 4 1\n5 5\n",   // mode 2: unknown
+                            "LITEPAINT3\n100 100\n1\n-1 1 2 3 255 4 1\n5 5\n",  // negative
+                            "LITEPAINT3\n100 100\n1\nx 1 2 3 255 4 1\n5 5\n",   // not a number
+                            "LITEPAINT3\n100 100\n1\n1 2 3 255 4 1\n5 5\n"})    // v2 stroke line under a v3 magic
+    {
+        std::istringstream in(bad);
+        Drawing d;
+        d.addStroke(Stroke{{Point{9, 9}}, Rgba8{}, 1.0f});
+        REQUIRE_FALSE(litepaint::read(in, d));
+        REQUIRE(d.strokes().size() == 1); // a failed read leaves the drawing alone
+    }
 }
 
 TEST_CASE("litepaint reads the documented text", "[io]")

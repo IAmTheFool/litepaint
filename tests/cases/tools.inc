@@ -145,7 +145,7 @@ TEST_CASE("AppState tool draws into the state's drawing with the state's brush",
     REQUIRE(state.drawing.strokes()[0].width == 12.0f);
 }
 
-TEST_CASE("EraserTool draws a stroke in the page colour with the brush width", "[tools]")
+TEST_CASE("EraserTool draws an erase stroke with the brush width", "[tools]")
 {
     Drawing drawing;
     Brush brush;
@@ -159,7 +159,8 @@ TEST_CASE("EraserTool draws a stroke in the page colour with the brush width", "
     eraser.pointerUp(ctx, Point{10, 0}, info);
     REQUIRE(drawing.strokes().size() == 1);
     const Stroke& s = drawing.strokes()[0];
-    REQUIRE(s.color == kPageColor);
+    REQUIRE(s.mode == StrokeMode::Erase);
+    REQUIRE(s.color == kPageColor); // what a renderer without real erasing paints it with
     REQUIRE(s.width == 12.0f);
     REQUIRE(s.pts.size() == 2);
     REQUIRE_FALSE(drawing.strokeOpen());
@@ -210,7 +211,7 @@ TEST_CASE("AppState picks the tool from activeTool", "[tools][app]")
     REQUIRE(&state.currentTool() == pen);
 }
 
-TEST_CASE("AppState: the eraser paints over a pen stroke with the page colour", "[tools][app]")
+TEST_CASE("AppState: the eraser adds an erase stroke over a pen stroke", "[tools][app]")
 {
     AppState state;
     ToolContext ctx{state.drawing, state.brush, 1.0f};
@@ -222,6 +223,8 @@ TEST_CASE("AppState: the eraser paints over a pen stroke with the page colour", 
     state.currentTool().pointerUp(ctx, Point{0, 0}, info);
     REQUIRE(state.drawing.strokes().size() == 2);
     REQUIRE(state.drawing.strokes()[0].color == state.brush.color);
+    REQUIRE(state.drawing.strokes()[0].mode == StrokeMode::Normal);
+    REQUIRE(state.drawing.strokes()[1].mode == StrokeMode::Erase);
     REQUIRE(state.drawing.strokes()[1].color == kPageColor);
 }
 

@@ -134,6 +134,23 @@ struct AppState
         viewport.setDocSize(static_cast<float>(drawing.width()), static_cast<float>(drawing.height()));
     }
 
+    // Undo and redo. They can change the page size (a Resize step), so the
+    // viewport follows. The UI calls these, never drawing.undo() directly.
+    bool undo()
+    {
+        const bool done = drawing.undo();
+        if (done)
+            syncViewportToDrawing();
+        return done;
+    }
+    bool redo()
+    {
+        const bool done = drawing.redo();
+        if (done)
+            syncViewportToDrawing();
+        return done;
+    }
+
     // A new empty page. Callers go through guard() first when it may discard work.
     void newDocument(int width, int height)
     {

@@ -75,7 +75,7 @@ TEST_CASE("Drawing cannot undo while a stroke is open", "[drawing]")
     REQUIRE(d.canUndo());
 }
 
-TEST_CASE("Drawing clear empties everything", "[drawing]")
+TEST_CASE("Drawing clear empties the page as one undo step", "[drawing]")
 {
     Drawing d;
     d.beginStroke({0, 0}, Rgba8{}, 1.0f);
@@ -85,8 +85,11 @@ TEST_CASE("Drawing clear empties everything", "[drawing]")
     d.endStroke();
     d.clear();
     REQUIRE(d.strokes().empty());
-    REQUIRE_FALSE(d.canUndo());
-    REQUIRE_FALSE(d.canRedo());
+    REQUIRE(d.canUndo());       // Clear can be taken back
+    REQUIRE_FALSE(d.canRedo()); // and, like any edit, it discarded the redo history
+    REQUIRE(d.undo());
+    REQUIRE(d.strokes().size() == 1);
+    REQUIRE(d.strokes()[0].pts[0].x == 1.0f);
 }
 
 TEST_CASE("Drawing revision changes on every edit", "[drawing]")

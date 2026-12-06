@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <sstream>
 #include <string>
+#include <type_traits>
 
 #include "app/app_state.hpp"
 #include "core/brush/brush.hpp"
@@ -14,6 +15,8 @@
 #include "core/color/hsv.hpp"
 #include "core/color/recent_colors.hpp"
 #include "core/document/drawing.hpp"
+#include "core/document/history.hpp"
+#include "core/document/stroke.hpp"
 #include "core/document/page_size.hpp"
 #include "core/geometry/smoothing.hpp"
 #include "core/notice/notice.hpp"
@@ -37,6 +40,7 @@ bool near(float a, float b, float eps = 0.01f) { return std::fabs(a - b) <= eps;
 } // namespace
 
 #include "cases/drawing.inc"
+#include "cases/history.inc"
 #include "cases/viewport.inc"
 #include "cases/litepaint_file.inc"
 #include "cases/app_state.inc"

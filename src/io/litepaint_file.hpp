@@ -14,23 +14,26 @@
 
 // The .litepaint file: the page size and the stroke list as plain
 // whitespace-separated text, one stroke per block:
-//   LITEPAINT2
+//   LITEPAINT3
 //   <width> <height>
 //   <strokeCount>
-//   <r> <g> <b> <a> <width> <pointCount>
+//   <mode> <r> <g> <b> <a> <width> <pointCount>
 //   <x> <y>
 //   <x> <y>
 //   ...
 // repeated per stroke. Coordinates are in document units (not scaled by zoom),
-// so a save/open round-trip is zoom-independent. Version 1 (LITEPAINT1) has no
-// size line and means the default page (816 x 1056); it is still read, never
-// written. Numbers are written in the shortest form that reads back as exactly
+// so a save/open round-trip is zoom-independent. <mode> is 0 (normal) or 1
+// (erase), see StrokeMode. Version 2 (LITEPAINT2) is the same without <mode>
+// (every stroke is normal). Version 1 (LITEPAINT1) also has no size line and
+// means the default page (816 x 1056). Both are still read, never written.
+// Numbers are written in the shortest form that reads back as exactly
 // the same float, so a save/open round trip loses nothing. The format is
 // documented in docs/file-format.md. Depends on core/ only.
 namespace litepaint
 {
 inline constexpr const char* kMagicV1 = "LITEPAINT1";
-inline constexpr const char* kMagic = "LITEPAINT2"; // the version written
+inline constexpr const char* kMagicV2 = "LITEPAINT2";
+inline constexpr const char* kMagic = "LITEPAINT3"; // the version written
 
 namespace detail
 {
@@ -53,7 +56,7 @@ inline void write(std::ostream& out, const Drawing& drawing)
     out << drawing.strokes().size() << "\n";
     for (const Stroke& s : drawing.strokes())
     {
-        out << static_cast<int>(s.color.r) << ' ' << static_cast<int>(s.color.g) << ' '
+        out << static_cast<int>(s.mode) << ' ' << static_cast<int>(s.color.r) << ' ' << static_cast<int>(s.color.g) << ' '
             << static_cast<int>(s.color.b) << ' ' << static_cast<int>(s.color.a) << ' ';
         detail::putFloat(out, s.width);
         out << ' ' << s.pts.size() << "\n";
@@ -71,11 +74,13 @@ inline void write(std::ostream& out, const Drawing& drawing)
 inline bool read(std::istream& in, Drawing& drawing)
 {
     std::string magic;
-    if (!(in >> magic) || (magic != kMagic && magic != kMagicV1))
+    if (!(in >> magic) || (magic != kMagic && magic != kMagicV2 && magic != kMagicV1))
         return false;
+    const bool hasSize = magic != kMagicV1;   // version 1 has no size line
+    const bool hasMode = magic == kMagic;     // versions 1 and 2 have no stroke mode
 
     int pageW = static_cast<int>(kPageW), pageH = static_cast<int>(kPageH); // what version 1 means
-    if (magic == kMagic)
+    if (hasSize)
     {
         if (!(in >> pageW >> pageH))
             return false;
@@ -92,13 +97,18 @@ inline bool read(std::istream& in, Drawing& drawing)
     loaded.reserve(std::min<size_t>(strokeCount, 4096));
     for (size_t i = 0; i < strokeCount; ++i)
     {
-        int r = 0, g = 0, b = 0, a = 255;
+        int mode = 0, r = 0, g = 0, b = 0, a = 255;
         float width = 1.0f;
         size_t pointCount = 0;
+        if (hasMode && !(in >> mode))
+            return false;
+        if (mode != static_cast<int>(StrokeMode::Normal) && mode != static_cast<int>(StrokeMode::Erase))
+            return false; // a mode this version does not know: refuse, never guess
         if (!(in >> r >> g >> b >> a >> width >> pointCount) || !std::isfinite(width))
             return false;
 
         Stroke s;
+        s.mode = static_cast<StrokeMode>(mode);
         s.color = Rgba8{static_cast<uint8_t>(std::clamp(r, 0, 255)),
                         static_cast<uint8_t>(std::clamp(g, 0, 255)),
                         static_cast<uint8_t>(std::clamp(b, 0, 255)),

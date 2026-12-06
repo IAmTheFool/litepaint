@@ -155,7 +155,7 @@ TEST_CASE("Viewport maps the page corner to document 0,0 for a non-default page"
 
 // ---- file format v2 ----
 
-TEST_CASE("litepaint writes version 2 with the page size", "[page][io]")
+TEST_CASE("litepaint writes the current version with the page size", "[page][io]")
 {
     Drawing d;
     d.setSize(1920, 1080);
@@ -164,7 +164,7 @@ TEST_CASE("litepaint writes version 2 with the page size", "[page][io]")
     std::string magic;
     int w = 0, h = 0;
     ss >> magic >> w >> h;
-    REQUIRE(magic == "LITEPAINT2");
+    REQUIRE(magic == "LITEPAINT3");
     REQUIRE(w == 1920);
     REQUIRE(h == 1080);
 }

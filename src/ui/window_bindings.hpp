@@ -42,8 +42,8 @@ inline void installWindowBindings(LiteUI& ui, AppState& state)
     { state.viewport.zoomAboutCenter(state.viewport.zoom() / kButtonZoomStep); });
     ui.addShortcut(ctrl, Key::N1, [&state] { state.viewport.zoomAboutCenter(1.0f); });
     ui.addShortcut(ctrl, Key::N0, [&state] { state.viewport.requestFit(); });
-    ui.addShortcut(ctrl, Key::Z, [&state] { state.drawing.undo(); });
-    ui.addShortcut(ctrl, Key::Y, [&state] { state.drawing.redo(); });
+    ui.addShortcut(ctrl, Key::Z, [&state] { state.undo(); });
+    ui.addShortcut(ctrl, Key::Y, [&state] { state.redo(); });
     ui.addShortcut(KeyModifiers{}, Key::LeftBracket, [&state] { state.brush.stepWidth(-1); });
     ui.addShortcut(KeyModifiers{}, Key::RightBracket, [&state] { state.brush.stepWidth(+1); });
     ui.addShortcut(KeyModifiers{}, Key::Escape, [&state]

@@ -1,8 +1,10 @@
 #pragma once
 #include <algorithm>
+#include <memory>
 #include <utility>
 #include <vector>
 #include "core/color/rgba.hpp"
+#include "core/document/history.hpp"
 #include "core/document/stroke.hpp"
 
 // The default page size (US Letter at 96 dpi), in document units. Strokes are
@@ -15,30 +17,45 @@ inline constexpr float kPageH = 1056.0f;
 inline constexpr int kMinPageSize = 1;
 inline constexpr int kMaxPageSize = 8192;
 
-// The colour of the page. The eraser paints with it unti we adds real
-// transparency.
+// The colour of the page. Erase strokes are painted with it until the canvas
+// can make real transparency.
 inline constexpr Rgba8 kPageColor{255, 255, 255, 255};
 
-// The picture: an ordered list of strokes plus undo/redo.
+// The picture: an ordered list of strokes, a page size and the history of the
+// edits made to them.
 //
 // Every change bumps revision(), so a view can repaint by comparing revisions
 // instead of every handler remembering to set a dirty flag.
+//
+// Edits go through the history (core/document/history.hpp): drawing a stroke,
+// addStroke(), clear() and setSize() are each ONE undo step. Replacing the whole
+// document (setDocument, setStrokes, reset: New and Open) starts a fresh history.
+// Drawing owns commands, so it can be moved but not copied.
 class Drawing
 {
 public:
-    const std::vector<Stroke>& strokes() const { return strokes_; }
-    int width() const { return width_; }   // page size, document units
-    int height() const { return height_; }
+    Drawing()
+    {
+        page_.width = static_cast<int>(kPageW);
+        page_.height = static_cast<int>(kPageH);
+    }
+
+    const std::vector<Stroke>& strokes() const { return page_.strokes; }
+    int width() const { return page_.width; }   // page size, document units
+    int height() const { return page_.height; }
     unsigned revision() const { return revision_; }
     bool strokeOpen() const { return open_; }
-    bool canUndo() const { return !open_ && !strokes_.empty(); }
-    bool canRedo() const { return !open_ && !redo_.empty(); }
+    bool canUndo() const { return !open_ && history_.canUndo(); }
+    bool canRedo() const { return !open_ && history_.canRedo(); }
 
-    // Starts a new stroke at `p`. A new stroke discards the redo history.
-    void beginStroke(Point p, Rgba8 color, float width)
+    // Starts a new stroke at `p`. A new stroke discards the redo history. The
+    // stroke is on the page at once (so it shows while it is drawn) but is not
+    // one undo step until endStroke().
+    void beginStroke(Point p, Rgba8 color, float width, StrokeMode mode = StrokeMode::Normal)
     {
-        redo_.clear();
-        strokes_.push_back(Stroke{{p}, color, width});
+        endStroke();
+        history_.discardRedo();
+        page_.strokes.push_back(Stroke{{p}, color, width, mode});
         open_ = true;
         touch();
     }
@@ -47,9 +64,9 @@ public:
     // (document units) to the previous one. Returns true if a point was added.
     bool extendStroke(Point p, float minDist)
     {
-        if (!open_ || strokes_.empty())
+        if (!open_ || page_.strokes.empty())
             return false;
-        auto& pts = strokes_.back().pts;
+        auto& pts = page_.strokes.back().pts;
         if (!pts.empty())
         {
             const float dx = p.x - pts.back().x, dy = p.y - pts.back().y;
@@ -61,44 +78,57 @@ public:
         return true;
     }
 
-    void endStroke() { open_ = false; }
+    // Closes the open stroke and records it as one undo step. Does nothing when
+    // no stroke is open.
+    void endStroke()
+    {
+        if (!open_)
+            return;
+        open_ = false;
+        history_.record(std::make_unique<AddStrokeCommand>());
+    }
 
     // Adds a finished stroke in one step (the shape tools use this): one undo
     // step, redo history discarded, no stroke left open.
     void addStroke(Stroke stroke)
     {
-        redo_.clear();
-        strokes_.push_back(std::move(stroke));
-        open_ = false;
+        endStroke();
+        history_.execute(page_, std::make_unique<AddStrokeCommand>(std::move(stroke)));
         touch();
     }
 
-    // Not undoable; it also discards the redo history.
+    // Removes every stroke, as one undo step. Does nothing (no step, no new
+    // revision) when the page is already empty. A stroke being drawn is closed
+    // first, so it is cleared with the rest and the tool's later moves add
+    // nothing.
     void clear()
     {
-        strokes_.clear();
-        redo_.clear();
-        open_ = false;
+        endStroke();
+        if (page_.strokes.empty())
+            return;
+        history_.execute(page_, std::make_unique<ClearCommand>());
         touch();
     }
 
-    // Replaces the whole picture (used by Open); the page size is kept.
+    // Replaces the whole picture (used by Open); the page size is kept. Starts a
+    // fresh history.
     void setStrokes(std::vector<Stroke> strokes)
     {
-        strokes_ = std::move(strokes);
-        redo_.clear();
+        page_.strokes = std::move(strokes);
+        history_.reset();
         open_ = false;
         touch();
     }
 
-    // Replaces the whole document, picture and page size (used by Open).
+    // Replaces the whole document, picture and page size (used by Open and New).
+    // Starts a fresh history.
     void setDocument(std::vector<Stroke> strokes, int width, int height)
     {
-        strokes_ = std::move(strokes);
-        redo_.clear();
+        page_.strokes = std::move(strokes);
+        page_.width = clampSize(width);
+        page_.height = clampSize(height);
+        history_.reset();
         open_ = false;
-        width_ = clampSize(width);
-        height_ = clampSize(height);
         touch();
     }
 
@@ -107,16 +137,19 @@ public:
     void reset(int width, int height) { setDocument({}, width, height); }
 
     // Changes the page size and keeps every stroke (strokes outside a smaller
-    // page are kept but not shown). Not undoable. Does nothing, and does not
+    // page are kept but not shown), as one undo step. Does nothing, and does not
     // bump the revision, when the size is already this.
+    //
+    // Undo and redo can change the size too, so whoever shows the page must
+    // follow it: go through AppState::undo()/redo(), which re-sync the viewport.
     void setSize(int width, int height)
     {
         width = clampSize(width);
         height = clampSize(height);
-        if (width == width_ && height == height_)
+        if (width == page_.width && height == page_.height)
             return;
-        width_ = width;
-        height_ = height;
+        endStroke();
+        history_.execute(page_, std::make_unique<ResizeCommand>(page_.width, page_.height, width, height));
         touch();
     }
 
@@ -124,8 +157,7 @@ public:
     {
         if (!canUndo())
             return false;
-        redo_.push_back(std::move(strokes_.back()));
-        strokes_.pop_back();
+        history_.undo(page_);
         touch();
         return true;
     }
@@ -134,8 +166,7 @@ public:
     {
         if (!canRedo())
             return false;
-        strokes_.push_back(std::move(redo_.back()));
-        redo_.pop_back();
+        history_.redo(page_);
         touch();
         return true;
     }
@@ -144,10 +175,8 @@ private:
     static int clampSize(int v) { return std::clamp(v, kMinPageSize, kMaxPageSize); }
     void touch() { ++revision_; }
 
-    std::vector<Stroke> strokes_;
-    std::vector<Stroke> redo_;
-    int width_ = static_cast<int>(kPageW);
-    int height_ = static_cast<int>(kPageH);
+    Page page_;
+    History history_;
     bool open_ = false;
     unsigned revision_ = 0;
 };

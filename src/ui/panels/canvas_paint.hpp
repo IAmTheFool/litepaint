@@ -26,6 +26,17 @@ inline void drawDropOverlay(CanvasContext& ctx)
     ctx.fillText("Drop to open", w / 2, h / 2);
 }
 
+// The colour a stroke is painted with. This is the one place that decides how
+// StrokeMode::Erase looks: it paints the page colour. liteui can composite with
+// CompositeOp::DestinationOut, but the page and its backdrop share one surface
+// (so it would cut through to the backdrop) and the Windows backend only has
+// SourceOver, Copy and Lighter. Real transparency needs the strokes drawn into
+// their own layer first; change it here when that exists.
+inline Color paintColor(const Stroke& st)
+{
+    return toColor(st.mode == StrokeMode::Erase ? kPageColor : st.color);
+}
+
 // One stroke in document units; the caller has already set up the
 // translate/scale that maps them onto the page.
 inline void drawStroke(CanvasContext& ctx, const Stroke& st)
@@ -36,7 +47,7 @@ inline void drawStroke(CanvasContext& ctx, const Stroke& st)
     {
         ctx.beginPath();
         ctx.arc(st.pts[0].x, st.pts[0].y, st.width / 2.0f, 0, 6.2831853f);
-        ctx.setFillColor(toColor(st.color));
+        ctx.setFillColor(paintColor(st));
         ctx.fill();
         return;
     }
@@ -51,7 +62,7 @@ inline void drawStroke(CanvasContext& ctx, const Stroke& st)
     ctx.beginPath();
     CtxSink sink{ctx};
     smoothPath(st.pts, sink);
-    ctx.setStrokeColor(toColor(st.color));
+    ctx.setStrokeColor(paintColor(st));
     ctx.setLineWidth(st.width);
     ctx.setLineCap(LineCap::Round);
     ctx.setLineJoin(LineJoin::Round);
