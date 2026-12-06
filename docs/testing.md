@@ -16,11 +16,11 @@ How Paint's unit tests are organized, how to run them, what each case checks, an
 
 ## What is and is not tested
 
-The tests cover `core/`, `io/` and `app/app_state.hpp`. None of those include `liteui.hpp`, so the test program never opens a window and never links liteui. It links `litepaint_core` and Catch2 only.
+The tests cover `core/`, `io/` and `state/`. None of those include `liteui.hpp`, so the test program never opens a window and never links liteui. It links `litepaint_core` and Catch2 only.
 
 The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are checked by compiling them against `liteui.hpp` and by running the app. This is why logic that can be tested is kept out of the UI: `Viewport` (zoom, scroll, scrollbar and drag math), the tools, the color picker maths, the status text, the unsaved-changes tracking and the file commands' state logic all live in `core/` or `AppState` and are tested through plain function calls, while the panels only forward events to them and show what they return.
 
-225 cases in 11 files. A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 225.
+242 cases in 13 files. A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 242.
 
 | Tag | Cases | Files | Covers |
 |---|---|---|---|
@@ -28,14 +28,16 @@ The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are
 | `history` | 23 | `history.inc` | `History` and its commands through `Drawing`: undoable Clear and page size, step order, the step limit, fresh history on New/Open, `AppState::undo()/redo()` |
 | `erase` | 3 | `history.inc` | `StrokeMode::Erase` strokes through draw, undo and redo, and the mode numbers |
 | `notice` | 1 | `drawing.inc` | `Notice` |
+| `state` | 15 | `state.inc` | the parts of `AppState` alone: `DocumentSession`, `PendingAction`, `UiState`, `ToolState`, and how they fit |
+| `layering` | 2 | `layering.inc` | the include rules between `core`, `io`, `state`, `ui` and `app`, checked on the source files |
 | `brush` | 19 | `brush.inc`, `drawing.inc` | `Brush` (width, opacity, stepping), the slider maths, `kPalette`, `kBrushSizes` |
 | `viewport` | 16 | `viewport.inc`, `page.inc` | `Viewport`, including `setDocSize` |
 | `io` | 30 | `litepaint_file.inc`, `page.inc` | `litepaint::write/read/save/load` (all three versions, stroke modes), `baseName` |
-| `app` | 53 | `app_state.inc`, `page.inc`, `tools.inc`, `shapes.inc`, `hsv.inc`, `brush.inc`, `history.inc` | `AppState` |
-| `dirty` | 12 | `app_state.inc` | unsaved changes and `guard()` |
-| `status` | 10 | `app_state.inc` | hover, `cursorText`, `zoomText`, `statusText` |
-| `path` | 8 | `app_state.inc` | the remembered path, Save and Save As |
-| `tools` | 26 | `tools.inc`, `hsv.inc`, `brush.inc` | the `Tool` interface, `PenTool`, `EraserTool`, `HandTool`, `ToolSet`, `kAllTools` |
+| `app` | 54 | `app_state.inc`, `page.inc`, `tools.inc`, `shapes.inc`, `hsv.inc`, `brush.inc`, `history.inc`, `state.inc` | `AppState` |
+| `dirty` | 19 | `app_state.inc`, `state.inc` | unsaved changes and `guard()` |
+| `status` | 11 | `app_state.inc`, `state.inc` | hover, `cursorText`, `zoomText`, `statusText` (free functions of `state/status_text.hpp`) |
+| `path` | 10 | `app_state.inc`, `state.inc` | the remembered path, Save and Save As |
+| `tools` | 27 | `tools.inc`, `hsv.inc`, `brush.inc`, `state.inc` | the `Tool` interface, `PenTool`, `EraserTool`, `HandTool`, `ToolSet`, `kAllTools` |
 | `shapes` | 24 | `shapes.inc`, `brush.inc` | `shape::` geometry, `ShapeTool`, `LineTool`, `RectTool`, `EllipseTool` |
 | `color` | 21 | `hsv.inc` | `Hsv`, `toHex`/`parseHex`, `ColorPicker`, `RecentColors` |
 | `smoothing` | 12 | `smoothing.inc` | `smoothPath` |
@@ -118,7 +120,7 @@ Tests that touch the disk write to `std::filesystem::temp_directory_path()` unde
 ### `tests/litepainttests.cpp`
 The single translation unit of the unit tests.
 
-**Includes:** `<catch2/catch_test_macros.hpp>`; std `<chrono>`, `<cmath>`, `<filesystem>`, `<sstream>`, `<string>`, `<type_traits>`; project headers `app/app_state.hpp`, `core/brush/brush.hpp`, `core/color/color_picker.hpp`, `core/color/hsv.hpp`, `core/color/recent_colors.hpp`, `core/document/drawing.hpp`, `core/document/history.hpp`, `core/document/page_size.hpp`, `core/document/stroke.hpp`, `core/geometry/smoothing.hpp`, `core/notice/notice.hpp`, every header under `core/tools/`, `core/viewport/viewport.hpp`, `io/file_name.hpp`, `io/litepaint_file.hpp`. Then, in this order, `cases/drawing.inc`, `cases/history.inc`, `cases/viewport.inc`, `cases/litepaint_file.inc`, `cases/app_state.inc`, `cases/tools.inc`, `cases/shapes.inc`, `cases/hsv.inc`, `cases/brush.inc`, `cases/smoothing.inc`, `cases/page.inc`. The order matters only where a file uses another's helper (see above).
+**Includes:** `<catch2/catch_test_macros.hpp>`; std `<chrono>`, `<cmath>`, `<filesystem>`, `<fstream>`, `<map>`, `<set>`, `<sstream>`, `<string>`, `<type_traits>`; project headers `state/app_state.hpp`, `state/document_session.hpp`, `state/pending_action.hpp`, `state/status_text.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/brush/brush.hpp`, `core/color/color_picker.hpp`, `core/color/hsv.hpp`, `core/color/recent_colors.hpp`, `core/document/drawing.hpp`, `core/document/history.hpp`, `core/document/page_size.hpp`, `core/document/stroke.hpp`, `core/geometry/smoothing.hpp`, `core/notice/notice.hpp`, every header under `core/tools/`, `core/viewport/viewport.hpp`, `io/file_name.hpp`, `io/litepaint_file.hpp`. Then, in this order, `cases/drawing.inc`, `cases/history.inc`, `cases/viewport.inc`, `cases/litepaint_file.inc`, `cases/app_state.inc`, `cases/state.inc`, `cases/layering.inc`, `cases/tools.inc`, `cases/shapes.inc`, `cases/hsv.inc`, `cases/brush.inc`, `cases/smoothing.inc`, `cases/page.inc`. The order matters only where a file uses another's helper (see above).
 
 **Functions**
 
@@ -146,7 +148,7 @@ The single translation unit of the unit tests.
 | Drawing addStroke adds a finished stroke as one undo step | `drawing` | after an undo (redo available), `addStroke` bumps the revision, adds 1 stroke with its points, color and width, leaves no stroke open, discards the redo history, and one `undo` removes it |
 
 ### `tests/cases/history.inc`
-`History` and its commands, seen through `Drawing`; `StrokeMode::Erase`; `AppState::undo()` / `redo()`. Headers: `core/document/history.hpp`, `core/document/stroke.hpp`, `core/document/drawing.hpp`, `app/app_state.hpp`. Defines the helper `dot(x, mode)` (a one-point stroke) in an anonymous namespace.
+`History` and its commands, seen through `Drawing`; `StrokeMode::Erase`; `AppState::undo()` / `redo()`. Headers: `core/document/history.hpp`, `core/document/stroke.hpp`, `core/document/drawing.hpp`, `state/app_state.hpp`. Defines the helper `dot(x, mode)` (a one-point stroke) in an anonymous namespace.
 
 | Case | Tag | What it checks |
 |---|---|---|
@@ -173,6 +175,35 @@ The single translation unit of the unit tests.
 | AppState undo and redo say whether they did anything | `history` `app` | false on an empty history, true after an edit |
 | AppState: undoing Clear makes the document differ from the saved one again | `history` `app` | dirty after Clear and still dirty after undoing it (revisions only grow) |
 | AppState: Open and New start a fresh history | `history` `app` | after Open nothing can be undone; an edit made after opening can; New resets again |
+
+### `tests/cases/state.inc`
+The parts `AppState` is made of, each used alone. Headers: `state/document_session.hpp`, `state/pending_action.hpp`, `state/ui_state.hpp`, `state/tool_state.hpp`. Defines the helpers `addDot(session, x)` and `stateTempFile(name)` in an anonymous namespace.
+
+| Case | Tag | What it checks |
+|---|---|---|
+| DocumentSession starts clean and Untitled | `state` `dirty` | title `Untitled`, no path, not dirty |
+| DocumentSession is dirty after an edit until markSaved | `state` `dirty` | an edit and a `clear()` make it dirty, `markSaved()` makes it clean |
+| DocumentSession resetDocument gives a clean, nameless page of the size | `state` | no strokes or history, the size, `Untitled`, no path, clean |
+| DocumentSession saveTo and loadFrom round trip, and name the document | `state` `path` | the file's base name and path are set, both sides clean, the loaded document has a fresh history |
+| DocumentSession: a failed load or save changes nothing | `state` `path` | strokes, title, path and saved revision stay; it is still dirty |
+| PendingAction runs the action at once when nothing needs asking | `state` `dirty` | ran once, not waiting |
+| PendingAction holds the action until proceed, then runs it once | `state` `dirty` | waiting; `proceed()` runs it once; a second `proceed()` does nothing |
+| PendingAction cancel drops the action | `state` `dirty` | not waiting, and `proceed()` runs nothing |
+| PendingAction: the newest request replaces one that is waiting | `state` `dirty` | only the second action runs |
+| PendingAction: the action may ask again while it runs | `state` `dirty` | the new question is waiting after `proceed()`, not lost |
+| UiState counts how often each dialog was opened | `state` | closing does not count |
+| UiState remembers the hover position until it is cleared | `state` `status` | `hoverX()`, `hoverY()`, `hoverValid()` |
+| ToolState starts on the pen and currentTool follows activeTool | `state` `tools` | the pen first, then the eraser's object |
+| AppState is the document, tool and ui parts side by side | `state` | `static_assert`s on the base classes; a part used through its own reference is the same object |
+| AppState file operations tell the user and re-fit the view, the session does not | `state` `app` | `saveFile` and `openFile` set the notice and the viewport's size; a bare `DocumentSession` loads the same file with neither |
+
+### `tests/cases/layering.inc`
+The include rules of `architecture.md` rule 1, checked on the source files themselves (the path to `src/` comes from `__FILE__`; the case skips itself if `src/` is not next to `tests/`). Defines `layerMayInclude`, `layerMayUseLiteui`, `sourceRoot` and `layeringViolations` in an anonymous namespace.
+
+| Case | Tag | What it checks |
+|---|---|---|
+| Layering: the checker flags what a layer may not include | `layering` | on small texts: `core` including `io` or `liteui.hpp`, `state` including `ui` or `app`, `ui` including `app` are flagged; the allowed ones are not |
+| Layering: every source file includes only what its layer may | `layering` | every `.hpp` and `.cpp` under `core`, `io`, `state`, `ui` and `app` includes only layers at or below its own; `liteui.hpp` only from `ui` and `app`. It also checks that each layer was found and has files, so it cannot pass by scanning nothing. A failure lists each offending include |
 
 ### `tests/cases/viewport.inc`
 `Viewport`. All cases build `Viewport(kPageW, kPageH)`. Header: `core/viewport/viewport.hpp`.
@@ -225,7 +256,7 @@ It defines one helper in an anonymous namespace: **`Drawing sampleDrawing()`** r
 | litepaint save into a missing folder fails cleanly | `io` | `save` to a path in a folder that does not exist returns false |
 
 ### `tests/cases/app_state.inc`
-`AppState`: files, unsaved changes, the status bar and the remembered path. Header: `app/app_state.hpp`.
+`AppState`: files, unsaved changes, the status bar and the remembered path. Headers: `state/app_state.hpp`, `state/status_text.hpp`.
 
 It defines two helpers in an anonymous namespace: **`void drawOneStroke(AppState&)`** adds one closed one-point stroke (`page.inc` uses it too), and **`std::string tempLitepaint(const char* name)`** is a path for `name` in the temp folder.
 
@@ -266,7 +297,7 @@ It defines two helpers in an anonymous namespace: **`void drawOneStroke(AppState
 | AppState a dropped file sets the remembered path too | `path` | `openDroppedGuarded` on a clean document sets `currentPath` |
 
 ### `tests/cases/tools.inc`
-The `Tool` interface, `PenTool`, `EraserTool`, `HandTool`, `ToolSet`, and the tool fields of `AppState`. Headers: `core/tools/tool.hpp`, `pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `tool_set.hpp`, `app/app_state.hpp`.
+The `Tool` interface, `PenTool`, `EraserTool`, `HandTool`, `ToolSet`, and the tool fields of `AppState`. Headers: `core/tools/tool.hpp`, `pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `tool_set.hpp`, `state/app_state.hpp`.
 
 It defines one helper in an anonymous namespace: **`struct ToolRig`** holds a `Drawing`, a `Brush`, a `pxScale` (1), a `PenTool` and a `PointerInfo`, and `down`, `move`, `up` and `cancel` build a fresh `ToolContext` for each call, the way the canvas does.
 
@@ -398,7 +429,7 @@ It defines two helpers in an anonymous namespace: **`struct PathLog`** records t
 | smoothPath does not change the stroke it reads | `smoothing` | the input points are the same afterwards |
 
 ### `tests/cases/page.inc`
-Variable page size, New document and file format v2. Headers: `core/document/page_size.hpp`, `drawing.hpp`, `viewport.hpp`, `io/litepaint_file.hpp`, `app/app_state.hpp`.
+Variable page size, New document and file format v2. Headers: `core/document/page_size.hpp`, `drawing.hpp`, `viewport.hpp`, `io/litepaint_file.hpp`, `state/app_state.hpp`.
 
 | Case | Tag | What it checks |
 |---|---|---|

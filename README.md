@@ -84,7 +84,8 @@ Run one group by its tag, for example `ctest --preset msvc-debug -L tools`. See 
 ```
 src/core/    pure logic, no UI: drawing, tools, color, brush, viewport
 src/io/      the .litepaint file format
-src/app/     the application state
+src/state/   the application state: document, tools, dialogs, status text
+src/app/     the App: wires the state, the root view and the window together
 src/ui/      everything that touches LiteUI: panels, widgets, popups, shortcuts
 tests/       Catch2 unit tests
 docs/        the documentation below

@@ -1,7 +1,7 @@
 #pragma once
 #include <memory>
 #include "liteui.hpp"
-#include "app/app_state.hpp"
+#include "state/app_state.hpp"
 #include "ui/color_convert.hpp"
 
 // The button that opens the color picker popup: a rainbow tile with the brush's

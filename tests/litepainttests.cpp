@@ -1,15 +1,23 @@
-// Tests cover core/, io/ and app/app_state.hpp only: none of them include
+// Tests cover core/, io/ and state/ only: none of them include
 // liteui.hpp, so no window is needed. One .inc file per domain in cases/.
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <type_traits>
 
-#include "app/app_state.hpp"
+#include "state/app_state.hpp"
+#include "state/document_session.hpp"
+#include "state/pending_action.hpp"
+#include "state/status_text.hpp"
+#include "state/tool_state.hpp"
+#include "state/ui_state.hpp"
 #include "core/brush/brush.hpp"
 #include "core/color/color_picker.hpp"
 #include "core/color/hsv.hpp"
@@ -44,6 +52,8 @@ bool near(float a, float b, float eps = 0.01f) { return std::fabs(a - b) <= eps;
 #include "cases/viewport.inc"
 #include "cases/litepaint_file.inc"
 #include "cases/app_state.inc"
+#include "cases/state.inc"
+#include "cases/layering.inc"
 #include "cases/tools.inc"
 #include "cases/shapes.inc"
 #include "cases/hsv.inc"

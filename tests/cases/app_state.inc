@@ -237,7 +237,7 @@ TEST_CASE("AppState has no hover until the pointer is over the canvas", "[app][s
 {
     AppState s;
     REQUIRE_FALSE(s.hoverValid());
-    REQUIRE(s.cursorText().empty());
+    REQUIRE(cursorText(s).empty());
 }
 
 TEST_CASE("AppState hover reports the document point under the pointer", "[app][status]")
@@ -249,9 +249,9 @@ TEST_CASE("AppState hover reports the document point under the pointer", "[app][
     s.setHover(g.offX + kViewMargin, g.offY + kViewMargin);
     REQUIRE(s.hoverValid());
     REQUIRE(near(s.hoverDoc().x, 0.0f, 0.001f));
-    REQUIRE(s.cursorText() == "0, 0");
+    REQUIRE(cursorText(s) == "0, 0");
     s.setHover(g.offX + kViewMargin + 10.5f * s.viewport.pxScale(), g.offY + kViewMargin + 20.9f * s.viewport.pxScale());
-    REQUIRE(s.cursorText() == "10, 20"); // the pixel under the pointer: rounded down
+    REQUIRE(cursorText(s) == "10, 20"); // the pixel under the pointer: rounded down
 }
 
 TEST_CASE("AppState hover outside the page shows negative or past-the-edge numbers", "[app][status]")
@@ -260,19 +260,19 @@ TEST_CASE("AppState hover outside the page shows negative or past-the-edge numbe
     s.viewport.setViewSize(2000, 2000);
     const ViewGeometry g = s.viewport.geometry();
     s.setHover(g.offX + kViewMargin - 5.0f * s.viewport.pxScale(), g.offY + kViewMargin - 0.5f * s.viewport.pxScale());
-    REQUIRE(s.cursorText() == "-5, -1"); // floor, so -0.5 is the pixel above row 0
+    REQUIRE(cursorText(s) == "-5, -1"); // floor, so -0.5 is the pixel above row 0
     s.setHover(g.offX + kViewMargin + 900.0f * s.viewport.pxScale(), g.offY + kViewMargin);
-    REQUIRE(s.cursorText().rfind("900, ", 0) == 0); // past the 816 wide page
+    REQUIRE(cursorText(s).rfind("900, ", 0) == 0); // past the 816 wide page
 }
 
 TEST_CASE("AppState clearHover removes the position", "[app][status]")
 {
     AppState s;
     s.setHover(100, 100);
-    REQUIRE_FALSE(s.cursorText().empty());
+    REQUIRE_FALSE(cursorText(s).empty());
     s.clearHover();
     REQUIRE_FALSE(s.hoverValid());
-    REQUIRE(s.cursorText().empty());
+    REQUIRE(cursorText(s).empty());
 }
 
 TEST_CASE("AppState hover position follows a zoom under a still pointer", "[app][status]")
@@ -280,9 +280,9 @@ TEST_CASE("AppState hover position follows a zoom under a still pointer", "[app]
     AppState s;
     s.viewport.setViewSize(1000, 800);
     s.setHover(300, 300);
-    const std::string before = s.cursorText();
+    const std::string before = cursorText(s);
     s.viewport.zoomAboutCenter(s.viewport.zoom() * 2.0f);
-    const std::string after = s.cursorText();
+    const std::string after = cursorText(s);
     REQUIRE(after != before); // the same screen spot is a different document point now
     const Point p = s.viewport.toDoc(300, 300);
     REQUIRE(after == std::to_string(static_cast<long>(std::floor(p.x))) + ", " +
@@ -307,13 +307,13 @@ TEST_CASE("AppState zoomText is a rounded percentage", "[app][status]")
     AppState s;
     s.viewport.setViewSize(2000, 2000);
     s.viewport.zoomAboutCenter(1.0f);
-    REQUIRE(s.zoomText() == "100%");
+    REQUIRE(zoomText(s.viewport) == "100%");
     s.viewport.zoomAboutCenter(0.5f);
-    REQUIRE(s.zoomText() == "50%");
+    REQUIRE(zoomText(s.viewport) == "50%");
     s.viewport.zoomAboutCenter(2.0f);
-    REQUIRE(s.zoomText() == "200%");
+    REQUIRE(zoomText(s.viewport) == "200%");
     s.viewport.zoomAboutCenter(0.756f);
-    REQUIRE(s.zoomText() == "76%");
+    REQUIRE(zoomText(s.viewport) == "76%");
 }
 
 TEST_CASE("AppState statusText describes the document", "[app][status]")
@@ -321,11 +321,11 @@ TEST_CASE("AppState statusText describes the document", "[app][status]")
     AppState s;
     s.viewport.setViewSize(2000, 2000);
     s.viewport.zoomAboutCenter(1.0f);
-    REQUIRE(s.statusText() == "Untitled  -  816 x 1056 px  -  100%  -  0 strokes");
+    REQUIRE(statusText(s) == "Untitled  -  816 x 1056 px  -  100%  -  0 strokes");
     drawOneStroke(s);
-    REQUIRE(s.statusText() == "* Untitled  -  816 x 1056 px  -  100%  -  1 stroke");
+    REQUIRE(statusText(s) == "* Untitled  -  816 x 1056 px  -  100%  -  1 stroke");
     drawOneStroke(s);
-    REQUIRE(s.statusText() == "* Untitled  -  816 x 1056 px  -  100%  -  2 strokes");
+    REQUIRE(statusText(s) == "* Untitled  -  816 x 1056 px  -  100%  -  2 strokes");
 }
 
 TEST_CASE("AppState statusText follows a new document and the title", "[app][status]")
@@ -333,17 +333,17 @@ TEST_CASE("AppState statusText follows a new document and the title", "[app][sta
     AppState s;
     s.viewport.setViewSize(2000, 2000);
     s.newDocument(300, 200);
-    REQUIRE(s.statusText().find("300 x 200 px") != std::string::npos);
-    REQUIRE(s.statusText().find("100%") != std::string::npos); // a small page fits at 100%
-    REQUIRE(s.statusText().rfind("Untitled", 0) == 0);
-    REQUIRE(s.statusText().find("*") == std::string::npos);
+    REQUIRE(statusText(s).find("300 x 200 px") != std::string::npos);
+    REQUIRE(statusText(s).find("100%") != std::string::npos); // a small page fits at 100%
+    REQUIRE(statusText(s).rfind("Untitled", 0) == 0);
+    REQUIRE(statusText(s).find("*") == std::string::npos);
 }
 
 TEST_CASE("AppState statusText does not contain the cursor position", "[app][status]")
 {
     AppState s;
     s.setHover(250, 250);
-    REQUIRE(s.statusText().find(s.cursorText()) == std::string::npos);
+    REQUIRE(statusText(s).find(cursorText(s)) == std::string::npos);
 }
 
 // ---- remembered path (Step 12) ----

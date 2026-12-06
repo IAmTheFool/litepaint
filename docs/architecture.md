@@ -7,13 +7,15 @@ How Paint is put together and the rules that keep it that way. For one entry per
 ```
 src/
 ├── main.cpp          only .cpp in the app; defines LITEUI_IMPLEMENTATION
-├── app/              App and AppState: wires everything together
+├── app/              App: wires the state, the root view and the window together
 ├── ui/               everything that touches liteui widgets
 │   ├── panels/       one class per screen region or overlay (bars, tool strip, canvas,
 │   │                 color popup, dialogs); members of RootView
 │   ├── widgets/      reusable widgets, as plain functions returning a View
 │   ├── file_commands.hpp, save_flow.hpp   the file commands (buttons, shortcuts, dialog share them)
 │   └── root_view.hpp, window_bindings.hpp, color_convert.hpp
+├── state/            AppState and the parts it is made of (DocumentSession, ToolState, UiState,
+│                     PendingAction), status bar text; never includes liteui.hpp
 ├── core/             pure logic, never includes liteui.hpp
 │   ├── color/        Rgba8 (core's own color), Hsv and hex text, ColorPicker, RecentColors
 │   ├── geometry/     Point, stroke smoothing
@@ -45,24 +47,24 @@ overlays, absolute, above everything:  color popup (100, panel 101) < New dialog
 
 ## Where state lives
 
-All state is in one `AppState`. Nothing else owns anything that outlives an event, except the canvas's interaction state (which pointer is in a gesture, whether Space is held) and the popups' own scratch state (the picker's HSV, the dialog's text fields).
+All state is in one `AppState`, which is made of parts that each own one kind of state (`DocumentSession`, `ToolState`, `UiState`, a `PendingAction`) plus the `Viewport`. Nothing else owns anything that outlives an event, except the canvas's interaction state (which pointer is in a gesture, whether Space is held) and the popups' own scratch state (the picker's HSV, the dialog's text fields).
 
 | State | Where | Notes |
 |---|---|---|
 | The picture, page size, undo/redo | `Drawing` | strokes, page size and a command history (`History`); `revision()` changes on every edit |
 | Zoom, scroll, drag | `Viewport` | `revision()` changes on every view change |
-| Next stroke's color, width, opacity | `Brush` | the color stays opaque; opacity is merged into a stroke's alpha when it is made |
-| Selected tool, tool objects | `activeTool`, `ToolSet` | tools keep their own preview between events |
-| Recent colors | `RecentColors` | filled when a gesture starts with a tool that uses color |
-| Document title, path | `title`, `currentPath` | the path is empty until the first save or open, and after New |
-| Unsaved changes | `savedRevision`, `dirty()` | dirty = the drawing's revision moved on since the last save or open |
-| A question waiting for an answer | `guard()` / `pendingAction_` | New, Open, drops and closing wait here while "Save changes?" is up |
-| Popups | `colorPickerOpen`, `newDialogOpen` | flags the overlays read live |
-| Pointer over the canvas | `setHover()` | canvas-local coordinates; no revision, never repaints |
+| Next stroke's color, width, opacity | `ToolState::brush` (a `Brush`) | the color stays opaque; opacity is merged into a stroke's alpha when it is made |
+| Selected tool, tool objects | `ToolState`: `activeTool`, `tools` | tools keep their own preview between events |
+| Recent colors | `ToolState::recentColors` | filled when a gesture starts with a tool that uses color |
+| Document title, path | `DocumentSession`: `title`, `currentPath` | the path is empty until the first save or open, and after New |
+| Unsaved changes | `DocumentSession`: `savedRevision`, `dirty()` | dirty = the drawing's revision moved on since the last save or open |
+| A question waiting for an answer | `AppState::guard()` / `PendingAction` | New, Open, drops and closing wait here while "Save changes?" is up |
+| Popups | `UiState`: `colorPickerOpen`, `newDialogOpen` | flags the overlays read live |
+| Pointer over the canvas | `UiState::setHover()` | canvas-local coordinates; no revision, never repaints |
 
 ## Rules
 
-1. Dependencies point one way: `main → app → ui → core`. `io` and `workers` depend on `core` only; `app` may use `io`.
+1. Dependencies point one way: `main → app → ui → state → core`. `io` depends on `core` only; `state` may use `io`; `workers` (when they exist) depend on `core` only. `core/`, `io/` and `state/` never include `liteui.hpp`. A file in a layer includes only layers below it (and its own), and `tests/cases/layering.inc` fails the build's tests if one does not.
 2. `core/` and `io/` never include `liteui.hpp`, so they stay testable without a window.
 3. Organize by domain (`core/viewport/`, `core/document/`), not by type. No `utils/` folder.
 4. One `AppState`, one `App`. Panels receive state by reference and never own global state.
@@ -85,10 +87,12 @@ All state is in one `AppState`. Nothing else owns anything that outlives an even
 | To add | Where | Also |
 |--------|-------|------|
 | Feature logic | `src/core/<domain>/` | test cases in `tests/cases/<domain>.inc` and one `#include` in `tests/litepainttests.cpp` |
-| A panel | `src/ui/panels/<name>.hpp`, as a member of `RootView` | a field in `AppState` if it needs state |
+| A panel | `src/ui/panels/<name>.hpp`, as a member of `RootView` | a field in the `state/` part that fits (`UiState` for what only matters on screen) if it needs state |
 | A reusable widget | `src/ui/widgets/<name>.hpp`, a function returning `View` | follow `makeButton` |
 | A tool (eraser, line, ...) | a `Tool` subclass in `src/core/tools/`, a `ToolId`, a case in `ToolSet::get`, an entry in `kAllTools`, `toolName` and `toolKey` | an icon in `ui/widgets/tool_icons.hpp` and a case in `ToolStrip::iconFor`; the shortcut table in `window_bindings.hpp` picks the letter up from `toolKey`; a shape tool derives from `ShapeTool` and only writes `shapePoints` |
-| A popup or dialog | a panel class in `src/ui/panels/` that builds an absolute overlay | a flag (and an opening counter if it refills) in `AppState`, a `zIndex` above the others, an Esc case in `window_bindings.hpp`, added last in `RootView`; mind the global `zIndex` rule |
+| A popup or dialog | a panel class in `src/ui/panels/` that builds an absolute overlay | a flag (and an opening counter if it refills) in `UiState`, a `zIndex` above the others, an Esc case in `window_bindings.hpp`, added last in `RootView`; mind the global `zIndex` rule |
+| What the status bar says about the state | `src/state/status_text.hpp`, a free function of the state | a case in `tests/cases/app_state.inc` |
+| A kind of state | a field in the `state/` part that owns that kind (document, tools, ui); a new part only for a new kind | the part must not include `AppState` (it is tested alone in `tests/cases/state.inc`) |
 | A guarded action (anything that may discard work) | call `state.guard(...)` | the question is shown by the existing confirm dialog |
 | An edit that changes the document (anything undoable) | a `Command` subclass in `src/core/document/history.hpp` and a named operation on `Drawing` that runs it through the history | cases in `tests/cases/history.inc`: after `apply`, `revert` and `apply` again the page must be identical; see rule 17 |
 | A file command | `src/ui/file_commands.hpp` | the button, the shortcut and the dialog call it |
@@ -100,4 +104,4 @@ Free functions defined in a header must be `inline`.
 
 ## Tests
 
-Tests cover `core/`, `io/` and `app/app_state.hpp`, because none of them include liteui. Any `.cpp` under `src/core/` or `src/io/` is compiled into both the app and the test executable, so it must not include `liteui.hpp`. The `src/ui/` headers have no unit tests: they are checked by compiling against `liteui.hpp` and by hand with `docs/manual-tests.md`, which is why logic that can be decided without a window (the picker maths, the status text, the dirty tracking, the tool geometry) lives in `core/` or `AppState` and not in a panel.
+Tests cover `core/`, `io/` and `state/`, because none of them include liteui. Any `.cpp` under `src/core/`, `src/io/` or `src/state/` is compiled into both the app and the test executable, so it must not include `liteui.hpp`. The `src/ui/` headers have no unit tests: they are checked by compiling against `liteui.hpp` and by hand with `docs/manual-tests.md`, which is why logic that can be decided without a window (the picker maths, the status text, the dirty tracking, the tool geometry) lives in `core/` or `state/` and not in a panel.

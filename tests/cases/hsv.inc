@@ -1,5 +1,5 @@
 // Color model: core/color/hsv.hpp, color_picker.hpp, recent_colors.hpp, and the
-// popup state in app/app_state.hpp.
+// popup state in state/app_state.hpp.
 
 TEST_CASE("toHsv gives the primary and secondary hues", "[color]")
 {

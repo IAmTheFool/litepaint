@@ -2,7 +2,7 @@
 
 One entry for every code file in Paint. Each says what the file is for, the ideas worth knowing before you edit it, and what it depends on. For the bigger picture of how they fit together, read [architecture.md](architecture.md) first. Tests are documented separately in [testing.md](testing.md). The file format has its own page, [file-format.md](file-format.md), and known gaps are listed in [known-issues.md](known-issues.md).
 
-"No UI" means the header does not include `liteui.hpp` and can be tested alone. Everything under `src/core/` and `src/io/`, and `app/app_state.hpp`, is no-UI. Everything under `src/ui/`, plus `app/app.hpp` and `main.cpp`, needs liteui.
+"No UI" means the header does not include `liteui.hpp` and can be tested alone. Everything under `src/core/`, `src/io/` and `src/state/` is no-UI. Everything under `src/ui/`, plus `app/app.hpp` and `main.cpp`, needs liteui.
 
 **How an entry is laid out.** Each entry gives: what the file is for; what it **depends on** and which **test** covers it; its **constants** (name, type, value, meaning); its **types** (fields with type, default and range); and every **function** with its signature, inputs (type and valid range), return value, and details (rounding, clamping, what happens on bad input). The `**Test:**` line names the file under `tests/cases/` that covers the header, or says "none" (the `src/ui/` headers are checked by compiling against `liteui.hpp` and by running the app; `docs/manual-tests.md` lists what to check by hand).
 
@@ -24,6 +24,7 @@ One entry for every code file in Paint. Each says what the file is for, the idea
 
 - [Where things live](#where-things-live)
 - [Entry point and wiring](#entry-point-and-wiring)
+- [State](#state)
 - [Core: basic types](#core-basic-types)
 - [Core: color](#core-color)
 - [Core: document](#core-document)
@@ -45,10 +46,11 @@ Every header sits under `src/`, which is the include root, so a header is always
 | Folder | Files |
 |---|---|
 | `src/` | `main.cpp` |
-| `app/` | `app.hpp`, `app_state.hpp` |
+| `app/` | `app.hpp` |
+| `state/` | `app_state.hpp`, `document_session.hpp`, `tool_state.hpp`, `ui_state.hpp`, `pending_action.hpp`, `status_text.hpp` |
 | `core/color/` | `rgba.hpp`, `hsv.hpp`, `color_picker.hpp`, `recent_colors.hpp` |
 | `core/geometry/` | `point.hpp`, `smoothing.hpp` |
-| `core/document/` | `stroke.hpp`, `drawing.hpp`, `page_size.hpp` |
+| `core/document/` | `stroke.hpp`, `history.hpp`, `drawing.hpp`, `page_size.hpp` |
 | `core/viewport/` | `viewport.hpp` |
 | `core/brush/` | `brush.hpp` |
 | `core/notice/` | `notice.hpp` |
@@ -61,7 +63,7 @@ Every header sits under `src/`, which is the include root, so a header is always
 | `docs/` | `architecture.md`, `headers.md`, `testing.md`, `roadmap.md`, `file-format.md`, `known-issues.md` |
 | project root | `CMakeLists.txt`, `CMakePresets.json` |
 
-The layers, lowest first: `core`, then `io`, then `ui`, then `app`, then `main.cpp`. A header may include headers from layers below its own, never from layers above, so every "Depends on" line below points down this list. `io` depends on `core` only. The one place `app` and `ui` meet: `app/app.hpp` includes `ui/root_view.hpp` and `ui/window_bindings.hpp`, while `ui/` includes `app/app_state.hpp` (the state, which has no UI in it). `core/` and `io/` never include `liteui.hpp`.
+The layers, lowest first: `core`, then `io`, then `state`, then `ui`, then `app`, then `main.cpp`. A header may include headers from layers at or below its own, never from layers above, so every "Depends on" line below points down this list. `io` depends on `core` only; `state` on `core` and `io`. `app/app.hpp` includes `ui/root_view.hpp` and `ui/window_bindings.hpp`, and `ui/` includes `state/app_state.hpp` (the state, which has no UI in it). `core/`, `io/` and `state/` never include `liteui.hpp`. `tests/cases/layering.inc` checks all of this on the source files.
 
 ---
 
@@ -79,7 +81,7 @@ The only `.cpp` in the app. It defines `LITEUI_IMPLEMENTATION` (liteui is a sing
 ### `app/app.hpp`
 Wires the application together: state, the view tree, the window, and the window-level bindings.
 
-**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/root_view.hpp`, `ui/window_bindings.hpp`. Needs UI. **Test:** none.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/root_view.hpp`, `ui/window_bindings.hpp`. Needs UI. **Test:** none.
 
 **Types**
 
@@ -97,75 +99,51 @@ Wires the application together: state, the view tree, the window, and the window
 
 **`int run()`**: blocks in the platform event loop (`ui_.run()`) until the window closes, then returns 0.
 
-### `app/app_state.hpp`
-The single source of truth: the picture, the view, the brush, the selected tool, the recent colors, the notice line, the document's title and path, the unsaved-changes state, the hover position, and the open/closed flags of the two popups. Also the file commands that tie `io/` to the state. UI code gets this by reference and changes it through these commands and through the model classes' own operations.
+---
 
-**Depends on:** `core/brush/brush.hpp`, `core/color/recent_colors.hpp`, `core/document/drawing.hpp`, `core/document/page_size.hpp`, `core/notice/notice.hpp`, `core/tools/tool_set.hpp`, `core/viewport/viewport.hpp`, `io/file_name.hpp`, `io/litepaint_file.hpp`; std: `<cmath>`, `<functional>`, `<string>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/app_state.inc` (files, unsaved changes, status bar, remembered path), `cases/page.inc` (New and page size), `cases/tools.inc` and `cases/hsv.inc` (tool selection, popups).
+## State
+
+`AppState` and the parts it is made of. All of it is no-UI (never includes `liteui.hpp`) and is covered by the unit tests. The parts do not know `AppState`; `AppState` puts them side by side and adds the few operations that need more than one of them.
+
+### `state/app_state.hpp`
+The single source of truth: the four parts below, the view of the page, and the operations that tie them together (open a file AND re-fit the view AND tell the user). UI code gets this by reference and changes it through these operations and through the model classes' own operations.
+
+**Depends on:** `state/document_session.hpp`, `state/pending_action.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/viewport/viewport.hpp`; std: `<functional>`, `<string>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/app_state.inc` (files, unsaved changes, status bar, remembered path), `cases/page.inc` (New and page size), `cases/history.inc` (undo and redo), `cases/tools.inc` and `cases/hsv.inc` (tool selection, popups), `cases/state.inc` (how the parts fit).
 
 **Types**
 
-`struct AppState`: all public members have defaults, so `AppState state;` is ready to use. Views and panels keep references to it and to its members, so it must outlive them and must not move.
+`struct AppState : DocumentSession, ToolState, UiState`: all members have defaults, so `AppState state;` is ready to use. It derives from the three parts so that `state.drawing`, `state.brush`, `state.notice` and the rest are reached directly, with no extra name in between. Views and panels keep references to it and to its members, so it must outlive them and must not move.
 
-| Field | Type | Default | Meaning |
-|---|---|---|---|
-| `drawing` | `Drawing` | empty, 816 x 1056 | the strokes, the page size and the undo/redo history |
-| `viewport` | `Viewport` | `Viewport{kPageW, kPageH}` | zoom, scroll and scrollbar state; kept in step with the drawing's page size by `syncViewportToDrawing()` |
-| `brush` | `Brush` | default brush | color, width and opacity of the next stroke |
-| `activeTool` | `ToolId` | `ToolId::Pen` | the selected tool |
-| `tools` | `ToolSet` | one of each tool | the tool objects (they keep state between events) |
-| `recentColors` | `RecentColors` | empty | the colors drawn with, newest first |
-| `colorPickerOpen` | `bool` | false | the color popup is showing |
-| `colorPickerOpenings` | `unsigned` | 0 | how often the popup was opened; its canvases repaint when it changes |
-| `notice` | `Notice` | no message | open/save/new results, shown in the first toolbar |
-| `title` | `std::string` | `"Untitled"` | file name of the current picture (no folder) |
-| `currentPath` | `std::string` | empty | where Save writes without asking; empty until the first save or open, and after New |
-| `savedRevision` | `unsigned` | 0 | the drawing's revision at the last save or open |
-| `newDialogOpen` | `bool` | false | the New document dialog is showing |
-| `newDialogOpenings` | `unsigned` | 0 | how often it was opened; the dialog refills its fields when it changes |
+| Member | Type | Meaning |
+|---|---|---|
+| (from `DocumentSession`) | | `drawing`, `title`, `currentPath`, `savedRevision`, `dirty()`, `markSaved()` |
+| (from `ToolState`) | | `brush`, `activeTool`, `tools`, `recentColors`, `currentTool()` |
+| (from `UiState`) | | `notice`, the two dialogs' flags and counters, the hover position |
+| `viewport` | `Viewport` | `Viewport{kPageW, kPageH}`: zoom, scroll and scrollbar state; kept in step with the drawing's page size by `syncViewportToDrawing()` |
 
-Private members: `pendingAction_` (`std::function<void()>`, the action waiting for the "Save changes?" answer), and `hoverX_`, `hoverY_`, `hoverValid_` (the pointer over the canvas).
+Private member: `pending_` (a `PendingAction`, the action waiting for the "Save changes?" answer).
 
-**Functions: tools and popups**
+**Functions: view**
 
-**`Tool& currentTool()`**: `tools.get(activeTool)`.
-
-**`void openColorPicker()` / `void closeColorPicker()`**: set `colorPickerOpen`; opening also increments `colorPickerOpenings`.
-
-**`void openNewDialog()` / `void closeNewDialog()`**: the same for `newDialogOpen` and `newDialogOpenings`.
-
-**Functions: status bar**
-
-**`void setHover(float x, float y)` / `void clearHover()` / `bool hoverValid() const`**: where the pointer is over the canvas, in the **canvas's own coordinates** (what pointer events report), or nothing. It is stored that way, not as a document point, so the shown position stays right while the view zooms or scrolls under a still pointer. Hover has no revision and never repaints the canvas.
-
-**`Point hoverDoc() const`**: `viewport.toDoc` of the stored position. Meaningful only when `hoverValid()`.
-
-**`std::string cursorText() const`**: empty when there is no hover; otherwise `"x, y"`, the pixel under the pointer: each coordinate is `floor` of the document coordinate (so the page's top-left pixel is `0, 0`, and a point half a unit above the page is `-1`). Outside the page the numbers are negative or past the size; it is not clamped.
-
-**`std::string zoomText() const`**: `lround(viewport.zoom() x 100)` and `%`, for example `75%`.
-
-**`std::string statusText() const`**: `"* title  -  W x H px  -  Z%  -  N strokes"`. The `* ` is there only while `dirty()`. W and H are the drawing's page size. N is `drawing.strokes().size()`, with `1 stroke` in the singular. Separators are two spaces, a hyphen, two spaces. It does not contain the cursor position.
-
-**Functions: unsaved changes**
-
-**`bool dirty() const`**: `drawing.revision() != savedRevision`. An undo past the save point is a change. Redoing back to the saved picture still counts as dirty, because revisions only grow; it asks once too often, never once too rarely. Clear, a page-size change and every other drawing change count too.
-
-**`void markSaved()`**: `savedRevision = drawing.revision()`. `openFile`, `saveFile` and `newDocument` call it on success.
-
-**`void guard(std::function<void()> action)`**: runs `action` at once when `dirty()` is false. Otherwise it stores it as the pending action (the "Save changes?" dialog then shows, because `askingToSave()` is true). A newer guarded action **replaces** one that is still waiting, so closing the window is never swallowed by an earlier question.
-
-**`bool askingToSave() const`**: a guarded action is waiting.
-
-**`void proceed()`**: takes the pending action (if any), clears it and runs it. Called for "Don't save", and for "Save" once the save worked. Does nothing when nothing is pending.
-
-**`void cancelPending()`**: drops the pending action without running it.
-
-**Functions: documents and files**
+**`Point hoverDoc() const`**: `viewport.toDoc` of the stored hover position. Meaningful only when `hoverValid()`.
 
 **`void syncViewportToDrawing()`**: `viewport.setDocSize(drawing.width(), drawing.height())`. Call it after anything that can change the page size.
 
 **`bool undo()` / `bool redo()`**: `drawing.undo()` / `drawing.redo()`, and when one did something, `syncViewportToDrawing()`, because an undo or redo can be a page-size change. Return whether anything happened. The buttons and the Ctrl+Z / Ctrl+Y shortcuts call these, never `drawing` directly (architecture rule 14).
 
-**`void newDocument(int width, int height)`**: `drawing.reset(width, height)` (sizes clamped to 1..8192, no undo history), re-fits the view, sets `title` to `"Untitled"`, clears `currentPath`, marks the document saved, and sets the notice `New W x H document`. It does not ask anything: callers go through `guard()` first.
+**Functions: unsaved changes**
+
+**`void guard(std::function<void()> action)`**: `PendingAction::request(dirty(), action)`: runs `action` at once when the document is clean. Otherwise it is held (the "Save changes?" dialog then shows, because `askingToSave()` is true). A newer guarded action **replaces** one that is still waiting, so closing the window is never swallowed by an earlier question.
+
+**`bool askingToSave() const`**: a guarded action is waiting.
+
+**`void proceed()`**: runs the held action (if any) and clears it. Called for "Don't save", and for "Save" once the save worked. Does nothing when nothing is held.
+
+**`void cancelPending()`**: drops the held action without running it.
+
+**Functions: documents and files** (each is a `DocumentSession` operation plus the view and a message)
+
+**`void newDocument(int width, int height)`**: `resetDocument(width, height)` (sizes clamped to 1..8192, no undo history), re-fits the view, and sets the notice `New W x H document`. It does not ask anything: callers go through `guard()` first.
 
 **`bool openFile(const std::string& path)`**
 - Input: a file path (any string; need not exist).
@@ -184,6 +162,113 @@ Private members: `pendingAction_` (`std::function<void()>`, the action waiting f
 **`void openDropped(const std::vector<std::string>& paths)`**
 - Input: the paths from a file drop. An **empty** list means text (not files) was dropped.
 - Details: empty list: notice `Drop a .litepaint file, not text`. Otherwise it tries the paths in order with `openFile` and stops at the first that loads (that file's `Opened <n>` notice stays; earlier failures' notices are overwritten). If none loads and there was more than one path, the notice becomes `None of the N dropped files could be opened`; with exactly one path, that file's own `Could not open <n>` notice stays.
+
+### `state/document_session.hpp`
+The document being edited and where it lives on disk: the picture, its name and path, and whether it has unsaved changes. It knows nothing about the view or about messages to the user.
+
+**Depends on:** `core/document/drawing.hpp`, `io/file_name.hpp`, `io/litepaint_file.hpp`; std: `<string>`. No UI. **Test:** `cases/state.inc`, `cases/app_state.inc`.
+
+**Types**
+
+`struct DocumentSession`
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `drawing` | `Drawing` | empty, 816 x 1056 | the strokes, the page size and the undo/redo history |
+| `title` | `std::string` | `"Untitled"` | file name of the current picture (no folder) |
+| `currentPath` | `std::string` | empty | where Save writes without asking; empty until the first save or open, and after New |
+| `savedRevision` | `unsigned` | 0 | the drawing's revision at the last save or open |
+
+**Functions**
+
+**`bool dirty() const`**: `drawing.revision() != savedRevision`. An undo past the save point is a change. Redoing back to the saved picture still counts as dirty, because revisions only grow; it asks once too often, never once too rarely. Clear, a page-size change and every other drawing change count too.
+
+**`void markSaved()`**: `savedRevision = drawing.revision()`. `resetDocument`, `loadFrom` and `saveTo` call it on success.
+
+**`void resetDocument(int width, int height)`**: `drawing.reset(width, height)`, `title` to `"Untitled"`, `currentPath` cleared, `markSaved()`.
+
+**`bool loadFrom(const std::string& path)`**: `litepaint::load`; on success `markSaved()`, `currentPath` is `path`, `title` is its base name. All or nothing: on failure nothing changes.
+
+**`bool saveTo(const std::string& path)`**: `litepaint::save` (atomic); on success `markSaved()`, `currentPath` is `path`, `title` is its base name. On failure nothing changes.
+
+### `state/tool_state.hpp`
+What the user draws with.
+
+**Depends on:** `core/brush/brush.hpp`, `core/color/recent_colors.hpp`, `core/tools/tool_set.hpp`. No UI. **Test:** `cases/state.inc`, `cases/tools.inc`.
+
+**Types**
+
+`struct ToolState`
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `brush` | `Brush` | default brush | color, width and opacity of the next stroke |
+| `activeTool` | `ToolId` | `ToolId::Pen` | the selected tool |
+| `tools` | `ToolSet` | one of each tool | the tool objects (they keep state between events) |
+| `recentColors` | `RecentColors` | empty | the colors drawn with, newest first |
+
+**Functions**
+
+**`Tool& currentTool()`**: `tools.get(activeTool)`.
+
+### `state/ui_state.hpp`
+State that only matters to what is on screen. None of it is part of the document.
+
+**Depends on:** `core/notice/notice.hpp`. No UI. **Test:** `cases/state.inc`, `cases/app_state.inc`, `cases/hsv.inc`.
+
+**Types**
+
+`struct UiState`
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `notice` | `Notice` | no message | open/save/new results, shown in the first toolbar |
+| `colorPickerOpen` | `bool` | false | the color popup is showing |
+| `colorPickerOpenings` | `unsigned` | 0 | how often the popup was opened; its canvases repaint when it changes |
+| `newDialogOpen` | `bool` | false | the New document dialog is showing |
+| `newDialogOpenings` | `unsigned` | 0 | how often it was opened; the dialog refills its fields when it changes |
+
+Private members: `hoverX_`, `hoverY_`, `hoverValid_` (the pointer over the canvas).
+
+**Functions**
+
+**`void openColorPicker()` / `void closeColorPicker()`**: set `colorPickerOpen`; opening also increments `colorPickerOpenings`.
+
+**`void openNewDialog()` / `void closeNewDialog()`**: the same for `newDialogOpen` and `newDialogOpenings`.
+
+**`void setHover(float x, float y)` / `void clearHover()` / `bool hoverValid() const`**: where the pointer is over the canvas, in the **canvas's own coordinates** (what pointer events report), or nothing. It is stored that way, not as a document point, so the shown position stays right while the view zooms or scrolls under a still pointer. Hover has no revision and never repaints the canvas.
+
+**`float hoverX() const` / `float hoverY() const`**: the stored position (canvas coordinates). `AppState::hoverDoc()` turns it into a document point.
+
+### `state/pending_action.hpp`
+An action that waits for the user's answer to "Save changes?". Knows nothing about documents: the caller says whether asking is needed.
+
+**Depends on:** std: `<functional>`, `<utility>`. No UI. **Test:** `cases/state.inc`.
+
+**Types:** `class PendingAction`.
+
+**Functions**
+
+**`void request(bool needsAsking, std::function<void()> action)`**: runs `action` now when `needsAsking` is false; otherwise holds it, replacing any action that was already waiting (the last request wins).
+
+**`bool waiting() const`**: an action is held.
+
+**`void proceed()`**: runs the held action, if any. It is released first, so the action itself may call `request()` again; that new question stays waiting.
+
+**`void cancel()`**: drops the held action without running it.
+
+### `state/status_text.hpp`
+What the status bar says about the state. Presentation, so it lives beside `AppState` and not in it. Free functions, all `inline`, in the global namespace.
+
+**Depends on:** `state/app_state.hpp`; std: `<cmath>`, `<string>`. No UI. **Test:** `cases/app_state.inc`.
+
+**Functions**
+
+**`std::string zoomText(const Viewport& viewport)`**: `lround(viewport.zoom() x 100)` and `%`, for example `75%`.
+
+**`std::string cursorText(const AppState& state)`**: empty when there is no hover; otherwise `"x, y"`, the pixel under the pointer: each coordinate is `floor` of the document coordinate (so the page's top-left pixel is `0, 0`, and a point half a unit above the page is `-1`). Outside the page the numbers are negative or past the size; it is not clamped.
+
+**`std::string statusText(const AppState& state)`**: `"* title  -  W x H px  -  Z%  -  N strokes"`. The `* ` is there only while `dirty()`. W and H are the drawing's page size. N is `drawing.strokes().size()`, with `1 stroke` in the singular. Separators are two spaces, a hyphen, two spaces. It does not contain the cursor position.
 
 ---
 
@@ -867,7 +952,7 @@ A text button. A plain function, not a class: liteui copies a `View` when it is 
 ### `ui/widgets/color_button.hpp`
 The button that opens the color picker popup. A canvas, not a plain view, so it can show a rainbow tile.
 
-**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/color_convert.hpp`, `<memory>`. Needs UI. **Test:** none.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/color_convert.hpp`, `<memory>`. Needs UI. **Test:** none.
 
 **Functions**
 
@@ -912,7 +997,7 @@ A horizontal slider drawn on a canvas.
 ### `ui/widgets/brush_preview.hpp`
 A small preview of the brush.
 
-**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/color_convert.hpp`, `<algorithm>`, `<memory>`. Needs UI. **Test:** none.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/color_convert.hpp`, `<algorithm>`, `<memory>`. Needs UI. **Test:** none.
 
 **Functions**
 
@@ -929,7 +1014,7 @@ A panel is a class that builds one region of the screen in its constructor, expo
 ### `ui/panels/palette_bar.hpp`
 The first toolbar: the color button, palette, brush sizes, and a readout on the right.
 
-**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/widgets/bar.hpp`, `ui/widgets/color_button.hpp`, `ui/widgets/size_button.hpp`, `ui/widgets/swatch.hpp`; std: `<functional>`, `<string>`. Needs UI. **Test:** none.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/widgets/bar.hpp`, `ui/widgets/color_button.hpp`, `ui/widgets/size_button.hpp`, `ui/widgets/swatch.hpp`; std: `<functional>`, `<string>`. Needs UI. **Test:** none.
 
 **Types**
 
@@ -947,7 +1032,7 @@ The first toolbar: the color button, palette, brush sizes, and a readout on the 
 ### `ui/panels/brush_bar.hpp`
 The second toolbar: the brush's live preview and the size and opacity sliders.
 
-**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/widgets/bar.hpp`, `ui/widgets/brush_preview.hpp`, `ui/widgets/slider.hpp`; std: `<cmath>`, `<functional>`, `<string>`. Needs UI. **Test:** none (see `cases/brush.inc` for the maths).
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/widgets/bar.hpp`, `ui/widgets/brush_preview.hpp`, `ui/widgets/slider.hpp`; std: `<cmath>`, `<functional>`, `<string>`. Needs UI. **Test:** none (see `cases/brush.inc` for the maths).
 
 **Types**
 
@@ -956,7 +1041,7 @@ The second toolbar: the brush's live preview and the size and opacity sliders.
 ### `ui/panels/file_zoom_bar.hpp`
 The third toolbar: file commands, undo/redo and zoom buttons.
 
-**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/file_commands.hpp`, `ui/widgets/bar.hpp`, `ui/widgets/button.hpp`. Needs UI. **Test:** none.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/file_commands.hpp`, `ui/widgets/bar.hpp`, `ui/widgets/button.hpp`. Needs UI. **Test:** none.
 
 **Types**
 
@@ -977,16 +1062,16 @@ The third toolbar: file commands, undo/redo and zoom buttons.
 ### `ui/panels/info_bar.hpp`
 The status bar (fourth row).
 
-**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/widgets/bar.hpp`; std: `<functional>`, `<string>`. Needs UI. **Test:** none (the text itself is built in `AppState` and tested there).
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `state/status_text.hpp`, `ui/widgets/bar.hpp`; std: `<functional>`, `<string>`. Needs UI. **Test:** none (the text itself is built in `state/status_text.hpp` and tested there).
 
 **Types**
 
-`class InfoBar`: `explicit InfoBar(AppState& state)`, `View& view()`. A `makeBar(28)` with, left to right, all 13 pt grey `(200, 200, 200)` and re-read every frame: `state.statusText()` (title with a leading `* ` when unsaved, page size, zoom, stroke count); a spacer with `flexGrow` 1; `state.cursorText()` in a fixed 120-wide box (so the text on its right does not jitter while the numbers change length; empty when the pointer is not over the canvas); and the pan hint `wheel: zoom   middle / right drag: pan`.
+`class InfoBar`: `explicit InfoBar(AppState& state)`, `View& view()`. A `makeBar(28)` with, left to right, all 13 pt grey `(200, 200, 200)` and re-read every frame: `statusText(state)` (title with a leading `* ` when unsaved, page size, zoom, stroke count); a spacer with `flexGrow` 1; `cursorText(state)` in a fixed 120-wide box (so the text on its right does not jitter while the numbers change length; empty when the pointer is not over the canvas); and the pan hint `wheel: zoom   middle / right drag: pan`.
 
 ### `ui/panels/tool_strip.hpp`
 The vertical strip left of the canvas: one button per tool.
 
-**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/widgets/icon_button.hpp`, `ui/widgets/tool_icons.hpp`. Needs UI. **Test:** none.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/widgets/icon_button.hpp`, `ui/widgets/tool_icons.hpp`. Needs UI. **Test:** none.
 
 **Types**
 
@@ -1028,7 +1113,7 @@ At include time a `static_assert` checks `kScrollbarSize == kScrollbarThickness`
 ### `ui/panels/canvas_panel.hpp`
 The canvas: it fills everything under the toolbars and right of the tool strip. It owns only interaction state (which pointer is in a tool gesture, which mouse button pans, whether Space is held, the drop highlight, what revisions it last painted); the picture and the view live in `AppState`. Pinned in memory, because its callbacks capture `this`. It knows about the view (pan, scrollbars, wheel, drop) and nothing about drawing: pointer events for the picture go to the active tool.
 
-**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `core/tools/tool.hpp`, `ui/panels/canvas_paint.hpp`; std: `<cstdint>`. Needs UI. **Test:** none; the logic it drives is tested through `Drawing`, `Viewport` and the tools.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `core/tools/tool.hpp`, `ui/panels/canvas_paint.hpp`; std: `<cstdint>`. Needs UI. **Test:** none; the logic it drives is tested through `Drawing`, `Viewport` and the tools.
 
 **Types**
 
@@ -1071,7 +1156,7 @@ The color picker, shown as a popup over everything else.
 
 A full-window `Position::Absolute` overlay (`zIndex` 100, `display` read live from `state.colorPickerOpen`) swallows pointer presses and the wheel, and a press on it **closes** the popup. The panel is a second absolute view inside it at `zIndex` **101**: liteui's `zIndex` is global, so a panel at a lower value would sit under the overlay and every press meant for it would close the popup. The panel's own presses and wheel turns call `stopPropagation()` so they do not reach the overlay behind it.
 
-**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `core/color/color_picker.hpp`, `ui/color_convert.hpp`; std: `<memory>`, `<string>`. Needs UI. **Test:** none (the maths is `cases/hsv.inc`).
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `core/color/color_picker.hpp`, `ui/color_convert.hpp`; std: `<memory>`, `<string>`. Needs UI. **Test:** none (the maths is `cases/hsv.inc`).
 
 **Types**
 
@@ -1094,7 +1179,7 @@ The "Save changes?" question as a **modal** dialog.
 
 A full-window `Position::Absolute` overlay (`zIndex` 200, above the other popups) with a dim backdrop `(0, 0, 0, 140)`, shown while `state.askingToSave()`. It swallows presses and the wheel, so nothing underneath receives them. The panel is an ordinary **child** of the overlay (not a second absolute view), centered by the overlay's flex layout, so it paints and hit-tests as part of its overlay. Buttons inside it still get their clicks: liteui delivers a click to the view that was pressed, not to whoever stopped the press.
 
-**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/file_commands.hpp`, `ui/widgets/button.hpp`; std: `<functional>`, `<string>`. Needs UI. **Test:** none (the guard logic is `cases/app_state.inc`).
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/file_commands.hpp`, `ui/widgets/button.hpp`; std: `<functional>`, `<string>`. Needs UI. **Test:** none (the guard logic is `cases/app_state.inc`).
 
 **Types**
 
@@ -1109,7 +1194,7 @@ A full-window `Position::Absolute` overlay (`zIndex` 200, above the other popups
 ### `ui/panels/new_document_dialog.hpp`
 The "New document" dialog: a modal overlay like the confirm dialog (`zIndex` 150, panel an ordinary child, shown while `state.newDialogOpen`).
 
-**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `core/document/page_size.hpp`, `ui/widgets/button.hpp`; std: `<functional>`, `<memory>`, `<string>`. Needs UI. **Test:** none (`parsePageSize` and `newDocument` are `cases/page.inc`).
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `core/document/page_size.hpp`, `ui/widgets/button.hpp`; std: `<functional>`, `<memory>`, `<string>`. Needs UI. **Test:** none (`parsePageSize` and `newDocument` are `cases/page.inc`).
 
 **Types**
 
@@ -1127,7 +1212,7 @@ The "New document" dialog: a modal overlay like the confirm dialog (`zIndex` 150
 ### `ui/root_view.hpp`
 Top-level layout and wiring only. Pinned in memory (no copy or move).
 
-**Depends on:** `liteui.hpp`, `app/app_state.hpp`, and every panel header under `ui/panels/` (brush bar, canvas panel, color popup, confirm dialog, file/zoom bar, info bar, New dialog, palette bar, tool strip). Needs UI. **Test:** none.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, and every panel header under `ui/panels/` (brush bar, canvas panel, color popup, confirm dialog, file/zoom bar, info bar, New dialog, palette bar, tool strip). Needs UI. **Test:** none.
 
 **Types**
 
@@ -1136,7 +1221,7 @@ Top-level layout and wiring only. Pinned in memory (no copy or move).
 ### `ui/file_commands.hpp`
 The file commands, shared by the buttons, the shortcuts and the "Save changes?" dialog, so they all behave the same. The pickers are modal and synchronous, so they are safe to call from a click or key handler.
 
-**Depends on:** `liteui.hpp`, `app/app_state.hpp`, `ui/save_flow.hpp`. Needs UI. **Test:** none (the state logic is `cases/app_state.inc`).
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/save_flow.hpp`. Needs UI. **Test:** none (the state logic is `cases/app_state.inc`).
 
 **Functions**
 
@@ -1149,7 +1234,7 @@ The file commands, shared by the buttons, the shortcuts and the "Save changes?" 
 **`inline void newCommand(AppState& state)`**: New / Ctrl+N: `state.guard([&]{ state.openNewDialog(); })`.
 
 ### `ui/save_flow.hpp`
-**Depends on:** `liteui.hpp`, `app/app_state.hpp`. Needs UI. **Test:** none.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`. Needs UI. **Test:** none.
 
 **Functions**
 
@@ -1158,7 +1243,7 @@ The file commands, shared by the buttons, the shortcuts and the "Save changes?" 
 ### `ui/window_bindings.hpp`
 Window-level input that no single view owns: file drops anywhere in the window, closing the window, and the keyboard shortcuts.
 
-**Depends on:** `liteui.hpp`, `app/app_state.hpp` (which also brings in `kButtonZoomStep`), `core/tools/tool.hpp`, `ui/file_commands.hpp`. Needs UI. **Test:** none.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp` (which also brings in `kButtonZoomStep`), `core/tools/tool.hpp`, `ui/file_commands.hpp`. Needs UI. **Test:** none.
 
 **Functions**
 

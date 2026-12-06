@@ -1,6 +1,6 @@
 #pragma once
 #include "liteui.hpp"
-#include "app/app_state.hpp"
+#include "state/app_state.hpp"
 #include "ui/save_flow.hpp"
 
 // The file commands, shared by the buttons, the shortcuts and the "Save

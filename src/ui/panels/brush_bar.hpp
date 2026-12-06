@@ -3,7 +3,7 @@
 #include <functional>
 #include <string>
 #include "liteui.hpp"
-#include "app/app_state.hpp"
+#include "state/app_state.hpp"
 #include "ui/widgets/bar.hpp"
 #include "ui/widgets/brush_preview.hpp"
 #include "ui/widgets/slider.hpp"

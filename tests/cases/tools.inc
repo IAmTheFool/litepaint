@@ -1,5 +1,5 @@
 // Tool interface, PenTool, ToolSet and the tool fields of AppState.
-// Headers: core/tools/tool.hpp, pen_tool.hpp, tool_set.hpp, app/app_state.hpp.
+// Headers: core/tools/tool.hpp, pen_tool.hpp, tool_set.hpp, state/app_state.hpp.
 
 namespace
 {

@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <memory>
 #include "liteui.hpp"
-#include "app/app_state.hpp"
+#include "state/app_state.hpp"
 #include "ui/color_convert.hpp"
 
 // A small white square with a dot the size of the brush as it looks on screen

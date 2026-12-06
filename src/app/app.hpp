@@ -1,6 +1,6 @@
 #pragma once
 #include "liteui.hpp"
-#include "app/app_state.hpp"
+#include "state/app_state.hpp"
 #include "ui/root_view.hpp"
 #include "ui/window_bindings.hpp"
 

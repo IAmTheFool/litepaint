@@ -44,7 +44,8 @@ endif()
 # Sources  (see docs/architecture.md)
 # ------------------------------------------------------------------------
 # Every .cpp under src/ is picked up on the next CMake configure.
-#   src/core/ and src/io/  ->  litepaint_core   (never includes liteui.hpp,
+#   src/core/, src/io/ and src/state/
+#                          ->  litepaint_core   (never includes liteui.hpp,
 #                                                shared by the app and the tests)
 #   everything else         ->  the litepaint executable (src/main.cpp is the
 #                                only file that defines LITEUI_IMPLEMENTATION)
@@ -52,10 +53,10 @@ file(GLOB_RECURSE LITEPAINT_ALL_SOURCES CONFIGURE_DEPENDS
      RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} src/*.cpp)
 
 set(LITEPAINT_CORE_SOURCES ${LITEPAINT_ALL_SOURCES})
-list(FILTER LITEPAINT_CORE_SOURCES INCLUDE REGEX "^src/(core|io)/")
+list(FILTER LITEPAINT_CORE_SOURCES INCLUDE REGEX "^src/(core|io|state)/")
 
 set(LITEPAINT_APP_SOURCES ${LITEPAINT_ALL_SOURCES})
-list(FILTER LITEPAINT_APP_SOURCES EXCLUDE REGEX "^src/(core|io)/")
+list(FILTER LITEPAINT_APP_SOURCES EXCLUDE REGEX "^src/(core|io|state)/")
 
 # `src/` is the include root: #include "ui/widgets/button.hpp".
 # Modules are header-only to start with, so this library has no sources yet and
@@ -189,7 +190,7 @@ if(LITEPAINT_TESTS)
     endfunction()
 
     # ---- litepaint_test: tests/litepainttests.cpp #includes every
-    # tests/cases/*.inc.  It covers src/core/, src/io/ and app/app_state.hpp,
+    # tests/cases/*.inc.  It covers src/core/, src/io/ and src/state/,
     # none of which include liteui.hpp, so it links litepaint_core only: no
     # window and no liteui implementation are built for the tests. ----
     # To add a test: create tests/cases/<name>.inc and #include it from

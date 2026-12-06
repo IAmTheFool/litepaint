@@ -2,7 +2,7 @@
 #include <functional>
 #include <string>
 #include "liteui.hpp"
-#include "app/app_state.hpp"
+#include "state/app_state.hpp"
 #include "ui/widgets/bar.hpp"
 #include "ui/widgets/color_button.hpp"
 #include "ui/widgets/size_button.hpp"

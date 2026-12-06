@@ -2,7 +2,8 @@
 #include <functional>
 #include <string>
 #include "liteui.hpp"
-#include "app/app_state.hpp"
+#include "state/app_state.hpp"
+#include "state/status_text.hpp"
 #include "ui/widgets/bar.hpp"
 
 // Third row, the status bar: the document line on the left (title, size, zoom,
@@ -13,7 +14,7 @@ class InfoBar
 public:
     explicit InfoBar(AppState& state) : bar_(makeBar(28))
     {
-        bar_.addChild(makeText([&state] { return state.statusText(); }));
+        bar_.addChild(makeText([&state] { return statusText(state); }));
 
         View spacer;
         spacer.style.flexGrow = 1;
@@ -24,7 +25,7 @@ public:
         View cursor;
         cursor.style.width = Size::pixel(120);
         cursor.style.flexShrink = 0;
-        cursor.addChild(makeText([&state] { return state.cursorText(); }));
+        cursor.addChild(makeText([&state] { return cursorText(state); }));
         bar_.addChild(std::move(cursor));
 
         bar_.addChild(makeText([] { return std::string("wheel: zoom   middle / right drag: pan"); }));
