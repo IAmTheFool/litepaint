@@ -1,11 +1,13 @@
 #pragma once
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include "core/brush/brush.hpp"
 #include "core/document/drawing.hpp"
 #include "core/geometry/point.hpp"
 
-// The tools the toolbox offers.
+// The tools the toolbox offers. Add a new tool before `Count`; the table in
+// core/tools/tool_registry.hpp (one row per tool, in this order) says the rest.
 enum class ToolId
 {
     Pen,
@@ -14,40 +16,24 @@ enum class ToolId
     Rect,
     Ellipse,
     Hand,
+    Count, // not a tool: how many there are
 };
 
-// Every tool, in toolbox order (the order of the tool strip).
-inline constexpr std::array<ToolId, 6> kAllTools{ToolId::Pen,  ToolId::Eraser,  ToolId::Line,
-                                                 ToolId::Rect, ToolId::Ellipse, ToolId::Hand};
+inline constexpr std::size_t kToolCount = static_cast<std::size_t>(ToolId::Count);
 
-inline const char* toolName(ToolId id)
+namespace tool_detail
 {
-    switch (id)
-    {
-    case ToolId::Pen: return "Pen";
-    case ToolId::Eraser: return "Eraser";
-    case ToolId::Line: return "Line";
-    case ToolId::Rect: return "Rectangle";
-    case ToolId::Ellipse: return "Ellipse";
-    case ToolId::Hand: return "Hand";
-    }
-    return "";
+constexpr std::array<ToolId, kToolCount> allTools()
+{
+    std::array<ToolId, kToolCount> all{};
+    for (std::size_t i = 0; i < kToolCount; ++i)
+        all[i] = static_cast<ToolId>(i);
+    return all;
 }
+} // namespace tool_detail
 
-// The letter that selects the tool (upper case; the shortcut has no modifier).
-inline char toolKey(ToolId id)
-{
-    switch (id)
-    {
-    case ToolId::Pen: return 'B';
-    case ToolId::Eraser: return 'E';
-    case ToolId::Line: return 'L';
-    case ToolId::Rect: return 'R';
-    case ToolId::Ellipse: return 'O';
-    case ToolId::Hand: return 'H';
-    }
-    return '\0';
-}
+// Every tool, in toolbox order (the order of the tool strip): the order of ToolId.
+inline constexpr std::array<ToolId, kToolCount> kAllTools = tool_detail::allTools();
 
 // Which button started the gesture. Mirrors the pointer buttons without using
 // liteui types; ui/ converts.

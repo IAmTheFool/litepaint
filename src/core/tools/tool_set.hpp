@@ -1,50 +1,42 @@
 #pragma once
-#include "core/tools/ellipse_tool.hpp"
-#include "core/tools/eraser_tool.hpp"
-#include "core/tools/hand_tool.hpp"
-#include "core/tools/line_tool.hpp"
-#include "core/tools/pen_tool.hpp"
-#include "core/tools/rect_tool.hpp"
+#include <array>
+#include <cstddef>
+#include <memory>
 #include "core/tools/tool.hpp"
+#include "core/tools/tool_registry.hpp"
 
-// One instance of every tool. Tools may keep state between events (a shape
-// tool's preview), so they live as long as the app, not per gesture.
+// One instance of every tool, made from the rows of kToolInfos. Tools may keep
+// state between events (a shape tool's preview), so they live as long as the
+// app, not per gesture. The instances are on the heap, so a Tool& stays valid
+// when the ToolSet is moved. Move-only.
 class ToolSet
 {
 public:
+    ToolSet()
+    {
+        for (const ToolInfo& info : kToolInfos)
+            tools_[static_cast<std::size_t>(info.id)] = info.make();
+    }
+
+    // The tool for `id`; the pen for a value that is not a tool (ToolId::Count).
     Tool& get(ToolId id)
     {
-        switch (id)
-        {
-        case ToolId::Pen:
-            return pen_;
-        case ToolId::Eraser:
-            return eraser_;
-        case ToolId::Line:
-            return line_;
-        case ToolId::Rect:
-            return rect_;
-        case ToolId::Ellipse:
-            return ellipse_;
-        case ToolId::Hand:
-            return hand_;
-        }
-        return pen_; // not reached: every ToolId has a case above
+        const std::size_t i = static_cast<std::size_t>(id);
+        return *tools_[i < kToolCount ? i : 0];
     }
 
     // Changes whenever any tool's preview changes (the sum wraps harmlessly:
-    // compare with !=, never <).
+    // compare with !=, never <). It sums ALL tools, not just the selected one:
+    // a gesture goes on with the tool it started with even if another tool is
+    // selected in the middle of it, and its preview must keep repainting.
     unsigned previewRevision() const
     {
-        return pen_.previewRevision() + eraser_.previewRevision() + line_.previewRevision() +
-               rect_.previewRevision() + ellipse_.previewRevision() + hand_.previewRevision();
+        unsigned sum = 0;
+        for (const std::unique_ptr<Tool>& tool : tools_)
+            sum += tool->previewRevision();
+        return sum;
     }
 
 private:
-    PenTool pen_;
-    EraserTool eraser_;
-    LineTool line_;
-    RectTool rect_;
-    EllipseTool ellipse_;
-    HandTool hand_;
+    std::array<std::unique_ptr<Tool>, kToolCount> tools_;
 };

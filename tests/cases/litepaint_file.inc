@@ -241,11 +241,13 @@ TEST_CASE("litepaint accepts the smallest and largest page", "[io]")
     }
 }
 
-TEST_CASE("litepaint ignores text after the last stroke", "[io]")
+TEST_CASE("litepaint refuses text after the last stroke, but not blank space", "[io]")
 {
-    std::istringstream in("LITEPAINT2\n100 100\n0\nsome trailing notes\n");
     Drawing d;
-    REQUIRE(litepaint::read(in, d));
+    std::istringstream notes("LITEPAINT2\n100 100\n0\nsome trailing notes\n");
+    REQUIRE_FALSE(litepaint::read(notes, d));
+    std::istringstream blank("LITEPAINT2\n100 100\n0\n\n  \r\n\t\n");
+    REQUIRE(litepaint::read(blank, d));
 }
 
 TEST_CASE("litepaint rejects non-finite numbers and leaves the drawing alone", "[io]")

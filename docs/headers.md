@@ -54,8 +54,8 @@ Every header sits under `src/`, which is the include root, so a header is always
 | `core/viewport/` | `viewport.hpp` |
 | `core/brush/` | `brush.hpp` |
 | `core/notice/` | `notice.hpp` |
-| `core/tools/` | `tool.hpp`, `pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `shape_geometry.hpp`, `shape_tool.hpp`, `line_tool.hpp`, `rect_tool.hpp`, `ellipse_tool.hpp`, `tool_set.hpp` |
-| `io/` | `file_name.hpp`, `litepaint_file.hpp` |
+| `core/tools/` | `tool.hpp`, `pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `shape_geometry.hpp`, `shape_tool.hpp`, `line_tool.hpp`, `rect_tool.hpp`, `ellipse_tool.hpp`, `tool_registry.hpp`, `tool_set.hpp` |
+| `io/` | `file_name.hpp`, `text_numbers.hpp`, `litepaint_file.hpp` |
 | `ui/` | `color_convert.hpp`, `root_view.hpp`, `window_bindings.hpp`, `file_commands.hpp`, `save_flow.hpp` |
 | `ui/widgets/` | `bar.hpp`, `button.hpp`, `swatch.hpp`, `size_button.hpp`, `color_button.hpp`, `icon_button.hpp`, `tool_icons.hpp`, `slider.hpp`, `brush_preview.hpp` |
 | `ui/panels/` | `palette_bar.hpp`, `brush_bar.hpp`, `file_zoom_bar.hpp`, `info_bar.hpp`, `tool_strip.hpp`, `canvas_paint.hpp`, `canvas_panel.hpp`, `color_popup.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp` |
@@ -729,17 +729,18 @@ A tool is an object that turns pointer events into changes of the document. The 
 ### `core/tools/tool.hpp`
 The tool interface and the small types it speaks, with no liteui types.
 
-**Depends on:** `core/brush/brush.hpp`, `core/document/drawing.hpp`, `core/geometry/point.hpp`, `<array>`, `<cstdint>`. No UI. **Test:** `cases/tools.inc`.
+**Depends on:** `core/brush/brush.hpp`, `core/document/drawing.hpp`, `core/geometry/point.hpp`, `<array>`, `<cstddef>`, `<cstdint>`. No UI. **Test:** `cases/tools.inc`.
 
 **Constants**
 
 | Name | Type | Value | Meaning |
 |---|---|---|---|
-| `kAllTools` | `inline constexpr std::array<ToolId, 6>` | Pen, Eraser, Line, Rect, Ellipse, Hand | every tool in toolbox order; the tool strip and the shortcuts loop over it |
+| `kToolCount` | `inline constexpr std::size_t` | `static_cast<size_t>(ToolId::Count)` (6 today) | how many tools there are |
+| `kAllTools` | `inline constexpr std::array<ToolId, kToolCount>` | built from `ToolId`, in enum order | every tool in toolbox order; the tool strip and the shortcuts loop over it. Not a hand-written list, so it cannot disagree with the enum |
 
 **Types**
 
-`enum class ToolId { Pen, Eraser, Line, Rect, Ellipse, Hand }`.
+`enum class ToolId { Pen, Eraser, Line, Rect, Ellipse, Hand, Count }`. **The order is the toolbox order** (the tool strip, `kToolInfos` and `kToolIcons` all follow it). `Count` is not a tool: it is how many there are. Add a new tool before it.
 
 `enum class PointerButton { None, Left, Middle, Right }`: which button started the gesture (`ui/` converts from liteui's).
 
@@ -769,11 +770,7 @@ The tool interface and the small types it speaks, with no liteui types.
 | `virtual const Stroke* preview() const` (null) | a shape being dragged that is not in the document yet; the canvas draws it on top of the picture. Valid until the next event sent to the tool |
 | `virtual unsigned previewRevision() const` (0) | changes whenever `preview()` changes; compare with `!=` |
 
-**Functions**
-
-**`const char* toolName(ToolId id)`**: `"Pen"`, `"Eraser"`, `"Line"`, `"Rectangle"`, `"Ellipse"`, `"Hand"`.
-
-**`char toolKey(ToolId id)`**: the upper-case letter that selects the tool, with no modifier: Pen `B`, Eraser `E`, Line `L`, Rectangle `R`, Ellipse `O`, Hand `H`. The letters are unique.
+The name and the letter of each tool are in the registry (`toolName`, `toolKey`: see `core/tools/tool_registry.hpp`).
 
 ### `core/tools/pen_tool.hpp`
 Freehand drawing: one stroke per gesture, in the brush's `strokeColor()` (color with opacity) and width **as they are at press time**.
@@ -848,18 +845,53 @@ The base of the line, rectangle and ellipse tools. While the pointer is down it 
 
 All are `final` subclasses of `ShapeTool`. A perfectly flat rectangle or ellipse drag (one side 0) draws nothing.
 
-### `core/tools/tool_set.hpp`
-One instance of every tool, so a tool's state (a shape's preview) lives as long as the app, not per gesture.
+### `core/tools/tool_registry.hpp`
+Everything the app knows about each tool, in one table. To add a tool: write the class, add its id to `ToolId` (before `Count`), and add **one row** here, in the same order. The tool strip needs its icon row (`kToolIcons` in `ui/panels/tool_strip.hpp`). The compiler stops you if a row or an icon is missing or out of order, or a letter is reused.
 
-**Depends on:** every tool header above. No UI. **Test:** `cases/tools.inc`, `cases/shapes.inc`.
+**Depends on:** every concrete tool header (`pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `line_tool.hpp`, `rect_tool.hpp`, `ellipse_tool.hpp`), `core/tools/tool.hpp`; std: `<array>`, `<cstddef>`, `<memory>`. No UI. **Test:** `cases/tools.inc` (the `registry` cases).
 
-**Types:** `class ToolSet`.
+**Types**
+
+`struct ToolInfo`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `ToolId` | which tool this row is; must equal the row's position |
+| `name` | `const char*` | the tool's name in the tooltip (not empty) |
+| `key` | `char` | the letter that selects it: upper case `A` to `Z`, no modifier, unique among tools |
+| `make` | `std::unique_ptr<Tool> (*)()` | makes the one instance the `ToolSet` keeps; use `makeTool<T>` |
+
+`template <class T> std::unique_ptr<Tool> makeTool()`: `std::make_unique<T>()`.
+
+**Constants**
+
+| Name | Type | Meaning |
+|---|---|---|
+| `kToolInfos` | `inline constexpr std::array<ToolInfo, kToolCount>` | one row per tool, in `ToolId` order: Pen `B`, Eraser `E`, Line `L`, Rectangle `R`, Ellipse `O`, Hand `H` |
+
+Three `static_assert`s run at include time: the rows are in `ToolId` order and complete (too few rows leaves a hole that fails this; too many is a compile error of its own), every row has a name, and the letters are distinct capitals. (A missing `make` is caught by a test: GCC cannot compare a function pointer with null at compile time under `-fsanitize=undefined`.)
 
 **Functions**
 
-**`Tool& get(ToolId id)`**: the tool for `id`. Every id has its own distinct object.
+**`const char* toolName(ToolId id)`**: the row's `name`, or `""` for a value that is not a tool (`ToolId::Count`).
 
-**`unsigned previewRevision() const`**: the sum of every tool's `previewRevision()`, so it changes whenever any preview changes. The sum wraps harmlessly; compare with `!=`, never `<`. The canvas polls it.
+**`char toolKey(ToolId id)`**: the row's `key`, or `'\0'` for a value that is not a tool.
+
+### `core/tools/tool_set.hpp`
+One instance of every tool, made from the rows of `kToolInfos`, so a tool's state (a shape's preview) lives as long as the app, not per gesture.
+
+**Depends on:** `core/tools/tool.hpp`, `core/tools/tool_registry.hpp`; std: `<array>`, `<cstddef>`, `<memory>`. No UI. **Test:** `cases/tools.inc`, `cases/shapes.inc`.
+
+**Types:** `class ToolSet`. Move-only. The tools are on the heap, so a `Tool&` stays valid when the `ToolSet` is moved. A moved-from `ToolSet` must not be used.
+
+**Functions**
+
+**`ToolSet()`**: calls each row's `make`.
+
+**`Tool& get(ToolId id)`**: the tool for `id`. Every id has its own distinct object, the same one on every call. A value that is not a tool (`ToolId::Count`) gives the pen.
+
+**`unsigned previewRevision() const`**: the sum of **every** tool's `previewRevision()`, so it changes whenever any preview changes. It sums all of them, not just the selected one, because a gesture goes on with the tool it started with even when another tool is selected in the middle of it, and its preview must keep repainting. The sum wraps harmlessly; compare with `!=`, never `<`. The canvas polls it.
+
 
 ---
 
@@ -875,8 +907,38 @@ One instance of every tool, so a tool's state (a shape's preview) lives as long 
 - Returns: the part after the last `/` or `\`, or the whole string if there is no separator; empty if the path ends with a separator.
 - Details: both separators are accepted on every platform, so a Windows path is handled on Linux and the reverse. It looks at the text only and never touches the filesystem. A colon is not a separator, so `C:pic.litepaint` is returned whole.
 
+### `io/text_numbers.hpp`
+Numbers in a text file, the same on every machine. The iostream operators follow the stream's locale (under one with digit grouping an int is written `1.056`; under one with a decimal comma a float is read wrongly). Nothing here uses a locale: writing is `std::to_chars`, reading is `std::from_chars` on whole tokens. Namespace `textnum`.
+
+**Depends on:** std: `<charconv>`, `<cmath>`, `<cstddef>`, `<istream>`, `<ostream>`, `<streambuf>`, `<string_view>`, `<system_error>`. No UI, not even `core/`. **Test:** `cases/text_numbers.inc`, `cases/litepaint_robust.inc`.
+
+**Constants**
+
+| Name | Type | Value | Meaning |
+|---|---|---|---|
+| `kMaxTokenLength` | `inline constexpr std::size_t` | 64 | no number the writer produces is longer; a longer word is refused, so one endless word in a damaged file cannot use up memory |
+
+**Functions: writing**
+
+**`void putInt(std::ostream& out, long long v)`** / **`void putSize(std::ostream& out, std::size_t v)`**: plain decimal digits, with a `-` for a negative `putInt`.
+
+**`void putFloat(std::ostream& out, float v)`**: the shortest text that reads back as exactly `v` (the same bits, the sign of zero included). A non-finite value (which no tool produces) is written as `0`.
+
+**Types**
+
+`class TokenReader`: `explicit TokenReader(std::istream& in)`. It reads the stream's buffer directly (a stream that has already failed gives no tokens) and splits on ASCII whitespace (space, tab, LF, CR, VT, FF), so it does not depend on the stream's locale. It does not use the stream's state flags.
+
+| Member | Meaning |
+|---|---|
+| `bool next(std::string_view& tok)` | the next word. False at the end of the input, or when the word is longer than `kMaxTokenLength`. `tok` is valid until the next call |
+| `bool readInt(int& v)` | a whole word that is an `int`: digits with an optional leading `-`. Refused: `+5`, `0x10`, `12abc`, `5.0`, `1e2`, `-`, an empty word, overflow |
+| `bool readSize(std::size_t& v)` | a whole word that is an unsigned integer: digits only. Refused: any sign (`-0` included), `0x1`, `1.0`, overflow |
+| `bool readFloat(float& v)` | a whole word that is a finite float: decimal with an optional exponent (`1.5`, `-2.25`, `1e-07`, `-0`, a denormal). Refused: `+1.5`, `0x1p3`, `1.5f`, `1,5`, `nan`, `inf`, `infinity`, `1e999` |
+| `bool lastTokenTerminated() const` | whether the last word was followed by whitespace and not by the end of the input. The writer ends every line with a newline, so a file that stops inside its last number (`4.25` cut to `4.2`, still a number) is not mistaken for a complete one |
+| `bool atEnd()` | whether only whitespace is left. A word that is too long, a stray byte or a NUL count as something left |
+
 ### `io/litepaint_file.hpp`
-The `.litepaint` file: the page size and the stroke list as plain whitespace-separated text. Depends on `core/` only. The format is specified in [file-format.md](file-format.md); this entry covers the code.
+The `.litepaint` file: the page size and the stroke list as plain whitespace-separated text. Depends on `core/` and `io/text_numbers.hpp` only. The format is specified in [file-format.md](file-format.md); this entry covers the code.
 
 ```
 LITEPAINT3
@@ -888,33 +950,37 @@ LITEPAINT3
 ...                  (the stroke block repeats for every stroke)
 ```
 
-Coordinates are in document units, so a save/open round trip is independent of zoom and display scale. Colors, the stroke mode (`0` normal, `1` erase) and the page size are written as integers. Floats are written in the **shortest form that reads back as exactly the same float** (`std::to_chars`), so a save then an open loses nothing and writing the same drawing twice gives identical bytes. Reading is token-based, so any mix of spaces, tabs, `\n` and `\r\n` between values is fine. Version 2 (`LITEPAINT2`: the same without the `<mode>` column, every stroke normal) and version 1 (`LITEPAINT1`: also no size line, meaning the default 816 x 1056 page) are still read, never written.
+Coordinates are in document units, so a save/open round trip is independent of zoom and display scale. Colors, the stroke mode (`0` normal, `1` erase) and the page size are written as integers. Floats are written in the **shortest form that reads back as exactly the same float**, so a save then an open loses nothing and writing the same drawing twice gives identical bytes. Numbers are written and read through `io/text_numbers.hpp`, so the file is the same whatever the machine's locale, and the reader is strict about what a number is. Reading is token-based, so any mix of ASCII whitespace between values is fine. Version 2 (`LITEPAINT2`: the same without the `<mode>` column, every stroke normal) and version 1 (`LITEPAINT1`: also no size line, meaning the default 816 x 1056 page) are still read, never written.
 
-**Depends on:** `core/document/drawing.hpp` (and so `stroke.hpp`); std: `<algorithm>`, `<charconv>`, `<cmath>`, `<filesystem>`, `<fstream>`, `<istream>`, `<ostream>`, `<string>`, `<system_error>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/litepaint_file.inc`, `cases/page.inc`.
+**Depends on:** `core/document/drawing.hpp` (and so `stroke.hpp`), `io/text_numbers.hpp`; std: `<algorithm>`, `<cstdint>`, `<filesystem>`, `<fstream>`, `<istream>`, `<ostream>`, `<string>`, `<string_view>`, `<system_error>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/litepaint_file.inc`, `cases/litepaint_robust.inc`, `cases/page.inc`.
 
 **Constants** (namespace `litepaint`)
 
 | Name | Type | Value | Meaning |
 |---|---|---|---|
-| `kMagic` | `inline constexpr const char*` | `"LITEPAINT3"` | the version written; first token of every file |
-| `kMagicV2` | `inline constexpr const char*` | `"LITEPAINT2"` | the previous version, accepted when reading |
-| `kMagicV1` | `inline constexpr const char*` | `"LITEPAINT1"` | the oldest version, accepted when reading |
+| `kCurrentVersion` | `inline constexpr int` | 3 | the version written; the number in the first word, `LITEPAINT3` |
+| `kOldestVersion` | `inline constexpr int` | 1 | the oldest version still read |
+
+**Internals** (namespace `litepaint::detail`)
+
+`kMagicPrefix` is `"LITEPAINT"`. `struct Features { bool pageSize; bool strokeMode; }` and **`constexpr Features featuresOf(int version)`** say what the layout of each version has: `pageSize` from version 2 (a `<width> <height>` line), `strokeMode` from version 3 (a `<mode>` before each stroke's color). **A released version never changes**: a new version only adds a line here and raises `kCurrentVersion`, so the older versions keep exactly the reading they had. The reader never tests "is this the current version". **`int versionOf(std::string_view magic)`** is the version a first word names, or 0: `LITEPAINT` and the number written plainly (no sign, no leading zero, no other text, at most 4 digits).
 
 **Functions** (namespace `litepaint`)
 
-**`inline void write(std::ostream& out, const Drawing& drawing)`**: writes the magic, the page size, the stroke count and every stroke in the format above, one `\n` after each line. A non-finite coordinate or width (which no tool produces) is written as `0` so the file stays readable. It does not check the stream afterwards or change its flags.
+**`inline void write(std::ostream& out, const Drawing& drawing)`**: writes the magic, the page size, the stroke count and every stroke in the format above, one `\n` after each line (the last included). A non-finite coordinate or width (which no tool produces) is written as `0` so the file stays readable. Locale-independent. It does not check the stream afterwards or change its flags.
 
 **`inline bool read(std::istream& in, Drawing& drawing)`**
 - Returns: true if the whole stream parsed.
-- Details: **all or nothing.** Strokes are collected into a local list, and the drawing is replaced (through `setDocument`: strokes **and page size**, a fresh undo history, revision changed) only after every stroke was read; on any error it is left exactly as it was. A version 1 file sets the page to 816 x 1056, whatever size was open before. A version 1 or 2 file gives every stroke mode `Normal`.
-- Errors: wrong or missing magic; for versions 2 and 3 a missing or non-numeric page size, or a width or height outside 1..8192; missing or non-numeric values (the stroke count, any header value, any coordinate); a stroke mode that is missing, not a number, or not `0` or `1` (version 3: a mode this build does not know is refused, never guessed); a non-finite stroke width or coordinate; fewer points than a header promises.
-- Not errors: colors outside 0..255 are clamped instead of rejected; a stroke with `pointCount` 0 is accepted and becomes an empty stroke; trailing data after the last stroke is ignored.
+- Details: **all or nothing.** Strokes are collected into a local list, and the drawing is replaced (through `setDocument`: strokes **and page size**, a fresh undo history, revision changed) only after every stroke was read and the end checks passed; on any error it is left exactly as it was. A version 1 file sets the page to 816 x 1056, whatever size was open before. A version 1 or 2 file gives every stroke mode `Normal`.
+- Errors: a wrong, missing or unknown magic (a file from a **newer** version is refused, never guessed at); a missing page size, or a width or height outside 1..8192 (version 2 on); any number that breaks the rules of `TokenReader` (a sign where none is allowed, hexadecimal, a suffix, an empty word, overflow, `nan`/`inf`, a word over 64 characters); a stroke mode that is not `0` or `1` (version 3); fewer strokes or points than the headers promise; **the file stopping inside its last number** (the last word must be followed by whitespace); **anything but whitespace after the last stroke** (a stroke count that is too small, or a word that went missing, would otherwise open as a smaller picture, and saving it would replace the original).
+- Not errors: colors outside 0..255 are clamped instead of rejected; a stroke with `pointCount` 0 is accepted and becomes an empty stroke; coordinates and widths may be any finite number; blank space of any kind after the last stroke.
 - The up-front reservations are capped (4096 strokes, 65536 points per stroke), so a corrupt count cannot trigger a huge allocation; it just fails when the data runs out.
 
 **`inline bool save(const Drawing& drawing, const std::string& path)`**
 - Details: **atomic.** It writes to `<path>.tmp` (binary mode, truncated), checks the stream, and renames the temporary file over `path`. A failed or interrupted save leaves the old file intact and no temporary file behind. False if the temporary file cannot be created or written, or the rename fails (a read-only or locked target, a missing folder).
 
 **`inline bool load(Drawing& drawing, const std::string& path)`**: opens the file in binary mode and calls `read`. False if it cannot be opened or `read` fails (and then the drawing is untouched). Line endings do not matter when reading.
+
 
 ---
 
@@ -1094,9 +1160,17 @@ The status bar (fourth row).
 ### `ui/panels/tool_strip.hpp`
 The vertical strip left of the canvas: one button per tool.
 
-**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/widgets/icon_button.hpp`, `ui/widgets/tool_icons.hpp`. Needs UI. **Test:** none.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/widgets/icon_button.hpp`, `ui/widgets/tool_icons.hpp`; std: `<array>`. Needs UI. **Test:** none.
+
+**Constants**
+
+| Name | Type | Meaning |
+|---|---|---|
+| `kToolIcons` | `inline constexpr std::array<ToolIconRow, kToolCount>` | one `{id, paint}` row per tool, in `ToolId` order, where `paint` is a plain function `void(CanvasContext&, float w, float h)` from `tool_icons.hpp`. A `static_assert` at include time fails the build if a tool has no icon row or the rows are out of order |
 
 **Types**
+
+`struct ToolIconRow { ToolId id; void (*paint)(CanvasContext&, float w, float h); }`.
 
 `class ToolStrip`: `explicit ToolStrip(AppState& state)`, `View& view()`. A column 48 wide (`flexShrink` 0, items centered, gap 6, padding `{8, 6, 8, 6}`, background `(45, 45, 48)`) with one 36 x 36 icon button per entry of `kAllTools`, in that order. A button is selected while `state.activeTool` equals its tool, and clicking it sets `state.activeTool`. The tooltip is `<toolName> (<toolKey>)`, for example `Pen (B)`.
 
@@ -1266,13 +1340,13 @@ The file commands, shared by the buttons, the shortcuts and the "Save changes?" 
 ### `ui/window_bindings.hpp`
 Window-level input that no single view owns: file drops anywhere in the window, closing the window, and the keyboard shortcuts.
 
-**Depends on:** `liteui.hpp`, `state/app_state.hpp` (which also brings in `kButtonZoomStep`), `core/tools/tool.hpp`, `ui/file_commands.hpp`. Needs UI. **Test:** none.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp` (which also brings in `kButtonZoomStep`), `core/tools/tool_registry.hpp`, `ui/file_commands.hpp`. Needs UI. **Test:** none.
 
 **Functions**
 
 **`inline void installWindowBindings(LiteUI& ui, AppState& state)`**
 - Details: sets the window's file-drop handler (`state.openDroppedGuarded(paths)`; a drop on the toolbars, with no highlight), the close-request handler (`state.guard([&]{ ui.forceClose(); })`, so closing a window with unsaved work asks first and closes at once when there is nothing to lose), and registers the shortcuts below. The canvas has its own drop handler that does not stop propagation, so whether a canvas drop also reaches the window handler depends on liteui's event routing; if it does, the second call only repeats the first: a clean document opens the file twice (harmless), and a dirty one replaces its waiting "Save changes?" question with an identical one, so it is asked once. The shortcuts are app-global: no focused view is needed. `state` must outlive `ui`, because the handlers keep a reference to it.
-- `window_bindings_detail::keyForLetter(char)` maps a tool's letter to liteui's `Key` (core knows the letter, liteui knows the key).
+- `window_bindings_detail::keyForLetter(char)` maps a tool's letter to liteui's `Key` (core knows the letter, liteui knows the key). Any capital `A` to `Z` works, so a new tool needs nothing here; anything else gives `Key::Unknown`. A `static_assert` checks that liteui's letter keys still run `A` to `Z` in order.
 
 | Shortcut | Action |
 |---|---|

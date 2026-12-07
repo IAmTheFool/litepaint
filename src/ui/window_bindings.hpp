@@ -1,24 +1,20 @@
 #pragma once
 #include "liteui.hpp"
 #include "state/app_state.hpp"
-#include "core/tools/tool.hpp"
+#include "core/tools/tool_registry.hpp"
 #include "ui/file_commands.hpp"
 
 namespace window_bindings_detail
 {
 // The key for a tool's letter (core knows the letter, liteui knows the key).
+// Any upper-case letter works, so a new tool needs nothing here.
+static_assert(static_cast<int>(Key::Z) - static_cast<int>(Key::A) == 25, "liteui's letter keys must run A to Z");
+
 inline Key keyForLetter(char c)
 {
-    switch (c)
-    {
-    case 'B': return Key::B;
-    case 'E': return Key::E;
-    case 'H': return Key::H;
-    case 'L': return Key::L;
-    case 'O': return Key::O;
-    case 'R': return Key::R;
-    }
-    return Key::Unknown;
+    if (c < 'A' || c > 'Z')
+        return Key::Unknown;
+    return static_cast<Key>(static_cast<int>(Key::A) + (c - 'A'));
 }
 } // namespace window_bindings_detail
 

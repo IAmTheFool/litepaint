@@ -239,7 +239,7 @@ TEST_CASE("kAllTools lists every tool once, with a tool for each", "[tools]")
             REQUIRE(kAllTools[i] != kAllTools[j]);
             REQUIRE(&set.get(kAllTools[i]) != &set.get(kAllTools[j]));
         }
-    REQUIRE(kAllTools.size() == 6);
+    REQUIRE(kAllTools.size() == kToolCount); // not a literal: a new tool must not break this
 }
 
 TEST_CASE("Tool letters are the documented ones and unique", "[tools]")
@@ -260,6 +260,96 @@ TEST_CASE("Every tool has a name", "[tools]")
     for (ToolId id : kAllTools)
         REQUIRE(std::string(toolName(id)).size() > 2);
     REQUIRE(std::string(toolName(ToolId::Rect)) == "Rectangle");
+}
+
+// ---- the tool registry (core/tools/tool_registry.hpp) ----
+
+TEST_CASE("Tool registry has one row per tool, in ToolId order", "[tools][registry]")
+{
+    REQUIRE(kToolInfos.size() == kToolCount);
+    REQUIRE(kAllTools.size() == kToolCount);
+    REQUIRE(kToolCount == static_cast<size_t>(ToolId::Count));
+    for (size_t i = 0; i < kToolCount; ++i)
+    {
+        REQUIRE(static_cast<size_t>(kToolInfos[i].id) == i);
+        REQUIRE(kAllTools[i] == kToolInfos[i].id);
+        REQUIRE(kToolInfos[i].make != nullptr);
+    }
+}
+
+TEST_CASE("Tool registry: names are unique, keys are distinct capital letters", "[tools][registry]")
+{
+    for (size_t i = 0; i < kToolCount; ++i)
+    {
+        REQUIRE(std::string(kToolInfos[i].name).size() > 2);
+        REQUIRE(kToolInfos[i].key >= 'A');
+        REQUIRE(kToolInfos[i].key <= 'Z');
+        for (size_t j = i + 1; j < kToolCount; ++j)
+        {
+            REQUIRE(std::string(kToolInfos[i].name) != std::string(kToolInfos[j].name));
+            REQUIRE(kToolInfos[i].key != kToolInfos[j].key);
+        }
+    }
+}
+
+TEST_CASE("toolName and toolKey read the registry and say nothing for a non-tool", "[tools][registry]")
+{
+    for (const ToolInfo& info : kToolInfos)
+    {
+        REQUIRE(std::string(toolName(info.id)) == info.name);
+        REQUIRE(toolKey(info.id) == info.key);
+    }
+    REQUIRE(std::string(toolName(ToolId::Count)) == "");
+    REQUIRE(toolKey(ToolId::Count) == '\0');
+}
+
+TEST_CASE("ToolSet makes each tool with its row's factory", "[tools][registry]")
+{
+    ToolSet set;
+    for (const ToolInfo& info : kToolInfos)
+    {
+        const std::unique_ptr<Tool> expected = info.make();
+        REQUIRE(typeid(set.get(info.id)) == typeid(*expected));
+    }
+}
+
+TEST_CASE("ToolSet keeps one instance per tool, even when it is moved", "[tools][registry]")
+{
+    ToolSet set;
+    std::array<Tool*, kToolCount> before{};
+    for (ToolId id : kAllTools)
+    {
+        before[static_cast<size_t>(id)] = &set.get(id);
+        REQUIRE(&set.get(id) == before[static_cast<size_t>(id)]); // the same object each time
+    }
+    ToolSet moved = std::move(set);
+    for (ToolId id : kAllTools)
+        REQUIRE(&moved.get(id) == before[static_cast<size_t>(id)]); // a Tool& stays valid
+}
+
+TEST_CASE("ToolSet gives the pen for a value that is not a tool", "[tools][registry]")
+{
+    ToolSet set;
+    REQUIRE(&set.get(ToolId::Count) == &set.get(ToolId::Pen));
+}
+
+TEST_CASE("ToolSet previewRevision follows a gesture even after another tool is selected", "[tools][registry]")
+{
+    ToolState t;
+    Drawing drawing;
+    Brush brush;
+    ToolContext ctx{drawing, brush, 1.0f};
+    const PointerInfo info;
+
+    t.activeTool = ToolId::Rect;
+    Tool& rect = t.currentTool(); // what the canvas keeps as the gesture's tool
+    rect.pointerDown(ctx, {0, 0}, info);
+    t.activeTool = ToolId::Pen; // the user presses a tool letter in the middle of the drag
+
+    const unsigned before = t.tools.previewRevision();
+    rect.pointerMove(ctx, {20, 20}, info);
+    REQUIRE(t.tools.previewRevision() != before); // so the preview keeps repainting
+    rect.cancel(ctx);
 }
 
 TEST_CASE("Only the Hand tool pans the view", "[tools]")

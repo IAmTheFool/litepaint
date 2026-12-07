@@ -20,7 +20,7 @@ The tests cover `core/`, `io/` and `state/`. None of those include `liteui.hpp`,
 
 The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are checked by compiling them against `liteui.hpp` and by running the app. This is why logic that can be tested is kept out of the UI: `Viewport` (zoom, scroll, scrollbar and drag math), the tools, the color picker maths, the status text, the unsaved-changes tracking and the file commands' state logic all live in `core/` or `AppState` and are tested through plain function calls, while the panels only forward events to them and show what they return.
 
-258 cases in 14 files. A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 258.
+302 cases in 16 files. A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 302.
 
 | Tag | Cases | Files | Covers |
 |---|---|---|---|
@@ -33,12 +33,15 @@ The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are
 | `layering` | 2 | `layering.inc` | the include rules between `core`, `io`, `state`, `ui` and `app`, checked on the source files |
 | `brush` | 19 | `brush.inc`, `drawing.inc` | `Brush` (width, opacity, stepping), the slider maths, `kPalette`, `kBrushSizes` |
 | `viewport` | 16 | `viewport.inc`, `page.inc` | `Viewport`, including `setDocSize` |
-| `io` | 30 | `litepaint_file.inc`, `page.inc` | `litepaint::write/read/save/load` (all three versions, stroke modes), `baseName` |
+| `io` | 55 | `litepaint_file.inc`, `litepaint_robust.inc`, `page.inc` | `litepaint::write/read/save/load` (all three versions, stroke modes), `baseName`, damaged and hostile files, locales |
+| `robust` | 25 | `litepaint_robust.inc` | the reader against cut-off, damaged, hostile and unusual files; the writer and reader under other locales; write/read round trips |
+| `textnum` | 12 | `text_numbers.inc` | `io/text_numbers.hpp`: strict numbers and tokens, and writing without a locale |
 | `app` | 54 | `app_state.inc`, `page.inc`, `tools.inc`, `shapes.inc`, `hsv.inc`, `brush.inc`, `history.inc`, `state.inc`, `overlays.inc` | `AppState` |
 | `dirty` | 26 | `app_state.inc`, `state.inc`, `overlays.inc` | unsaved changes and `guard()` |
 | `status` | 11 | `app_state.inc`, `state.inc` | hover, `cursorText`, `zoomText`, `statusText` (free functions of `state/status_text.hpp`) |
 | `path` | 10 | `app_state.inc`, `state.inc` | the remembered path, Save and Save As |
-| `tools` | 27 | `tools.inc`, `hsv.inc`, `brush.inc`, `state.inc` | the `Tool` interface, `PenTool`, `EraserTool`, `HandTool`, `ToolSet`, `kAllTools` |
+| `tools` | 34 | `tools.inc`, `hsv.inc`, `brush.inc`, `state.inc` | the `Tool` interface, `PenTool`, `EraserTool`, `HandTool`, `ToolSet`, `kAllTools` |
+| `registry` | 7 | `tools.inc` | the tool table (`kToolInfos`), `toolName` / `toolKey`, and what `ToolSet` builds from it |
 | `shapes` | 24 | `shapes.inc`, `brush.inc` | `shape::` geometry, `ShapeTool`, `LineTool`, `RectTool`, `EllipseTool` |
 | `color` | 21 | `hsv.inc` | `Hsv`, `toHex`/`parseHex`, `ColorPicker`, `RecentColors` |
 | `smoothing` | 12 | `smoothing.inc` | `smoothPath` |
@@ -121,7 +124,7 @@ Tests that touch the disk write to `std::filesystem::temp_directory_path()` unde
 ### `tests/litepainttests.cpp`
 The single translation unit of the unit tests.
 
-**Includes:** `<catch2/catch_test_macros.hpp>`; std `<chrono>`, `<cmath>`, `<filesystem>`, `<fstream>`, `<map>`, `<set>`, `<sstream>`, `<string>`, `<type_traits>`; project headers `state/app_state.hpp`, `state/document_session.hpp`, `state/overlays.hpp`, `state/pending_action.hpp`, `state/status_text.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/brush/brush.hpp`, `core/color/color_picker.hpp`, `core/color/hsv.hpp`, `core/color/recent_colors.hpp`, `core/document/drawing.hpp`, `core/document/history.hpp`, `core/document/page_size.hpp`, `core/document/stroke.hpp`, `core/geometry/smoothing.hpp`, `core/notice/notice.hpp`, every header under `core/tools/`, `core/viewport/viewport.hpp`, `io/file_name.hpp`, `io/litepaint_file.hpp`. Then, in this order, `cases/drawing.inc`, `cases/history.inc`, `cases/viewport.inc`, `cases/litepaint_file.inc`, `cases/app_state.inc`, `cases/state.inc`, `cases/overlays.inc`, `cases/layering.inc`, `cases/tools.inc`, `cases/shapes.inc`, `cases/hsv.inc`, `cases/brush.inc`, `cases/smoothing.inc`, `cases/page.inc`. The order matters only where a file uses another's helper (see above).
+**Includes:** `<catch2/catch_test_macros.hpp>`; std `<array>`, `<bit>`, `<chrono>`, `<cmath>`, `<cstdint>`, `<filesystem>`, `<fstream>`, `<limits>`, `<locale>`, `<map>`, `<memory>`, `<random>`, `<set>`, `<sstream>`, `<string>`, `<type_traits>`, `<typeinfo>`; project headers `state/app_state.hpp`, `state/document_session.hpp`, `state/overlays.hpp`, `state/pending_action.hpp`, `state/status_text.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/brush/brush.hpp`, `core/color/color_picker.hpp`, `core/color/hsv.hpp`, `core/color/recent_colors.hpp`, `core/document/drawing.hpp`, `core/document/history.hpp`, `core/document/page_size.hpp`, `core/document/stroke.hpp`, `core/geometry/smoothing.hpp`, `core/notice/notice.hpp`, every header under `core/tools/`, `core/viewport/viewport.hpp`, `io/file_name.hpp`, `io/litepaint_file.hpp`, `io/text_numbers.hpp`. Then, in this order, `cases/drawing.inc`, `cases/history.inc`, `cases/viewport.inc`, `cases/text_numbers.inc`, `cases/litepaint_file.inc`, `cases/litepaint_robust.inc`, `cases/app_state.inc`, `cases/state.inc`, `cases/overlays.inc`, `cases/layering.inc`, `cases/tools.inc`, `cases/shapes.inc`, `cases/hsv.inc`, `cases/brush.inc`, `cases/smoothing.inc`, `cases/page.inc`. The order matters only where a file uses another's helper (see above).
 
 **Functions**
 
@@ -246,6 +249,24 @@ The include rules of `architecture.md` rule 1, checked on the source files thems
 | Viewport dpr change keeps the scrolled point | `viewport` | after scrolling at dpr 1, `setDpr(2)` halves `scrollX` (tolerance 0.5) |
 | Viewport revision changes on every state change | `viewport` | the revision changes on the first `setViewSize` and on `zoomAboutCenter`; the same `setViewSize` again, with no fit pending, leaves it unchanged |
 
+### `tests/cases/text_numbers.inc`
+`textnum::TokenReader` and the `put*` functions. Defines, in an anonymous namespace, two locales that would break the iostream operators (`TnCommaDecimal`, `TnGrouping`) and the helpers `tnTokens`, `tnInt`, `tnSize` and `tnFloat`.
+
+| Case | Tag | What it checks |
+|---|---|---|
+| TokenReader splits on every kind of ASCII whitespace and skips runs | `textnum` | space, tab, LF, CRLF, VT, FF |
+| TokenReader has no token in an empty or blank input | `textnum` | `next()` is false |
+| TokenReader does not treat a non-ASCII space or a NUL as whitespace | `textnum` | NBSP and NUL stay inside the word |
+| TokenReader readInt takes whole, plain integers only | `textnum` | `0`, `-5`, the `int` limits and `007` are read; `+5`, `0x10`, `12abc`, `5.0`, `1e2`, `-`, `--5`, overflow, Arabic-Indic digits and an empty input are not |
+| TokenReader readSize takes whole, unsigned integers only | `textnum` | `0` and the largest `size_t` are read; a sign, `0x1`, `1.0`, `1e2`, overflow and `12abc` are not |
+| TokenReader readFloat takes whole, finite numbers only | `textnum` | `-0` keeps its sign, a denormal and `3.4e38` are read; `nan`, `inf`, `infinity`, `1e999`, `1,5`, `0x1p3`, `+1.5`, `1.5f` and `1.5.2` are not |
+| TokenReader refuses a token longer than kMaxTokenLength | `textnum` | 64 characters are fine, 65 and a ten-million-character word are refused |
+| TokenReader says whether the last token was followed by whitespace | `textnum` | `lastTokenTerminated()` for `5 6\n`, `5 6 `, `5 6\r\n`, `5 6`, `5` |
+| TokenReader reads the same under any locale | `textnum` | a decimal comma and digit grouping change nothing |
+| TokenReader on a stream that has already failed reads nothing | `textnum` | `next()` is false |
+| textnum writes plain digits under any locale | `textnum` | `1234567 -8192 1000 1234.5` under a grouping locale, `0.25` under a decimal comma |
+| textnum putFloat writes a non-finite value as 0 and every float back exactly | `textnum` | NaN and infinity give `0`; zero of both signs, denormals, the smallest and largest floats and awkward values come back with the same bits |
+
 ### `tests/cases/litepaint_file.inc`
 The `.litepaint` format, version 1 reading and writing, and `baseName`. Headers: `io/litepaint_file.hpp`, `io/file_name.hpp`. The format is specified in [file-format.md](file-format.md); the "format lock" cases at the end compare against its exact text.
 
@@ -270,13 +291,44 @@ It defines one helper in an anonymous namespace: **`Drawing sampleDrawing()`** r
 | litepaint writing twice gives identical bytes (open and save changes nothing) | `io` | write, read, write again: the two texts are equal |
 | litepaint reads Windows line endings | `io` | a file with `\r\n` line endings reads: 320 wide, `pts[1].x` 7 |
 | litepaint accepts the smallest and largest page | `io` | `1 1`, `8192 8192` and `1 8192` all read |
-| litepaint ignores text after the last stroke | `io` | trailing words after a 0-stroke file do not matter |
+| litepaint refuses text after the last stroke, but not blank space | `io` | trailing words after a 0-stroke file are refused; blank lines, spaces, tabs and CRLF are fine |
 | litepaint rejects non-finite numbers and leaves the drawing alone | `io` | `nan` and `inf` as a width or a coordinate all fail, and the revision is unchanged |
 | litepaint clamps out-of-range colors on read | `io` | `-5 300 128 999` becomes `(0, 255, 128, 255)` |
 | litepaint writes a non-finite coordinate as 0 so the file stays readable | `io` | a NaN x is written as 0 and the file reads back with the other points intact |
 | litepaint save replaces an existing file and leaves no temporary file | `io` | two saves to the same path: the second contents win (2 strokes) and `<path>.tmp` does not exist |
 | litepaint failed save keeps the old file and returns false | `io` | with a directory sitting at `<path>.tmp` the save returns false, and the old file still loads with its 1 stroke |
 | litepaint save into a missing folder fails cleanly | `io` | `save` to a path in a folder that does not exist returns false |
+
+### `tests/cases/litepaint_robust.inc`
+The `.litepaint` reader against damaged, hostile and unusual input, and the writer and reader under other locales. The promise under test: a file is either refused with the drawing left exactly as it was, or read into a drawing that is sound (finite numbers, valid sizes and modes) and writes and reads back unchanged; a file that stops short anywhere is refused; what is written can always be read back. Defines helpers in an anonymous namespace: `rbPicture()` (a small picture with both stroke modes), `kRbV1`, `kRbV2`, `kRbV3` (that picture as each version wrote it), `rbWrite`, `rbRead`, `rbSame` (bit for bit), `rbSound`, `rbReadChecked` (reads into an open picture and checks both outcomes) and `rbTokenSpans`, and two locales (`RbCommaDecimal`, `RbGrouping`).
+
+| Case | Tag | What it checks |
+|---|---|---|
+| litepaint reads each version it ever wrote | `io` `robust` | versions 1, 2 and 3 give the right strokes, colors, widths, modes and page (version 1: the default page) |
+| litepaint: what each version has is fixed for good | `io` `robust` | `kOldestVersion` 1, `kCurrentVersion` 3, the feature table row by row, and that a later version only adds |
+| litepaint refuses a magic word that is not exactly a known version | `io` `robust` | `LITEPAINT0`, `4`, `10`, `03`, `3x`, `+3`, `-3`, `3.0`, no number, lower case, a space, an overflowing number, a stray prefix, `3` alone and nothing |
+| litepaint refuses a file cut off anywhere, in every version | `io` `robust` | every proper prefix of the version 1, 2 and 3 files, byte by byte, is refused and leaves the picture alone |
+| litepaint refuses a file cut inside its last number even when that is still a number | `io` `robust` | the final newline missing, and a cut count (`10` to `1`) |
+| litepaint refuses anything but blank space after the last stroke | `io` `robust` | notes, binary junk, a lone `0`, a NUL and a five-million-character word are refused; blank lines are fine; a count one too small leaves a stroke over, one too large runs out of file |
+| litepaint refuses a file with its count or page line missing | `io` `robust` | the missing count turns the first stroke's mode into a count of 0: refused, where it used to open as an empty picture |
+| litepaint refuses a stroke count that is not a plain unsigned integer | `io` `robust` | `-1`, `-0`, `+1`, `0x1`, `1.0`, `1e0`, empty, `abc`, `1abc`, overflow and counts far past the file |
+| litepaint refuses a page size that is not a plain whole number in range | `io` `robust` | `0`, `-1`, `8193`, `100.5`, `1e2`, `+100`, `0x64`, one number, overflow; `1 1` and `8192 8192` are fine |
+| litepaint refuses colors, modes and counts that are not plain integers | `io` `robust` | `1.0`, `+1`, `0x1`, `1e0`, empty, `x` and an overflowing number, in the mode, a color and the point count |
+| litepaint refuses numbers that are not finite, or that no float can hold | `io` `robust` | `nan`, `inf`, `1e999`, `3.5e38`, `1,5`, `0x1p3`, `+1.5`, `1.5f` as a coordinate and as a width; `-0`, a denormal and `3.4e38` are fine |
+| litepaint clamps colors that are out of range but refuses nothing else about them | `io` `robust` | `-5 300 128 1000` becomes `0 255 128 255` |
+| litepaint refuses counts far larger than the file, without trying to hold them | `io` `robust` | the largest `size_t`, billions of strokes and trillions of points, and 5000 strokes that each claim 65536 points |
+| litepaint refuses one endless word | `io` `robust` | five million digits as the magic, the count and a coordinate |
+| litepaint reads a large drawing | `io` `robust` | a stroke of 200,000 points and 2,000 more strokes come back bit for bit |
+| litepaint accepts any ASCII whitespace between numbers and reads the same picture | `io` `robust` | tabs, CRLF, and runs of blanks and blank lines |
+| litepaint does not take a non-ASCII space or a NUL for whitespace | `io` `robust` | refused |
+| litepaint: replacing any one token with a bad value never gives an unsound drawing | `io` `robust` | every word of each version's file replaced by each of 27 bad values (empty, signs, hex, `nan`, overflows, non-ASCII, a 100-digit word, another magic...): refused with the picture untouched, or sound; some of each |
+| litepaint: removing or doubling any one token never gives an unsound drawing | `io` `robust` | the same for every word dropped and every word repeated |
+| litepaint survives a few thousand random byte mutations of a real file | `io` `robust` | 4000 seeded mutations (changed, deleted, inserted and repeated bytes, cuts): over 1000 refused and over 100 accepted, always sound or untouched |
+| litepaint writes the same bytes under any locale | `io` `robust` | a grouping locale and a decimal-comma locale write the same bytes as the classic one; the page line is `1056 2048` |
+| litepaint reads the same bytes under any locale | `io` `robust` | the same file read through both locales |
+| litepaint save and load work while the program's own locale is not the classic one | `io` `robust` | `save` and `load` through the disk with a grouping locale set as the global locale |
+| litepaint: any drawing that is written is read back bit for bit | `io` `robust` | 300 seeded random drawings (page sizes, modes, colors, widths, points from awkward floats: zero of both signs, denormals, the extremes) read back identical and write identical bytes |
+| litepaint refuses a file, leaves the open picture alone, and the next good file still opens | `io` `robust` | revision and strokes unchanged after a refusal; the next read works |
 
 ### `tests/cases/app_state.inc`
 `AppState`: files, unsaved changes, the status bar and the remembered path. Headers: `state/app_state.hpp`, `state/status_text.hpp`.
@@ -320,7 +372,7 @@ It defines two helpers in an anonymous namespace: **`void drawOneStroke(AppState
 | AppState a dropped file sets the remembered path too | `path` | `openDroppedGuarded` on a clean document sets `currentPath` |
 
 ### `tests/cases/tools.inc`
-The `Tool` interface, `PenTool`, `EraserTool`, `HandTool`, `ToolSet`, and the tool fields of `AppState`. Headers: `core/tools/tool.hpp`, `pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `tool_set.hpp`, `state/app_state.hpp`.
+The `Tool` interface, `PenTool`, `EraserTool`, `HandTool`, `ToolSet`, and the tool fields of `AppState`. Headers: `core/tools/tool.hpp`, `tool_registry.hpp`, `pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `tool_set.hpp`, `state/app_state.hpp`.
 
 It defines one helper in an anonymous namespace: **`struct ToolRig`** holds a `Drawing`, a `Brush`, a `pxScale` (1), a `PenTool` and a `PointerInfo`, and `down`, `move`, `up` and `cancel` build a fresh `ToolContext` for each call, the way the canvas does.
 
@@ -342,9 +394,16 @@ It defines one helper in an anonymous namespace: **`struct ToolRig`** holds a `D
 | kPageColor is opaque white | `tools` | `kPageColor == Rgba8{255, 255, 255, 255}` |
 | AppState picks the tool from activeTool | `tools` `app` | switching to the eraser and back changes `currentTool()` to the matching object |
 | AppState: the eraser adds an erase stroke over a pen stroke | `tools` `app` | a pen stroke then an eraser stroke: 2 strokes, the first `Normal` in the brush color, the second `Erase` with `kPageColor` |
-| kAllTools lists every tool once, with a tool for each | `tools` | 6 distinct ids, and `ToolSet::get` gives 6 distinct objects |
+| kAllTools lists every tool once, with a tool for each | `tools` | `kToolCount` distinct ids, and `ToolSet::get` gives that many distinct objects |
 | Tool letters are the documented ones and unique | `tools` | B, E, L, R, O, H for Pen, Eraser, Line, Rectangle, Ellipse, Hand; no two equal |
 | Every tool has a name | `tools` | every name is longer than 2 characters, and `Rect` is `Rectangle` |
+| Tool registry has one row per tool, in ToolId order | `tools` `registry` | `kToolInfos`, `kAllTools` and `kToolCount` agree; each row's id is its position and has a `make` |
+| Tool registry: names are unique, keys are distinct capital letters | `tools` `registry` | no two tools share a name or a letter, every letter is `A` to `Z` |
+| toolName and toolKey read the registry and say nothing for a non-tool | `tools` `registry` | both equal the row's fields; `ToolId::Count` gives `""` and `'\0'` |
+| ToolSet makes each tool with its row's factory | `tools` `registry` | `typeid` of `get(id)` equals that of a tool made by the row's `make` (no tool class is named in the test) |
+| ToolSet keeps one instance per tool, even when it is moved | `tools` `registry` | the same address on every call, and the same after `std::move`, so a `Tool&` stays valid |
+| ToolSet gives the pen for a value that is not a tool | `tools` `registry` | `get(ToolId::Count)` is `get(ToolId::Pen)` |
+| ToolSet previewRevision follows a gesture even after another tool is selected | `tools` `registry` | a rectangle gesture, the pen selected mid-drag: moving the rectangle still changes `previewRevision()` |
 | Only the Hand tool pans the view | `tools` | `pansView()` is true for `Hand` and false for the other five |
 | The Hand tool paints nothing and is not a color the user drew with | `tools` | all four events leave the drawing empty with nothing to undo; no preview; `usesColor()` is false |
 | AppState can select the Hand tool | `tools` `app` | `currentTool().pansView()` is true for `Hand`, false again for `Pen` |
@@ -512,7 +571,6 @@ Behavior that is described in [headers.md](headers.md) but that no case asserts 
 - That `kPagePresets` A4, HD and Square have exactly their documented sizes.
 - `Brush::stepWidth` from a fractional width other than 7.5, and a brush set to an out-of-range width by direct assignment (the setters clamp; the field does not).
 - A shape drag with Shift and Alt together at the tool level (only `makeBox` is tested with both), and the Line tool's Alt together with Shift.
-- `toolName` for every tool (only `Rect` is checked).
 - A tool switch in the middle of a gesture: the routing is in `CanvasPanel`, which is not unit-tested.
 
 **`litepaint` file format**

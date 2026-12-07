@@ -37,7 +37,23 @@ LITEPAINT3
 ```
 
 Numbers are written in the shortest form that reads back as exactly the same
-float, so a save followed by an open loses nothing.
+float, so a save followed by an open loses nothing. Every line ends with a
+newline, the last one included.
+
+## Numbers and spacing
+
+- Words are separated by any amount of ASCII whitespace (space, tab, newline,
+  CR, VT, FF), so Windows line endings and hand-aligned columns are fine. A
+  non-ASCII space or a NUL byte is not whitespace.
+- A number must be a plain decimal from its first character to its last.
+  Integers are digits with an optional leading `-` (counts have no sign).
+  Floats are decimal with an optional exponent (`1.5`, `-2.25`, `1e-07`, `-0`).
+  Refused: a leading `+`, hexadecimal (`0x10`), a suffix (`12abc`, `1.5f`), a
+  decimal comma, `nan`, `inf`, a number a float cannot hold (`1e999`), and an
+  empty word.
+- No word may be longer than 64 characters.
+- The numbers are written and read the same way whatever the language and region
+  settings of the machine, so a file written on one machine opens on any other.
 
 A shape (line, rectangle, ellipse) is an ordinary stroke in this file: there is
 no shape type. The eraser writes strokes with `mode` 1. Strokes are stored in
@@ -59,9 +75,17 @@ The same, without the `<width> <height>` line. It means the default page,
 ## Reading
 
 - The whole file must parse, or nothing changes: a file with a bad magic, a bad
-  or out-of-range size, an unknown stroke mode, a truncated stroke list, or a non-finite number is
-  rejected and the open document stays as it was.
-- Text after the last stroke is ignored. Windows line endings (CRLF) are fine.
+  or out-of-range size, an unknown stroke mode, a number that breaks the rules
+  above, a non-finite number or a truncated stroke list is rejected and the open
+  document stays as it was.
+- The file must be exactly what its counts say. It is refused when it stops
+  short anywhere, including inside its last number (`4.25` cut to `4.2` is still
+  a number, so the last number must be followed by whitespace), and when anything
+  but whitespace follows the last stroke. A stroke count that is too small, or a
+  word that went missing, would otherwise open as a smaller picture, and saving
+  that would replace the original.
+- Not errors: colors outside 0 to 255 are clamped, a stroke with no points is an
+  empty stroke, and coordinates and widths may be any finite number.
 
 ## Writing
 
@@ -72,5 +96,12 @@ The same, without the `<width> <height>` line. It means the default page,
 
 - A build from before version 3 cannot open a version 3 file (it does not know
   the magic). Version 1 and 2 files open everywhere.
+- A file whose magic names a newer version than the reader knows
+  (`LITEPAINT4` in a build that stops at 3) is refused, never guessed at.
 - A change to the layout bumps the magic (`LITEPAINT4` next); the reader keeps
-  accepting every older version.
+  accepting every older version. What each version has is a fixed table in
+  `src/io/litepaint_file.hpp` (`detail::featuresOf`): a released version never
+  changes, and a new version only adds a line, so moving on cannot make an old
+  file read as a new one.
+- The magic is `LITEPAINT` and the version number written plainly: no sign, no
+  leading zero, no other text.
