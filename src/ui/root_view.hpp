@@ -1,4 +1,6 @@
 #pragma once
+#include <memory>
+#include <vector>
 #include "liteui.hpp"
 #include "state/app_state.hpp"
 #include "ui/panels/brush_bar.hpp"
@@ -6,25 +8,31 @@
 #include "ui/panels/color_popup.hpp"
 #include "ui/panels/confirm_dialog.hpp"
 #include "ui/panels/new_document_dialog.hpp"
-#include "ui/panels/file_zoom_bar.hpp"
 #include "ui/panels/info_bar.hpp"
 #include "ui/panels/palette_bar.hpp"
 #include "ui/panels/tool_strip.hpp"
+#include "ui/app_menus.hpp"
+#include "ui/widgets/menu_model.hpp"
+#include "ui/widgets/menubar.hpp"
+#include "ui/widgets/topbar.hpp"
 
 // Top-level layout and wiring only. Pinned in memory (no copy/move).
 class RootView
 {
 public:
     explicit RootView(AppState& state)
-        : palette_(state), brushBar_(state), fileZoom_(state), info_(state), toolStrip_(state), canvas_(state), colorPopup_(state), newDialog_(state), confirm_(state)
+        : menus_(makeAppMenus(state))
+        , menuState_(std::make_shared<MenuState>(menus_.size()))
+        , palette_(state), brushBar_(state), info_(state), toolStrip_(state), canvas_(state), colorPopup_(state), newDialog_(state), confirm_(state)
     {
         root_.style.direction = FlexDirection::Column;
         root_.style.width = Size::full();
         root_.style.height = Size::full();
+        // The top bar (title, menu headers, window buttons), then the two toolbars.
+        // Pressing the empty drag area closes an open menu.
+        root_.addChild(makeTopBar("Paint", makeMenuHeaders(menus_, menuState_), [st = menuState_] { st->close(); }));
         root_.addChild(palette_.view());
         root_.addChild(brushBar_.view());
-        root_.addChild(fileZoom_.view());
-        root_.addChild(info_.view());
 
         // Under the bars: the tool strip on the left, the canvas taking the rest.
         body_.style.direction = FlexDirection::Row;
@@ -33,6 +41,12 @@ public:
         body_.addChild(toolStrip_.view());
         body_.addChild(canvas_.view());
         root_.addChild(body_);
+
+        // The status bar sits at the very bottom, under the body.
+        root_.addChild(info_.view());
+
+        // The menu backdrop (zIndex 90) and dropdowns (100), above the content.
+        addMenuOverlay(root_, menus_, menuState_, kTopBarHeight);
 
         // Last child, and zIndex 100: paints and hit-tests above everything.
         root_.addChild(colorPopup_.view());
@@ -43,11 +57,14 @@ public:
     RootView& operator=(const RootView&) = delete;
 
     View& view() { return root_; }
+    const std::vector<Menu>& menus() const { return menus_; }
+    std::shared_ptr<MenuState> menuState() const { return menuState_; }
 
 private:
+    std::vector<Menu> menus_;
+    std::shared_ptr<MenuState> menuState_;
     PaletteBar palette_;
     BrushBar brushBar_;
-    FileZoomBar fileZoom_;
     InfoBar info_;
     ToolStrip toolStrip_;
     CanvasPanel canvas_;

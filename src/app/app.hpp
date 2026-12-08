@@ -9,10 +9,10 @@ class App
 public:
     App()
         : rootView_(state_)
-        , ui_("Paint", 1000, 700)
+        , ui_("Paint", 1000, 700, true) // true: no native title bar, the top bar replaces it
     {
         ui_.setRoot(rootView_.view());
-        installWindowBindings(ui_, state_);
+        installWindowBindings(ui_, state_, rootView_.menus(), rootView_.menuState());
     }
 
     int run()

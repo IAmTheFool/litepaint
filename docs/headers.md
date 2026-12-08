@@ -58,7 +58,7 @@ Every header sits under `src/`, which is the include root, so a header is always
 | `io/` | `file_name.hpp`, `text_numbers.hpp`, `litepaint_file.hpp` |
 | `ui/` | `color_convert.hpp`, `root_view.hpp`, `window_bindings.hpp`, `file_commands.hpp`, `save_flow.hpp` |
 | `ui/widgets/` | `bar.hpp`, `button.hpp`, `swatch.hpp`, `size_button.hpp`, `color_button.hpp`, `icon_button.hpp`, `tool_icons.hpp`, `slider.hpp`, `color_picker_paint.hpp`, `brush_preview.hpp` |
-| `ui/panels/` | `palette_bar.hpp`, `brush_bar.hpp`, `file_zoom_bar.hpp`, `info_bar.hpp`, `tool_strip.hpp`, `canvas_paint.hpp`, `canvas_panel.hpp`, `color_popup.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp` |
+| `ui/panels/` | `palette_bar.hpp`, `brush_bar.hpp`, `info_bar.hpp`, `tool_strip.hpp`, `canvas_paint.hpp`, `canvas_panel.hpp`, `color_popup.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp` |
 | `tests/` | `litepainttests.cpp` with `cases/*.inc` (see [testing.md](testing.md)) |
 | `docs/` | `architecture.md`, `headers.md`, `testing.md`, `roadmap.md`, `file-format.md`, `known-issues.md` |
 | project root | `CMakeLists.txt`, `CMakePresets.json` |
@@ -1170,27 +1170,6 @@ The second toolbar: the brush's live preview and the size and opacity sliders.
 
 `class BrushBar`: `explicit BrushBar(AppState& state)`, `View& view()`. A `makeBar(44)` with the gap set to 8. Left to right: the brush preview (40 x 40); the label "Size" (in a 34-wide box); a 150-wide slider (`sliderToWidth` / `widthToSlider`, so it sets `brush.setWidth(...)`); the width as a whole number (30-wide box); a 14-wide gap; the label "Opacity" (52-wide box); a 150-wide slider (`sliderToOpacity` / `opacityToSlider`, so it sets `brush.setOpacity(...)`); the opacity as a whole percent (40-wide box, `lround(opacity x 100)` and `%`). Labels and values are 13 pt (labels grey `(170, 170, 175)`, values `(220, 220, 225)`); the values are live and sit in fixed-width boxes so the bar does not jitter. The three size presets stay in the palette bar.
 
-### `ui/panels/file_zoom_bar.hpp`
-The third toolbar: file commands, undo/redo and zoom buttons.
-
-**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/file_commands.hpp`, `ui/widgets/bar.hpp`, `ui/widgets/button.hpp`. Needs UI. **Test:** none.
-
-**Types**
-
-`class FileZoomBar`: `explicit FileZoomBar(AppState& state)`, `View& view()`. A `makeBar(42)` with these buttons, left to right. Open and Save are blue (`(0, 110, 200)`, hover `(20, 130, 225)`); all others are grey (`(70, 70, 75)`, hover `(90, 90, 96)`). Every handler keeps a reference to `state`.
-
-| Button | Action |
-|---|---|
-| New... | `newCommand`: asks "Save changes?" first when dirty, then opens the New document dialog |
-| Open... | `openCommand`: asks "Save changes?" first when dirty, then the open picker (title "Open Painting", filter "LiteUI Paint" `*.litepaint`), then `state.openFile(path)`. Cancelling the picker does nothing |
-| Save | `saveCommand`: saves to `state.currentPath` without asking when it has one, otherwise asks where |
-| Save As... | `saveAsCommand`: always asks where |
-| Clear | `drawing.clear()`. One undo step (Undo brings everything back), and there is no confirmation (it does make the document dirty) |
-| Undo / Redo | `state.undo()` / `state.redo()`; nothing happens when there is nothing to undo/redo, and the buttons do not change appearance |
-| Zoom - / Zoom + | `viewport.zoomAboutCenter` with the zoom divided / multiplied by `kButtonZoomStep` |
-| 100% | `viewport.zoomAboutCenter(1.0f)` |
-| Fit | `viewport.requestFit()` |
-
 ### `ui/panels/info_bar.hpp`
 The status bar (fourth row).
 
@@ -1352,11 +1331,11 @@ The "New document" dialog: a modal overlay like the confirm dialog (`zIndex` 150
 ### `ui/root_view.hpp`
 Top-level layout and wiring only. Pinned in memory (no copy or move).
 
-**Depends on:** `liteui.hpp`, `state/app_state.hpp`, and every panel header under `ui/panels/` (brush bar, canvas panel, color popup, confirm dialog, file/zoom bar, info bar, New dialog, palette bar, tool strip). Needs UI. **Test:** none.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, and every panel header under `ui/panels/` (brush bar, canvas panel, color popup, confirm dialog, info bar, New dialog, palette bar, tool strip). Needs UI. **Test:** none.
 
 **Types**
 
-`class RootView`: `explicit RootView(AppState& state)`, `View& view()`. Members, in construction (and declaration) order: `PaletteBar`, `BrushBar`, `FileZoomBar`, `InfoBar`, `ToolStrip`, `CanvasPanel`, `ColorPopup`, `NewDocumentDialog`, `ConfirmDialog`, then the `body_` row and the root `View`. The root is a full-width, full-height column. Its children, in order: the four bars (heights 48, 44, 42, 28); the `body_` row (full width, `flexGrow` 1: the tool strip, then the canvas, which takes the rest); and last the three overlays (color popup 100/101, New dialog 150, confirm dialog 200). The overlays are absolute, so they take no space in the column. The copies keep the panels' lambdas, which point at the panel objects, so the panels must stay where they are.
+`class RootView`: `explicit RootView(AppState& state)`, `View& view()`. Members (the menus first, then, in construction order): `PaletteBar`, `BrushBar`, `InfoBar`, `ToolStrip`, `CanvasPanel`, `ColorPopup`, `NewDocumentDialog`, `ConfirmDialog`, then the `body_` row and the root `View`. The root is a full-width, full-height column. Its children, in order: the top bar (36, with the menu headers), the two bars (heights 48, 44); the `body_` row (full width, `flexGrow` 1: the tool strip, then the canvas, which takes the rest); the status bar `InfoBar` (28); the menu backdrop (90) and dropdowns (100); and last the three overlays (color popup 100/101, New dialog 150, confirm dialog 200). The overlays are absolute, so they take no space in the column. The copies keep the panels' lambdas, which point at the panel objects, so the panels must stay where they are.
 
 ### `ui/file_commands.hpp`
 The file commands, shared by the buttons, the shortcuts and the "Save changes?" dialog, so they all behave the same. The pickers are modal and synchronous, so they are safe to call from a click or key handler.
@@ -1487,3 +1466,7 @@ The clang-tidy configuration for litepaint's own code: `bugprone-*`, `clang-anal
 
 ### `.github/workflows/build.yml`
 The CI. A build matrix (`windows-latest`: `msvc-debug`, `msvc-release`; `ubuntu-latest`: `gcc-debug`, `gcc-release`, `gcc-release-strict` for warnings as errors, and `gcc-debug-asan` for the unit tests under AddressSanitizer and UBSan), each configuring, building and running `ctest` with its preset. A separate `lint` job runs clang-tidy (`-DLITEPAINT_CLANG_TIDY=ON` on `gcc-debug`), so a new clang-tidy release cannot block the builds. The Linux jobs use GCC 14.
+
+### `ui/widgets/topbar.hpp`, `ui/widgets/menu_model.hpp`, `ui/widgets/menubar.hpp`, `ui/app_menus.hpp`
+
+The window has no native title bar (`App` passes `hideTitlebar = true`). `makeTopBar(title, leading, onDragPress)` builds the 36-pixel bar: the menu headers (`leading`), the title as the window-drag area (double press toggles maximize), and the minimize / maximize / close buttons. `menu_model.hpp` holds the data (`MenuItem`, `Menu`, `MenuState`); `menubar.hpp` turns it into Views (`makeMenuHeaders`, `addMenuOverlay`) and binds accelerators (`installMenuShortcuts`). `app_menus.hpp` declares Paint's menus (File, Edit, View, Tool). An item's `enabled` greys it out and also stops its shortcut. Escape closes an open menu before it closes an overlay (`window_bindings.hpp`). **Depends on:** `liteui.hpp`, `state/app_state.hpp`, `core/tools/tool_registry.hpp`. Needs UI. **Test:** none.

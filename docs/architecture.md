@@ -38,15 +38,16 @@ third_party/liteui/   liteui.hpp, its CMake wrapper, vendored Wayland protocols
 ## The screen
 
 ```
-┌ palette bar ────────────────────────────────────────────┐  48   color button, palette, size presets, notice / zoom
+┌ top bar ────────────────────────────────────────────────┐  36   File Edit View Tool | title (drag) | - [] x
+├ palette bar ────────────────────────────────────────────┤  48   color button, palette, size presets, notice / zoom
 ├ brush bar ──────────────────────────────────────────────┤  44   preview, Size slider, Opacity slider
-├ file / zoom bar ────────────────────────────────────────┤  42   New Open Save Save As Clear Undo Redo Zoom Fit
-├ status bar ─────────────────────────────────────────────┤  28   title * size zoom strokes | cursor | hint
 ├ tool ┬──────────────────────────────────────────────────┤
 │strip │  canvas  (fills the rest)                        │
 │ 48   │                                                  │
-└──────┴──────────────────────────────────────────────────┘
-overlays, absolute, above everything:  color popup (100, panel 101) < New dialog (150) < "Save changes?" (200)
+├──────┴──────────────────────────────────────────────────┤
+├ status bar ─────────────────────────────────────────────┤  28   title * size zoom strokes | cursor | hint
+└─────────────────────────────────────────────────────────┘
+overlays, absolute, above everything:  menu backdrop (90) < menu dropdowns (100) < color popup (100, panel 101) < New dialog (150) < "Save changes?" (200)
 ```
 
 ## Where state lives
