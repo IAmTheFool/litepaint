@@ -18,7 +18,13 @@ inline void installWindowBindings(LiteUI& ui, AppState& state, const std::vector
 
     // Closing the window with unsaved work asks first. forceClose() is what
     // actually closes; the guard calls it at once when nothing is unsaved.
-    ui.setOnCloseRequest([&ui, &state] { state.guard([&ui] { ui.forceClose(); }); });
+    ui.setOnCloseRequest(
+        [&ui, &state]
+        {
+            state.guard([&ui] { ui.forceClose(); });
+            if (state.askingToSave())
+                ui.requestRepaint();
+        });
 
     // The accelerators of the menu items.
     installMenuShortcuts(ui, menus, menuState);
