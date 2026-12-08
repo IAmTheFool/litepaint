@@ -1,13 +1,16 @@
 // Layering: the include rules of docs/architecture.md, checked on the source tree.
 //
-//   core   -> core
-//   io     -> core, io
-//   state  -> core, io, state
-//   ui     -> core, io, state, ui          (and liteui.hpp)
-//   app    -> core, io, state, ui, app     (and liteui.hpp)
+//   core     -> core
+//   workers  -> core, workers
+//   io       -> core, io
+//   state    -> core, io, workers, state
+//   ui       -> core, io, workers, state, ui       (and liteui.hpp)
+//   app      -> core, io, workers, state, ui, app  (and liteui.hpp)
 //
-// So core/, io/ and state/ never see liteui and never see the layers above them,
-// which is what lets the unit tests build without a window.
+// So core/, workers/, io/ and state/ never see liteui and never see the layers
+// above them, which is what lets the unit tests build without a window. workers/
+// and io/ do not see each other: a worker runs whatever job it is handed, and
+// state/ is where a job (write this file) is put together from the two.
 //
 // The same scan also holds the size rule of docs/architecture.md: no source file
 // is longer than kMaxSourceLines.
@@ -18,10 +21,11 @@ const std::map<std::string, std::set<std::string>>& layerMayInclude()
 {
     static const std::map<std::string, std::set<std::string>> rules{
         {"core", {"core"}},
+        {"workers", {"core", "workers"}},
         {"io", {"core", "io"}},
-        {"state", {"core", "io", "state"}},
-        {"ui", {"core", "io", "state", "ui"}},
-        {"app", {"core", "io", "state", "ui", "app"}},
+        {"state", {"core", "io", "workers", "state"}},
+        {"ui", {"core", "io", "workers", "state", "ui"}},
+        {"app", {"core", "io", "workers", "state", "ui", "app"}},
     };
     return rules;
 }
@@ -66,6 +70,13 @@ TEST_CASE("Layering: the checker flags what a layer may not include", "[layering
     REQUIRE(layeringViolations("core", "a.hpp", "#include \"io/x.hpp\"\n").size() == 1);
     REQUIRE(layeringViolations("core", "a.hpp", "#include \"liteui.hpp\"\n").size() == 1);
     REQUIRE(layeringViolations("io", "a.hpp", "#include \"state/x.hpp\"\n").size() == 1);
+    REQUIRE(layeringViolations("workers", "a.hpp", "#include \"core/x.hpp\"\n#include <thread>\n").empty());
+    REQUIRE(layeringViolations("workers", "a.hpp", "#include \"io/x.hpp\"\n").size() == 1);
+    REQUIRE(layeringViolations("workers", "a.hpp", "#include \"state/x.hpp\"\n").size() == 1);
+    REQUIRE(layeringViolations("workers", "a.hpp", "#include \"liteui.hpp\"\n").size() == 1);
+    REQUIRE(layeringViolations("io", "a.hpp", "#include \"workers/x.hpp\"\n").size() == 1);
+    REQUIRE(layeringViolations("core", "a.hpp", "#include \"workers/x.hpp\"\n").size() == 1);
+    REQUIRE(layeringViolations("state", "a.hpp", "#include \"workers/x.hpp\"\n").empty());
     REQUIRE(layeringViolations("state", "a.hpp", "#include \"ui/x.hpp\"\n").size() == 1);
     REQUIRE(layeringViolations("state", "a.hpp", "#include \"app/x.hpp\"\n").size() == 1);
     REQUIRE(layeringViolations("state", "a.hpp", "#include \"liteui.hpp\"\n").size() == 1);
@@ -101,6 +112,7 @@ TEST_CASE("Layering: every source file includes only what its layer may", "[laye
         }
     }
     REQUIRE(filesPerLayer["core"] > 10);
+    REQUIRE(filesPerLayer["workers"] >= 1);
     REQUIRE(filesPerLayer["state"] >= 5);
     REQUIRE(filesPerLayer["ui"] > 10);
 

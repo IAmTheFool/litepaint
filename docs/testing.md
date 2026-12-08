@@ -392,7 +392,7 @@ It defines two helpers in an anonymous namespace: **`void drawOneStroke(AppState
 | AppState a failed save or open keeps the old path | `path` | a failed `saveFile` and a failed `openFile` leave `currentPath` as it was |
 | AppState Save As to a new path changes the remembered path | `path` | saving to a second path makes it the current path and the title its base name |
 | AppState a new document has no path, so Save asks where | `path` | after `newDocument` the path is empty and `saveToCurrent()` returns false (so it cannot overwrite the earlier file) |
-| AppState a dropped file sets the remembered path too | `path` | `openDroppedGuarded` on a clean document sets `currentPath` |
+| AppState a dropped file sets the remembered path too | `path` | `openDroppedGuarded(state, ...)` on a clean document sets `currentPath` |
 
 ### `tests/cases/tools.inc`
 The `Tool` interface, `PenTool`, `EraserTool`, `HandTool`, `ToolSet`, and the tool fields of `AppState`. Headers: `core/tools/tool.hpp`, `tool_registry.hpp`, `pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `tool_set.hpp`, `state/app_state.hpp`.
@@ -609,3 +609,34 @@ Behavior that is described in [headers.md](headers.md) but that no case asserts 
 - That Open leaves the redo history empty.
 
 **UI.** Nothing under `src/ui/` is unit-tested; see [What is and is not tested](#what-is-and-is-not-tested). The behaviors that only show in the running app (popup and dialog stacking and clicks, canvas focus and Space-to-pan, the tool strip, the sliders, the hover text, the layout at different window sizes) are on the checklist in `docs/manual-tests.md`.
+
+## Workers and background file jobs (`workers.inc`, `file_jobs.inc`)
+
+Tags: `[workers]`, `[file_jobs]`, `[stress]`. These use real threads, so every wait has a deadline (a hang fails instead of stalling the build) and the races are made deterministic: a completion only runs when the test drains it, so "the user does X while the job runs" is "the test does X between the call and the drain". Run them under ThreadSanitizer as well as the usual ASan/UBSan: `-fsanitize=thread` on GCC/Clang (not combinable with ASan).
+
+| Case | What it checks |
+|---|---|
+| WorkerPool runs the work on another thread and the completion on the draining one | thread identity of work and completion |
+| ...delivers a completion only when drained, in submission order | nothing is delivered by itself; order; `outstanding()` |
+| ...turns an exception into an error result and keeps working | `std::exception` and non-`std` throws; the thread survives |
+| workers::runCaught does the same on the calling thread | the no-pool path |
+| ...tells the UI through the notify callback, from a worker thread | one notify per completion |
+| ...with one thread runs jobs one at a time, in order | serial lane |
+| ...with several threads runs jobs at the same time | real overlap, with a deadline |
+| ...a completion may submit the next job | chaining |
+| ...accepts work and completions that own move-only things | `std::unique_ptr` captures |
+| ...destructor finishes the running job and drops the rest | joins a blocked job; unstarted jobs and undelivered completions are dropped |
+| ...survives many jobs from several threads | 2000 jobs on 4 threads |
+| Async save with no pool writes the same bytes as the plain save | equivalence with `saveFile` |
+| Async save that fails / open of a missing or invalid file | notices, nothing changed, not left busy |
+| Async dropped files | first that loads wins; same notices as `openDropped` |
+| Save on a worker: busy until drained; a second job is refused | state during the job; `onDone` not called when refused |
+| Drawing while a save runs | the file holds the snapshot; new strokes stay dirty |
+| A save that ends after New | title, path and dirty state of the new document untouched |
+| Open on a worker / discarded after drawing / discarded after New | document replaced only if unchanged |
+| A dropped file chain stops at a discard | no second file tried |
+| Save, then go on with the waiting action | proceed only after a successful write; a failed save keeps the question |
+| A completion may start the next job | save then open through `proceed()` |
+| A guarded drop asks first, then opens in the background | |
+| Destroying the pool with a job in flight | the state is left untouched |
+

@@ -11,8 +11,9 @@
 // swallows pointer events, with the panel centered on it. It shows while
 // Overlay::ConfirmSave (open while an action waits) and answers through AppState:
 //
-//   Save        saves (to the current file, or asks where), then goes on with the waiting action; if the
-//               save is cancelled or fails, the question stays
+//   Save        saves (to the current file, or asks where) in the background, then goes on with the
+//               waiting action once the file is written; if the save is cancelled or fails, the
+//               question stays
 //   Don't save  goes on with the waiting action
 //   Cancel      drops the waiting action (also Esc)
 //
@@ -67,8 +68,14 @@ public:
         const Color grey{70, 70, 75}, greyHover{90, 90, 96};
         row.addChild(makeButton("Save", blue, blueHover, [&state]
         {
-            if (saveCommand(state)) // a cancelled picker or a failed save leaves the question open
-                state.proceed();
+            // The write runs in the background and the question stays up until it
+            // ends. A cancelled picker or a failed save leaves the question open;
+            // only a save that worked goes on with the waiting action.
+            saveCommand(state, [&state](JobResult result)
+            {
+                if (result == JobResult::Ok)
+                    state.proceed();
+            });
         }));
         row.addChild(makeButton("Don't save", grey, greyHover, [&state] { state.proceed(); }));
         row.addChild(makeButton("Cancel", grey, greyHover, [&state] { state.cancelPending(); }));

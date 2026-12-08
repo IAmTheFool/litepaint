@@ -1,5 +1,7 @@
 #pragma once
+#include <optional>
 #include <string>
+#include <utility>
 #include "core/document/drawing.hpp"
 #include "io/file_name.hpp"
 #include "io/litepaint_file.hpp"
@@ -20,6 +22,15 @@ struct DocumentSession
     unsigned savedRevision = 0;
     bool dirty() const { return drawing.revision() != savedRevision; }
     void markSaved() { savedRevision = drawing.revision(); }
+    // A save that ran in the background wrote the picture as it was at `revision`,
+    // not as it is now: edits made while it ran stay unsaved.
+    void markSavedAt(unsigned revision) { savedRevision = revision; }
+
+    // Counts how often the whole document was replaced (New, Open). Revisions
+    // cannot tell: a new document starts a new history. A background job notes it
+    // when it starts and compares when it ends, so it never writes its result
+    // into a document that is not the one it was started for.
+    unsigned generation() const { return generation_; }
 
     // A new empty page: no strokes, no history, no name, no path, clean.
     void resetDocument(int width, int height)
@@ -28,18 +39,29 @@ struct DocumentSession
         title = "Untitled";
         currentPath.clear();
         markSaved();
+        ++generation_;
     }
 
     // Replaces the document with the file's. All or nothing: on failure nothing
     // changes (litepaint::load leaves the drawing alone). Clean afterwards.
     bool loadFrom(const std::string& path)
     {
-        if (!litepaint::load(drawing, path))
+        std::optional<litepaint::Loaded> loaded = litepaint::loadFile(path);
+        if (!loaded)
             return false;
+        adoptLoaded(std::move(*loaded), path);
+        return true;
+    }
+
+    // Makes a file that was read elsewhere (litepaint::loadFile, maybe on a
+    // worker) the document. Clean afterwards.
+    void adoptLoaded(litepaint::Loaded&& loaded, const std::string& path)
+    {
+        drawing.setDocument(std::move(loaded.strokes), loaded.width, loaded.height);
         markSaved();
         currentPath = path;
         title = baseName(path);
-        return true;
+        ++generation_;
     }
 
     // Writes the document to `path` (atomically, see litepaint::save). On success
@@ -53,4 +75,7 @@ struct DocumentSession
         title = baseName(path);
         return true;
     }
+
+private:
+    unsigned generation_ = 0;
 };

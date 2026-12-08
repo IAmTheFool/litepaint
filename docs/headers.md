@@ -108,6 +108,8 @@ Wires the application together: state, the view tree, the window, and the window
 
 ---
 
+Background jobs: `App` owns a `workers::WorkerPool` with one thread, declared LAST so it is joined first (liteui needs every thread that can call `wake()` gone before the window is destroyed). It installs the pool in `state_.background`, sets the pool's notify callback to `ui_.wake()`, and sets the window's wake handler to `state_.background.pump()` followed by `requestRepaint()` when anything ran.
+
 ## State
 
 `AppState` and the parts it is made of. All of it is no-UI (never includes `liteui.hpp`) and is covered by the unit tests. The parts do not know `AppState`; `AppState` puts them side by side and adds the few operations that need more than one of them.
@@ -168,7 +170,7 @@ Private: `syncConfirmOverlay()` makes `ConfirmSave` open exactly when an action 
 
 **`bool saveToCurrent()`**: `saveFile(currentPath)`, or false with nothing written when `currentPath` is empty (the caller then asks where; see `ui/file_commands.hpp`). A new document therefore never overwrites an earlier file by accident.
 
-**`void openDroppedGuarded(const std::vector<std::string>& paths)`**: `guard` + `openDropped`. This is what the canvas and the window use for a file drop. (A dropped file that turns out not to be a `.litepaint` file still gets the "Save changes?" question first when dirty.)
+The guarded drop is no longer a member: it is `openDroppedGuarded(state, paths)` in `state/file_jobs.hpp`, which opens in the background. `state.background` is the `BackgroundState` (see its entry). The members above stay as the synchronous versions (the answer at once; what the async ones are tested against).
 
 **`void openDropped(const std::vector<std::string>& paths)`**
 - Input: the paths from a file drop. An **empty** list means text (not files) was dropped.
@@ -201,6 +203,8 @@ The document being edited and where it lives on disk: the picture, its name and 
 **`bool loadFrom(const std::string& path)`**: `litepaint::load`; on success `markSaved()`, `currentPath` is `path`, `title` is its base name. All or nothing: on failure nothing changes.
 
 **`bool saveTo(const std::string& path)`**: `litepaint::save` (atomic); on success `markSaved()`, `currentPath` is `path`, `title` is its base name. On failure nothing changes.
+
+Added for background jobs: `markSavedAt(revision)` (a save that ran in the background marks the snapshot's revision as saved, so later edits stay unsaved), `generation()` (counts how often the whole document was replaced by `resetDocument` or `adoptLoaded`; a job compares it when it ends) and `adoptLoaded(litepaint::Loaded&&, path)` (makes a file read elsewhere the document: clean, path and title set). `loadFrom` now goes through `litepaint::loadFile` and `adoptLoaded`, with the same result as before.
 
 ### `state/tool_state.hpp`
 What the user draws with.
@@ -301,6 +305,28 @@ What the status bar says about the state. Presentation, so it lives beside `AppS
 **`std::string statusText(const AppState& state)`**: `"* title  -  W x H px  -  Z%  -  N strokes"`. The `* ` is there only while `dirty()`. W and H are the drawing's page size. N is `drawing.strokes().size()`, with `1 stroke` in the singular. Separators are two spaces, a hyphen, two spaces. It does not contain the cursor position.
 
 ---
+
+### `state/background_state.hpp`
+
+`enum class JobResult { Ok, Failed, Discarded }`: how a background file job ended (`Discarded`: it worked, but the document changed meanwhile, so the result was thrown away).
+
+`class BackgroundState` (a member of `AppState`, `state.background`; pinned in memory, not copyable): which job runs (`Job::None`, `Saving`, `Opening`; `job()`, `busy()`), `usePool(WorkerPool*)`, `run(kind, work, done)` and `pump()`. `run` sends `work` to the pool and later calls `done(Outcome<R>)` on the UI thread; the job counts as running until just before `done`, so `done` may start the next one. With no pool both run at once on the calling thread. `pump()` runs the completions that are ready and returns how many.
+
+### `state/file_jobs.hpp`
+
+Free functions over `AppState` (the document operations with the slow part on a worker; see rule 18). `JobDone = std::function<void(JobResult)>`.
+
+- `bool saveFileAsync(state, path, onDone = {})`: refuses (false, notice "Still saving..." or "Still opening...", `onDone` not called) while a job runs. Otherwise takes `drawing.snapshot()`, notes the generation, sets the notice "Saving X...", and writes on the worker. The completion: on failure "Could not save X"; if the document was replaced meanwhile, "Saved X" and nothing else; otherwise `markSavedAt(snapshot revision)`, sets path and title, "Saved X". Then `onDone(Ok or Failed)`.
+- `bool saveToCurrentAsync(state, onDone = {})`: false when there is no path yet.
+- `bool openFileAsync(state, path, onDone = {})`: parses on the worker (`litepaint::loadFile`). The completion replaces the document (`adoptLoaded`, re-sync the view, "Opened X") only if the generation and the drawing's revision are those from the start; otherwise "Did not open X: the document changed while it loaded" and `Discarded`; a bad file is `Failed` ("Could not open X").
+- `void openDroppedAsync(state, paths)`: like `AppState::openDropped`: empty list gives the "not text" notice; tries the files in turn, a failure goes to the next, a discard stops, and all failing gives "None of the N dropped files could be opened".
+- `void openDroppedGuarded(state, paths)`: `guard` + `openDroppedAsync`. What the canvas and the window use for a drop.
+
+## Workers
+
+### `workers/worker_pool.hpp`
+
+Namespace `workers`; standard library only. `template<class T> using Outcome = std::expected<T, std::string>`. `runCaught(work)`: runs a callable here and turns an exception into the error. `class WorkerPool(threads = 1)`: `submit(work, done)` (`work` returns a value; runs on a pool thread, FIFO; `done(Outcome<R>)` runs on the thread that calls `drainCompletions()`), `drainCompletions()` (runs the ready completions in submission order, returns how many), `outstanding()` (submitted, completion not yet run), `setNotify(fn)` (before the first `submit`; `fn` runs on a pool thread after each completion is queued and must be thread-safe: the App passes `LiteUI::wake()`). One thread is a serial lane. The destructor finishes the running jobs, drops the jobs not started and the completions not delivered, and joins. UI thread only: `submit`, `drainCompletions`, `outstanding`, `setNotify`.
 
 ## Core: basic types
 
@@ -485,6 +511,8 @@ The picture: the page size and an ordered list of strokes, with undo and redo ke
 **`void setSize(int width, int height)`**: changes the page size (clamped) and **keeps every stroke**; strokes outside a smaller page are kept but cut off when drawn. **One undo step** (a Resize command that remembers the old size). Does nothing, with no step and no revision bump, when the size is already that. Undo and redo can change the size too, so whoever shows the page must follow it: the UI goes through `AppState::undo()` / `redo()`, which re-sync the viewport.
 
 **`bool undo()` / `bool redo()`**: return false and do nothing when `canUndo()` / `canRedo()` is false. `undo` reverts the newest step (a stroke is moved to the redo side, a Clear puts its strokes back, a Resize restores the old size); `redo` applies it again, restoring exactly what was undone. Both bump the revision on success. **The UI calls `AppState::undo()` / `redo()`, not these.**
+
+`struct DrawingSnapshot { Page page; unsigned revision; }` and `DrawingSnapshot Drawing::snapshot() const`: a copy of the strokes and page size as they are now, with the revision they had. It shares nothing with the drawing, so a worker thread can read it while the user keeps drawing; a stroke still being drawn is included. Cost: a copy of every point (about 3 ms for a million).
 
 ### `core/document/history.hpp`
 The undo and redo machinery: a `Command` per kind of edit, and the `History` that stacks them. `Drawing` is the only user; nothing outside `core/document/` creates a command.
@@ -1016,6 +1044,8 @@ Coordinates are in document units, so a save/open round trip is independent of z
 
 ---
 
+Added for background jobs (the existing functions and their results are unchanged): `struct Loaded { strokes, width, height }`; `std::optional<Loaded> parse(std::istream&)` (the whole reader, pure: an empty result means invalid, nothing else touched; `read(in, drawing)` is `parse` plus `setDocument`); `std::optional<Loaded> loadFile(path)` (`load(drawing, path)` is this plus applying it); `write(out, const DrawingSnapshot&)` and `save(const DrawingSnapshot&, path)` (the same bytes and the same atomic write as for a `Drawing`: one shared body, `detail::writeDocument` and `detail::saveAtomically`). The snapshot form and `loadFile` touch nothing shared, so they are what a worker thread runs.
+
 ## UI: conversion and widgets
 
 ### `ui/color_convert.hpp`
@@ -1265,7 +1295,7 @@ Private helpers: `panWithLeft()` (`spaceHeld_` or the current tool's `pansView()
 - **Pointer up.** Ends a pan when the same button is released, a thumb drag on the left release, and a gesture (`pointerUp` at the release position) when the same pointer releases the left button.
 - **Pointer cancel** (focus loss, the OS taking the pointer). Ends any viewport drag, and cancels the gesture if the cancelled pointer is the one in it (`Tool::cancel`: the pen keeps what it drew, a shape is discarded).
 - **Keyboard.** The canvas is focusable (a left press on it gives it focus). Space down sets `spaceHeld_`; Space up and losing focus clear it. liteui delivers key-up only to the focused view, so Space-to-pan works while the canvas has focus: not after a click on a toolbar button until the canvas is clicked again. If focus is lost while Space is held (alt-tab), pressing and releasing Space once clears it.
-- **Drag and drop.** Entering turns the highlight on when the drag carries files (`hasFiles`), leaving turns it off, dropping turns it off and calls `state.openDroppedGuarded(paths)`. The drop handler does not call `stopPropagation()`.
+- **Drag and drop.** Entering turns the highlight on when the drag carries files (`hasFiles`), leaving turns it off, dropping turns it off and calls `openDroppedGuarded(state, paths)`. The drop handler does not call `stopPropagation()`.
 - **Cursor.** A function: the closed hand during a pan, the open hand when a left drag would pan (Hand tool or Space), otherwise a crosshair (also during a thumb drag).
 
 Edge behavior worth knowing: a stroke may start or run outside the page (on the backdrop), and its points are stored but cut off when drawn. Pressing Clear in the middle of a stroke closes it in the drawing, so the rest of that gesture adds nothing (the panel's own flag is reset on release). A touch or a pen counts as the left button, and a second finger while one is drawing is ignored.
@@ -1367,7 +1397,7 @@ Window-level input that no single view owns: file drops anywhere in the window, 
 **Functions**
 
 **`inline void installWindowBindings(LiteUI& ui, AppState& state)`**
-- Details: sets the window's file-drop handler (`state.openDroppedGuarded(paths)`; a drop on the toolbars, with no highlight), the close-request handler (`state.guard([&]{ ui.forceClose(); })`, so closing a window with unsaved work asks first and closes at once when there is nothing to lose), and registers the shortcuts below. The canvas has its own drop handler that does not stop propagation, so whether a canvas drop also reaches the window handler depends on liteui's event routing; if it does, the second call only repeats the first: a clean document opens the file twice (harmless), and a dirty one replaces its waiting "Save changes?" question with an identical one, so it is asked once. The shortcuts are app-global: no focused view is needed. `state` must outlive `ui`, because the handlers keep a reference to it.
+- Details: sets the window's file-drop handler (`openDroppedGuarded(state, paths)`; a drop on the toolbars, with no highlight), the close-request handler (`state.guard([&]{ ui.forceClose(); })`, so closing a window with unsaved work asks first and closes at once when there is nothing to lose), and registers the shortcuts below. The canvas has its own drop handler that does not stop propagation, so whether a canvas drop also reaches the window handler depends on liteui's event routing; if it does, the second call only repeats the first: a clean document opens the file twice (harmless), and a dirty one replaces its waiting "Save changes?" question with an identical one, so it is asked once. The shortcuts are app-global: no focused view is needed. `state` must outlive `ui`, because the handlers keep a reference to it.
 - `window_bindings_detail::keyForLetter(char)` maps a tool's letter to liteui's `Key` (core knows the letter, liteui knows the key). Any capital `A` to `Z` works, so a new tool needs nothing here; anything else gives `Key::Unknown`. A `static_assert` checks that liteui's letter keys still run `A` to `Z` in order.
 
 | Shortcut | Action |

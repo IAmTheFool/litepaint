@@ -212,19 +212,19 @@ TEST_CASE("AppState dropped files are guarded", "[app][dirty]")
     REQUIRE(w.saveFile(path));
 
     AppState clean;
-    clean.openDroppedGuarded({path});
+    openDroppedGuarded(clean, {path});
     REQUIRE(clean.drawing.strokes().size() == 2); // nothing to lose: opened at once
     REQUIRE_FALSE(clean.dirty());
 
     AppState s;
     drawOneStroke(s);
-    s.openDroppedGuarded({path});
+    openDroppedGuarded(s, {path});
     REQUIRE(s.askingToSave());
     REQUIRE(s.drawing.strokes().size() == 1); // not opened yet
     s.cancelPending();
     REQUIRE(s.drawing.strokes().size() == 1);
 
-    s.openDroppedGuarded({path});
+    openDroppedGuarded(s, {path});
     s.proceed(); // Don't save
     REQUIRE(s.drawing.strokes().size() == 2);
     REQUIRE_FALSE(s.dirty());
@@ -444,7 +444,7 @@ TEST_CASE("AppState a dropped file sets the remembered path too", "[app][path]")
     drawOneStroke(w);
     REQUIRE(w.saveFile(path));
     AppState s;
-    s.openDroppedGuarded({path});
+    openDroppedGuarded(s, {path});
     REQUIRE(s.currentPath == path);
     std::filesystem::remove(path);
 }

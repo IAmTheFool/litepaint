@@ -96,7 +96,7 @@ endif()
 # Sources  (see docs/architecture.md)
 # ------------------------------------------------------------------------
 # Every .cpp under src/ is picked up on the next CMake configure.
-#   src/core/, src/io/ and src/state/
+#   src/core/, src/workers/, src/io/ and src/state/
 #                          ->  litepaint_core   (never includes liteui.hpp,
 #                                                shared by the app and the tests)
 #   everything else         ->  the litepaint executable (src/liteui_impl.cpp is the
@@ -106,23 +106,26 @@ file(GLOB_RECURSE LITEPAINT_ALL_SOURCES CONFIGURE_DEPENDS
      RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} src/*.cpp)
 
 set(LITEPAINT_CORE_SOURCES ${LITEPAINT_ALL_SOURCES})
-list(FILTER LITEPAINT_CORE_SOURCES INCLUDE REGEX "^src/(core|io|state)/")
+list(FILTER LITEPAINT_CORE_SOURCES INCLUDE REGEX "^src/(core|workers|io|state)/")
 
 set(LITEPAINT_APP_SOURCES ${LITEPAINT_ALL_SOURCES})
-list(FILTER LITEPAINT_APP_SOURCES EXCLUDE REGEX "^src/(core|io|state)/")
+list(FILTER LITEPAINT_APP_SOURCES EXCLUDE REGEX "^src/(core|workers|io|state)/")
 
 # `src/` is the include root: #include "ui/widgets/button.hpp".
 # Most modules are header-only. This library is STATIC while any .cpp exists
-# under src/core/, src/io/ or src/state/ (today core/viewport/view_geometry.cpp),
-# and an INTERFACE target when none does.
+# under src/core/, src/workers/, src/io/ or src/state/ (today
+# core/viewport/view_geometry.cpp), and an INTERFACE target when none does.
+# workers/ starts threads, so everything that links this library links Threads.
 if(LITEPAINT_CORE_SOURCES)
     add_library(litepaint_core STATIC ${LITEPAINT_CORE_SOURCES})
     target_include_directories(litepaint_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(litepaint_core PUBLIC Threads::Threads)
     target_link_libraries(litepaint_core PRIVATE litepaint_warnings)
     litepaint_enable_clang_tidy(litepaint_core)
 else()
     add_library(litepaint_core INTERFACE)
     target_include_directories(litepaint_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(litepaint_core INTERFACE Threads::Threads)
 endif()
 
 # ------------------------------------------------------------------------
@@ -258,8 +261,8 @@ if(LITEPAINT_TESTS)
     endfunction()
 
     # ---- litepaint_test: tests/litepainttests.cpp #includes every
-    # tests/cases/*.inc.  It covers src/core/, src/io/ and src/state/,
-    # none of which include liteui.hpp, so it links litepaint_core only: no
+    # tests/cases/*.inc.  It covers src/core/, src/workers/, src/io/ and
+    # src/state/, none of which include liteui.hpp, so it links litepaint_core only: no
     # window and no liteui implementation are built for the tests. ----
     # To add a test: create tests/cases/<name>.inc and #include it from
     # tests/litepainttests.cpp.  Nothing to change here.

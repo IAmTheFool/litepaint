@@ -1,9 +1,10 @@
-// Tests cover core/, io/ and state/ only: none of them include
+// Tests cover core/, workers/, io/ and state/ only: none of them include
 // liteui.hpp, so no window is needed. One .inc file per domain in cases/.
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -19,10 +20,13 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <typeinfo>
 
 #include "state/app_state.hpp"
+#include "state/background_state.hpp"
+#include "state/file_jobs.hpp"
 #include "state/document_session.hpp"
 #include "state/overlays.hpp"
 #include "state/pending_action.hpp"
@@ -55,6 +59,7 @@
 #include "io/file_name.hpp"
 #include "io/litepaint_file.hpp"
 #include "io/text_numbers.hpp"
+#include "workers/worker_pool.hpp"
 
 namespace
 {
@@ -78,3 +83,5 @@ bool near(float a, float b, float eps = 0.01f) { return std::fabs(a - b) <= eps;
 #include "cases/brush.inc"
 #include "cases/smoothing.inc"
 #include "cases/page.inc"
+#include "cases/workers.inc"
+#include "cases/file_jobs.inc"

@@ -29,7 +29,7 @@ src/
 │   │                 (view_geometry.hpp/.cpp)
 │   └── notice/       short-lived messages
 ├── io/               .litepaint file format, file names (core only)
-└── workers/          background threads (when needed)
+└── workers/          WorkerPool: background threads, jobs finish on the UI thread (standard library only)
 tests/                Catch2 tests, one .inc file per domain in cases/
 docs/                 this file, headers.md, testing.md, roadmap.md, file-format.md, known-issues.md
 third_party/liteui/   liteui.hpp, its CMake wrapper, vendored Wayland protocols
@@ -69,7 +69,7 @@ All state is in one `AppState`, which is made of parts that each own one kind of
 
 ## Rules
 
-1. Dependencies point one way: `main → app → ui → state → core`. `io` depends on `core` only; `state` may use `io`; `workers` (when they exist) depend on `core` only. `core/`, `io/` and `state/` never include `liteui.hpp`. A file in a layer includes only layers below it (and its own), and `tests/cases/layering.inc` fails the build's tests if one does not.
+1. Dependencies point one way: `main → app → ui → state → core`. `io` and `workers` depend on `core` only and not on each other; `state` may use both (it is where a job such as "write this file" is put together from them); `ui` and `app` may use them too. `workers` never includes `liteui.hpp` either. `core/`, `workers/`, `io/` and `state/` never include `liteui.hpp`. A file in a layer includes only layers below it (and its own), and `tests/cases/layering.inc` fails the build's tests if one does not.
 2. `core/` and `io/` never include `liteui.hpp`, so they stay testable without a window.
 3. Organize by domain (`core/viewport/`, `core/document/`), not by type. No `utils/` folder.
 4. One `AppState`, one `App`. Panels receive state by reference and never own global state.
@@ -87,6 +87,8 @@ All state is in one `AppState`, which is made of parts that each own one kind of
 16. **Changing the file format** means raising `kCurrentVersion` (now 3, so the next change writes `LITEPAINT4`), adding a line for the new version to `detail::featuresOf` and nothing else to the versions before it, keeping the reader for every older version, and updating `file-format.md` and its golden tests in the same change. Never write "is this the current version" in the reader: it is how an old file gets read as a new one when the current version moves on. The writer is atomic (temporary file, then rename) and writes numbers that read back exactly. **Numbers in files go through `io/text_numbers.hpp`** (`std::to_chars` / `std::from_chars`), never through `<<` and `>>`, which follow the stream's locale. The reader is strict, and the file must be exactly what its counts say (see `file-format.md`); a file is either refused with the open document untouched, or read into a drawing that writes and reads back unchanged.
 17. **Every edit of the document is a command.** An edit is a `Command` (`core/document/history.hpp`: `apply()` and `revert()`), run through `Drawing`, and one user action is one undo step: a stroke (pen: recorded when it ends), a shape, Clear, a page-size change. A command owns what it removed (it moves strokes, never copies them), and `revert()` must leave the page exactly as it was. A new kind of edit adds a command and a named operation on `Drawing`; it never reaches around the history. Any edit discards the redo steps, and `History` keeps at most `History::kMaxSteps` (1000) undo steps, dropping the oldest. Replacing the whole document (New, Open: `setDocument`, `reset`, `setStrokes`) starts a fresh history: the loaded picture is the starting point, not a series of steps. `Drawing` owns its commands, so it moves but cannot be copied.
 
+18. **Background work.** A worker thread never touches the document, the view, the notice or any `AppState` part. It is handed a copy (`Drawing::snapshot()`, a path) and returns a value; everything that uses the result runs as a *completion* on the UI thread, when the App's wake handler calls `state.background.pump()`. A completion first checks that the document is still the one the job was started for (`DocumentSession::generation()`, `Drawing::revision()`): a save marks the *snapshot's* revision as saved (`markSavedAt`), so edits made meanwhile stay unsaved, and an open whose document changed meanwhile is discarded (`JobResult::Discarded`), never written over the user's work. One file job runs at a time (`BackgroundState`). The "Save changes?" flow continues only from the completion of a save that succeeded. `App` declares its `WorkerPool` **last**, so it is joined first: liteui requires every thread that can call `wake()` to be gone before the window is destroyed. With no pool installed (the unit tests) a job runs to the end inside the call, which is how the async operations are checked against the plain ones.
+
 ## Adding things
 
 | To add | Where | Also |
@@ -103,7 +105,7 @@ All state is in one `AppState`, which is made of parts that each own one kind of
 | A file command | `src/ui/file_commands.hpp` | the button, the shortcut and the dialog call it |
 | A shortcut | `src/ui/window_bindings.hpp` | ignore it while a popup or dialog with text fields is open if it is a plain letter |
 | Settings / file I/O | `src/io/` | depends on `core/` only; see rule 16 for the file format |
-| Background work | `src/workers/` | depends on `core/` only |
+| Background work | the generic machinery in `src/workers/`; the job itself (what to run, what to do with the result) in `src/state/` (see `state/file_jobs.hpp`) | rule 18; cases in `tests/cases/workers.inc` and `file_jobs.inc`, and run them under ThreadSanitizer |
 
 Free functions defined in a header must be `inline`.
 

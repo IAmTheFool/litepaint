@@ -21,6 +21,15 @@ inline constexpr int kMaxPageSize = 8192;
 // can make real transparency.
 inline constexpr Rgba8 kPageColor{255, 255, 255, 255};
 
+// The picture as it was at one moment: the strokes, the page size and the
+// revision they had. A plain value that owns everything it holds, so a worker
+// thread can read it while the user keeps drawing (see Drawing::snapshot).
+struct DrawingSnapshot
+{
+    Page page;
+    unsigned revision = 0;
+};
+
 // The picture: an ordered list of strokes, a page size and the history of the
 // edits made to them.
 //
@@ -47,6 +56,13 @@ public:
     bool strokeOpen() const { return open_; }
     bool canUndo() const { return !open_ && history_.canUndo(); }
     bool canRedo() const { return !open_ && history_.canRedo(); }
+
+    // A copy of the picture right now, for work on another thread (saving).
+    // The copy shares nothing with the drawing, and `revision` says which state
+    // it is, so whoever uses it can tell later whether the drawing moved on. A
+    // stroke still being drawn is included, as it is on the page. Costs a copy
+    // of every point: far less than writing them out (about 3 ms for a million).
+    DrawingSnapshot snapshot() const { return DrawingSnapshot{page_, revision_}; }
 
     // Starts a new stroke at `p`. A new stroke discards the redo history. The
     // stroke is on the page at once (so it shows while it is drawn) but is not

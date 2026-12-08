@@ -2,6 +2,7 @@
 #include <cstdint>
 #include "liteui.hpp"
 #include "state/app_state.hpp"
+#include "state/file_jobs.hpp"
 #include "core/tools/tool.hpp"
 #include "ui/panels/canvas_paint.hpp"
 
@@ -133,7 +134,7 @@ public:
         canvas_.onDrop = [this](DropEvent& e)
         {
             setDropHover(false);
-            state_.openDroppedGuarded(e.paths);
+            openDroppedGuarded(state_, e.paths);
         };
     }
     CanvasPanel(const CanvasPanel&) = delete;

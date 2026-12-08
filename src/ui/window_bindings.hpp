@@ -3,6 +3,7 @@
 #include <vector>
 #include "liteui.hpp"
 #include "state/app_state.hpp"
+#include "state/file_jobs.hpp"
 #include "ui/widgets/menu_model.hpp"
 #include "ui/widgets/menubar.hpp"
 
@@ -14,7 +15,7 @@ inline void installWindowBindings(LiteUI& ui, AppState& state, const std::vector
                                   std::shared_ptr<MenuState> menuState)
 {
     // A drop on the toolbars: same result as on the canvas, no highlight.
-    ui.setFileDropHandler([&state](DropEvent& e) { state.openDroppedGuarded(e.paths); });
+    ui.setFileDropHandler([&state](DropEvent& e) { openDroppedGuarded(state, e.paths); });
 
     // Closing the window with unsaved work asks first. forceClose() is what
     // actually closes; the guard calls it at once when nothing is unsaved.

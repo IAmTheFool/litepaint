@@ -4,6 +4,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "state/background_state.hpp"
 #include "state/document_session.hpp"
 #include "state/overlays.hpp"
 #include "state/pending_action.hpp"
@@ -22,6 +23,8 @@
 //   ToolState        brush, tools, active tool, recent colors
 //   UiState          the notice, dialogs that are open, the hover position
 //   PendingAction    an action waiting for the "Save changes?" answer
+//   BackgroundState  the file job running on a worker thread, if any (a member,
+//                    `background`, not a base: its few names are not the state's)
 //
 // AppState derives from the first three so `state.drawing`, `state.brush`,
 // `state.notice` and so on stay as they are; PendingAction is a private member
@@ -30,6 +33,7 @@
 struct AppState : DocumentSession, ToolState, UiState
 {
     Viewport viewport{kPageW, kPageH};
+    BackgroundState background;
 
     // The document point under the pointer (meaningful only if hoverValid()).
     Point hoverDoc() const { return viewport.toDoc(hoverX(), hoverY()); }
@@ -96,6 +100,9 @@ struct AppState : DocumentSession, ToolState, UiState
     }
 
     // ---- file operations: the session's, plus the view and a message ----
+    // These run on the calling thread. The UI uses the ones in state/file_jobs.hpp
+    // (same results, the slow part on a worker); these stay for code that wants
+    // the answer at once, and they are what the background ones are checked against.
 
     // A new empty page. Callers go through guard() first when it may discard work.
     void newDocument(int width, int height)
@@ -136,12 +143,6 @@ struct AppState : DocumentSession, ToolState, UiState
         if (currentPath.empty())
             return false;
         return saveFile(currentPath);
-    }
-
-    // A drop from the window: asks first when there is unsaved work.
-    void openDroppedGuarded(const std::vector<std::string>& paths)
-    {
-        guard([this, paths] { openDropped(paths); });
     }
 
     // Paths from a file drop (an empty list means text was dropped instead).

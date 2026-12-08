@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <istream>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -76,20 +77,20 @@ inline int versionOf(std::string_view magic)
     }
     return version;
 }
-} // namespace detail
 
-inline void write(std::ostream& out, const Drawing& drawing)
+// Writes the whole document: the one body behind every write().
+inline void writeDocument(std::ostream& out, int width, int height, const std::vector<Stroke>& strokes)
 {
-    out.write(detail::kMagicPrefix.data(), static_cast<std::streamsize>(detail::kMagicPrefix.size()));
+    out.write(kMagicPrefix.data(), static_cast<std::streamsize>(kMagicPrefix.size()));
     textnum::putInt(out, kCurrentVersion);
     out.put('\n');
-    textnum::putInt(out, drawing.width());
+    textnum::putInt(out, width);
     out.put(' ');
-    textnum::putInt(out, drawing.height());
+    textnum::putInt(out, height);
     out.put('\n');
-    textnum::putSize(out, drawing.strokes().size());
+    textnum::putSize(out, strokes.size());
     out.put('\n');
-    for (const Stroke& s : drawing.strokes())
+    for (const Stroke& s : strokes)
     {
         textnum::putInt(out, static_cast<int>(s.mode));
         for (const int channel : {s.color.r, s.color.g, s.color.b, s.color.a})
@@ -111,37 +112,59 @@ inline void write(std::ostream& out, const Drawing& drawing)
         }
     }
 }
+} // namespace detail
 
-// Replaces `drawing` (strokes and page size) only if the whole stream parses.
+// A drawing, or a snapshot of one (what a worker thread writes, see
+// Drawing::snapshot): the same bytes either way.
+inline void write(std::ostream& out, const Drawing& drawing)
+{
+    detail::writeDocument(out, drawing.width(), drawing.height(), drawing.strokes());
+}
+inline void write(std::ostream& out, const DrawingSnapshot& snapshot)
+{
+    detail::writeDocument(out, snapshot.page.width, snapshot.page.height, snapshot.page.strokes);
+}
+
+// A document read from a stream, not yet in any drawing.
+struct Loaded
+{
+    std::vector<Stroke> strokes;
+    int width = 0;
+    int height = 0;
+};
+
+// Reads a whole document, or nothing: an empty result means the stream is not a
+// valid file, and nothing else is touched. Pure (no drawing, no globals), so it
+// can run on a worker thread; the caller applies the result on the UI thread.
 // Numbers are read strictly (see textnum::TokenReader), and the file must be
 // exactly what its counts say: it cannot stop inside its last number, and
 // nothing but whitespace may follow the last stroke. (A count that is too small
 // or a missing word would otherwise open as a smaller picture, and saving it
 // would replace the original.)
-inline bool read(std::istream& in, Drawing& drawing)
+inline std::optional<Loaded> parse(std::istream& in)
 {
     textnum::TokenReader tokens(in);
 
     std::string_view magic;
     if (!tokens.next(magic))
-        return false;
+        return std::nullopt;
     const int version = detail::versionOf(magic);
     if (version < kOldestVersion || version > kCurrentVersion)
-        return false; // not a LitePaint file, or one from a newer LitePaint
+        return std::nullopt; // not a LitePaint file, or one from a newer LitePaint
     const detail::Features features = detail::featuresOf(version);
 
     int pageW = static_cast<int>(kPageW), pageH = static_cast<int>(kPageH); // what version 1 means
     if (features.pageSize)
     {
         if (!tokens.readInt(pageW) || !tokens.readInt(pageH))
-            return false;
+            return std::nullopt;
         if (pageW < kMinPageSize || pageW > kMaxPageSize || pageH < kMinPageSize || pageH > kMaxPageSize)
-            return false;
+            return std::nullopt;
     }
 
     size_t strokeCount = 0;
     if (!tokens.readSize(strokeCount))
-        return false;
+        return std::nullopt;
 
     std::vector<Stroke> loaded;
     // Don't trust the count for a huge up-front allocation.
@@ -153,12 +176,12 @@ inline bool read(std::istream& in, Drawing& drawing)
         float width = 1.0f;
         size_t pointCount = 0;
         if (features.strokeMode && !tokens.readInt(mode))
-            return false;
+            return std::nullopt;
         if (mode != static_cast<int>(StrokeMode::Normal) && mode != static_cast<int>(StrokeMode::Erase))
-            return false; // a mode this version does not know: refuse, never guess
+            return std::nullopt; // a mode this version does not know: refuse, never guess
         if (!tokens.readInt(r) || !tokens.readInt(g) || !tokens.readInt(b) || !tokens.readInt(a) ||
             !tokens.readFloat(width) || !tokens.readSize(pointCount))
-            return false;
+            return std::nullopt;
 
         Stroke s;
         s.mode = static_cast<StrokeMode>(mode);
@@ -172,7 +195,7 @@ inline bool read(std::istream& in, Drawing& drawing)
         {
             Point p;
             if (!tokens.readFloat(p.x) || !tokens.readFloat(p.y))
-                return false;
+                return std::nullopt;
             s.pts.push_back(p);
         }
         loaded.push_back(std::move(s));
@@ -181,23 +204,34 @@ inline bool read(std::istream& in, Drawing& drawing)
     // A file cut off inside its last number would still read as a number, and
     // more data than the counts allow means a count is wrong.
     if (!tokens.lastTokenTerminated() || !tokens.atEnd())
-        return false;
+        return std::nullopt;
 
-    drawing.setDocument(std::move(loaded), pageW, pageH);
+    return Loaded{std::move(loaded), pageW, pageH};
+}
+
+// Replaces `drawing` (strokes and page size) only if the whole stream parses.
+inline bool read(std::istream& in, Drawing& drawing)
+{
+    std::optional<Loaded> loaded = parse(in);
+    if (!loaded)
+        return false;
+    drawing.setDocument(std::move(loaded->strokes), loaded->width, loaded->height);
     return true;
 }
 
-// Writes to "<path>.tmp" and renames it over `path`, so a failed or interrupted
-// save never leaves a half-written file where the old one was. False if the
-// file could not be written (the old file, if any, is untouched).
-inline bool save(const Drawing& drawing, const std::string& path)
+namespace detail
+{
+// Writes to "<path>.tmp" and renames it over `path`; `writeTo(ostream&)` makes
+// the bytes. Shared by every save() so they cannot drift apart.
+template <class WriteTo>
+bool saveAtomically(const std::string& path, WriteTo writeTo)
 {
     const std::string tmp = path + ".tmp";
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         if (!out)
             return false;
-        write(out, drawing);
+        writeTo(out);
         out.flush();
         if (!out)
         {
@@ -217,12 +251,37 @@ inline bool save(const Drawing& drawing, const std::string& path)
     }
     return true;
 }
+} // namespace detail
 
-inline bool load(Drawing& drawing, const std::string& path)
+// Writes to "<path>.tmp" and renames it over `path`, so a failed or interrupted
+// save never leaves a half-written file where the old one was. False if the
+// file could not be written (the old file, if any, is untouched). The snapshot
+// form touches nothing shared, so it is the one a worker thread runs.
+inline bool save(const Drawing& drawing, const std::string& path)
+{
+    return detail::saveAtomically(path, [&](std::ostream& out) { write(out, drawing); });
+}
+inline bool save(const DrawingSnapshot& snapshot, const std::string& path)
+{
+    return detail::saveAtomically(path, [&](std::ostream& out) { write(out, snapshot); });
+}
+
+// Reads the file at `path`, or nothing when it is missing or not a valid file.
+// Pure like parse(): safe on a worker thread.
+inline std::optional<Loaded> loadFile(const std::string& path)
 {
     std::ifstream in(path, std::ios::binary);
     if (!in)
+        return std::nullopt;
+    return parse(in);
+}
+
+inline bool load(Drawing& drawing, const std::string& path)
+{
+    std::optional<Loaded> loaded = loadFile(path);
+    if (!loaded)
         return false;
-    return read(in, drawing);
+    drawing.setDocument(std::move(loaded->strokes), loaded->width, loaded->height);
+    return true;
 }
 } // namespace litepaint
