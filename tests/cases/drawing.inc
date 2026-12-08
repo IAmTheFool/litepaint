@@ -276,12 +276,15 @@ TEST_CASE("Drawing: once all is reported a later box does not narrow it", "[draw
 TEST_CASE("pointsBounds covers the points from `first` and nothing before", "[drawing][changed]")
 {
     const std::vector<Point> pts{{-100, -100}, {10, 20}, {30, 5}};
-    const auto b = pointsBounds(pts, 1, 1.0f);
-    REQUIRE(b.has_value());
-    REQUIRE(b->x0 == 9.0f);
-    REQUIRE(b->y0 == 4.0f);
-    REQUIRE(b->x1 == 31.0f);
-    REQUIRE(b->y1 == 21.0f);
+    const auto got = pointsBounds(pts, 1, 1.0f);
+    REQUIRE(got.has_value());
+    // value_or, not -> or value(): clang-tidy can't see that REQUIRE stops the
+    // test on failure, so it flags both (bugprone-unchecked-optional-access).
+    const Bounds b = got.value_or(Bounds{});
+    REQUIRE(b.x0 == 9.0f);
+    REQUIRE(b.y0 == 4.0f);
+    REQUIRE(b.x1 == 31.0f);
+    REQUIRE(b.y1 == 21.0f);
     REQUIRE_FALSE(pointsBounds(pts, 3, 1.0f).has_value());
     REQUIRE_FALSE(pointsBounds({}, 0, 1.0f).has_value());
 }

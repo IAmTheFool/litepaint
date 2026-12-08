@@ -16,15 +16,17 @@ struct Bounds
 // control points, so this also bounds a smoothed path through them.
 inline std::optional<Bounds> pointsBounds(const std::vector<Point>& pts, std::size_t first, float margin)
 {
-    if (first >= pts.size())
+    const std::size_t n = pts.size();
+    if (first >= n)
         return std::nullopt;
-    Bounds b{pts[first].x, pts[first].y, pts[first].x, pts[first].y};
-    for (std::size_t i = first + 1; i < pts.size(); ++i)
+    auto it = pts.end() - static_cast<std::ptrdiff_t>(n - first);
+    Bounds b{it->x, it->y, it->x, it->y};
+    for (++it; it != pts.end(); ++it)
     {
-        b.x0 = std::min(b.x0, pts[i].x);
-        b.y0 = std::min(b.y0, pts[i].y);
-        b.x1 = std::max(b.x1, pts[i].x);
-        b.y1 = std::max(b.y1, pts[i].y);
+        b.x0 = std::min(b.x0, it->x);
+        b.y0 = std::min(b.y0, it->y);
+        b.x1 = std::max(b.x1, it->x);
+        b.y1 = std::max(b.y1, it->y);
     }
     b.x0 -= margin;
     b.y0 -= margin;
