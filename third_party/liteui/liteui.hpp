@@ -41,6 +41,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -760,9 +761,14 @@ struct DirtyRect {
 //
 // setNotify's callback runs on the invalidating thread, after the lock is
 // released; LiteUI::wake() is the intended callback (it is the one call that
-// is safe off the UI thread). Without a notify callback the damage is picked
-// up at the next poll/repaint for any reason, so the app must wake the loop
-// itself. Damage from several calls between two polls is merged into ONE
+// is safe off the UI thread). You do NOT have to set it: when a view carrying
+// this damage (Canvas::damage / View::canvasDamage) is in the tree, LiteUI
+// wires the wake itself and unwires it again when the window is destroyed. A
+// notify you set yourself is left alone. A damage that no view carries has no
+// notify, and is only picked up at the next poll/repaint for any reason.
+//
+// If the object holding the shared_ptr can be assigned as a whole, hold a
+// DamageHandle (below) instead, or the canvas ends up listening to a stale one. Damage from several calls between two polls is merged into ONE
 // bounding rectangle, so scattered tiles repaint the box around them.
 class CanvasDamage {
 public:
@@ -811,10 +817,32 @@ public:
   }
   // Called after every invalidation, on the invalidating thread. Set it before
   // starting the threads that invalidate (it is locked, but a callback that
-  // captures a LiteUI must not outlive it: join the workers first).
+  // captures a LiteUI must not outlive it: join the workers first). Optional:
+  // see the class comment.
   void setNotify(std::function<void()> fn) {
     std::lock_guard<std::mutex> lk(m_);
     notify_ = std::move(fn);
+    owner_ = nullptr;
+  }
+
+  // Library-internal: LiteUI installs its wake as the notify, unless the app set
+  // one. Returns true if it bound now (false: already bound by `owner`, or the
+  // app's own notify is in place). unbindWake() removes it again, and only if
+  // `owner` is the one that bound it.
+  bool bindWake(const void *owner, std::function<void()> fn) {
+    std::lock_guard<std::mutex> lk(m_);
+    if (notify_)
+      return false;
+    notify_ = std::move(fn);
+    owner_ = owner;
+    return true;
+  }
+  void unbindWake(const void *owner) {
+    std::lock_guard<std::mutex> lk(m_);
+    if (owner_ == owner) {
+      notify_ = nullptr;
+      owner_ = nullptr;
+    }
   }
 
   struct Pending {
@@ -836,6 +864,44 @@ private:
   bool any_ = false, full_ = false;
   DirtyRect rect_;
   std::function<void()> notify_;
+  const void *owner_ = nullptr; // the LiteUI that bound notify_ (bindWake)
+};
+
+// A CanvasDamage that belongs to the OBJECT holding it, not to that object's
+// value. Use it as a member instead of a bare std::shared_ptr<CanvasDamage>
+// whenever the struct that holds it can be assigned as a whole.
+//
+// Why: a canvas keeps its shared_ptr<CanvasDamage> (Canvas::damage /
+// View::canvasDamage) for as long as it lives. If that pointer is a plain
+// member of a state struct, `state.strip = std::move(next)` swaps in next's own,
+// brand-new CanvasDamage, and every later invalidate() goes to an object no
+// canvas drains: the data changes, the canvas never repaints again.
+//
+// DamageHandle keeps its CanvasDamage across that. Copying or moving the holder
+// gives the new object its own fresh handle, and assigning one over another
+// leaves the target's handle untouched, so the canvas keeps hearing from it.
+//
+//   struct Strip { DamageHandle damage; std::vector<Item> items; ... };
+//   canvas.canvasDamage = strip.damage.shared();
+//   strip = std::move(next);          // items replaced, handle kept
+//   strip.damage->invalidateAll();    // still reaches the canvas
+//
+// The handle is created once and never rebound, so reading it from any thread
+// is safe; CanvasDamage is thread safe on its own.
+class DamageHandle {
+public:
+  DamageHandle() : d_(std::make_shared<CanvasDamage>()) {}
+  DamageHandle(const DamageHandle &) : DamageHandle() {} // its own, not shared
+  DamageHandle(DamageHandle &&) : DamageHandle() {}
+  DamageHandle &operator=(const DamageHandle &) { return *this; } // keeps its own
+  DamageHandle &operator=(DamageHandle &&) { return *this; }
+
+  CanvasDamage *operator->() const { return d_.get(); }
+  // What a canvas takes: Canvas::damage / View::canvasDamage.
+  const std::shared_ptr<CanvasDamage> &shared() const { return d_; }
+
+private:
+  std::shared_ptr<CanvasDamage> d_;
 };
 
 // ---- Pixel formats (storage description only) ---------------------------
@@ -2959,6 +3025,13 @@ public:
   void wake();
   // Handler run on the UI thread once per coalesced wake, before the repaint.
   void setWakeHandler(std::function<void()> fn);
+  // Handler run on the UI thread at the start of EVERY poll of the dynamic
+  // sources: after each dispatched event, each interval tick and each wake,
+  // once per pass and before any source or canvas damage is read. This is the
+  // place for per-frame app work (collect finished background jobs, run a
+  // deferred recompute): anything it invalidates is drained in the same pass.
+  // Keep it cheap and idempotent; it runs as often as the sources do.
+  void setPollHandler(std::function<void()> fn);
 
   // Device pixels per logical unit of this window: 1.0 on a 96-dpi display,
   // 2.0 on a 200% one, fractional values (1.25, 1.5, ...) are common. Layout,
@@ -3157,73 +3230,6 @@ inline KeyModifiers currentModifiers() {
             (GetKeyState(VK_RWIN) & 0x8000) != 0;
   return m;
 }
-#endif
-
-// ---- optional frame profiler ------------------------------------------
-// Compile with -DLITEUI_PROFILE to print, once per second on stderr, how
-// long each stage of interaction/painting takes (avg and worst case, in
-// ms, plus how many times it ran that second). Compiled out entirely
-// otherwise — LITEUI_PROF_START/ADD expand to nothing. Stages nest: e.g.
-// `build` (all of WM_PAINT's drawing) contains `canvas` and `blit`.
-#ifdef LITEUI_PROFILE
-#include <chrono>
-namespace liteui_prof {
-struct Stat {
-  double sum = 0, worst = 0;
-  int n = 0;
-  void add(double ms) {
-    sum += ms;
-    if (ms > worst)
-      worst = ms;
-    ++n;
-  }
-  double avg() const { return n ? sum / n : 0.0; }
-};
-struct Report {
-  Stat move, build, endDraw, canvas, blit, recompute, appPaint;
-  std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
-  void flushIfDue() {
-    auto now = std::chrono::steady_clock::now();
-    if (now - last < std::chrono::seconds(1))
-      return;
-    auto line = [](const char *name, const Stat &s) {
-      if (s.n)
-        std::fprintf(stderr, "  %-9s x%-4d avg %6.2f ms  worst %6.2f ms\n",
-                     name, s.n, s.avg(), s.worst);
-    };
-    if (move.n || build.n) {
-      std::fprintf(stderr, "[liteui profile]\n");
-      line("mouse", move);
-      line("recompute", recompute);
-      line("build", build);
-      line("canvas", canvas);
-      line("appPaint", appPaint);
-      line("blit", blit);
-      line("EndDraw", endDraw);
-    }
-    move = build = endDraw = canvas = blit = recompute = appPaint = Stat{};
-    last = now;
-  }
-};
-inline Report &report() {
-  static Report r;
-  return r;
-}
-inline double msSince(std::chrono::steady_clock::time_point t) {
-  return std::chrono::duration<double, std::milli>(
-             std::chrono::steady_clock::now() - t)
-      .count();
-}
-} // namespace liteui_prof
-#define LITEUI_PROF_START(var) auto var = std::chrono::steady_clock::now()
-#define LITEUI_PROF_ADD(stat, var)                                             \
-  do {                                                                         \
-    liteui_prof::report().stat.add(liteui_prof::msSince(var));                 \
-    liteui_prof::report().flushIfDue();                                        \
-  } while (0)
-#else
-#define LITEUI_PROF_START(var) ((void)0)
-#define LITEUI_PROF_ADD(stat, var) ((void)0)
 #endif
 
 // ======================= File / folder pickers =======================
@@ -15880,6 +15886,11 @@ private:
   static inline LiteUIImpl *activeInstance_ = nullptr;
 
   std::function<void()> wakeHandler_; // see setWakeHandler
+  std::function<void()> pollHandler_; // see setPollHandler
+  // The thread that built the window is the UI thread (it runs the loop).
+  const std::thread::id uiThread_ = std::this_thread::get_id();
+  // Damage handles whose notify this window installed (see bindDamage).
+  std::vector<std::weak_ptr<CanvasDamage>> boundDamage_;
   std::function<void()> scaleChanged_; // see setScaleChangedHandler
   std::function<void()> onCloseRequest_;
   void handleCloseRequested() {
@@ -16308,6 +16319,18 @@ private:
   // after a click is dispatched, since the handler may have mutated the
   // plain variables these sources read from. Returns whether anything
   // changed, so the caller knows whether to relayout/repaint.
+  // Makes an invalidate() from another thread wake this window. On the UI
+  // thread itself it does nothing: the poll that follows every event, interval
+  // and wake picks the damage up anyway, so a wake would only cost a second
+  // pass. Idempotent; a notify the app set on the handle is kept.
+  void bindDamage(const std::shared_ptr<CanvasDamage> &d) {
+    if (d->bindWake(this, [this] {
+          if (std::this_thread::get_id() != uiThread_)
+            wake();
+        }))
+      boundDamage_.push_back(d);
+  }
+
   bool checkForUpdates(View &v) {
     bool changed = false;
 
@@ -16540,6 +16563,7 @@ private:
       changed = true;
     }
     if (v.canvasDamage) {
+      bindDamage(v.canvasDamage);
       // Drain what worker threads reported since the last poll. Merged into
       // the node (not the handle) so it survives until a repaint actually
       // runs, e.g. when the frame is skipped because the buffer is busy.
@@ -16632,6 +16656,8 @@ private:
   bool pollAndRelayout() {
     if (!hasRoot_)
       return false;
+    if (pollHandler_)
+      pollHandler_(); // before any source is read: see setPollHandler
     structureChanged_ = false;
     pendingFocusRequest_ = nullptr;
     cursorDirty_ = false;
@@ -16814,6 +16840,9 @@ public:
   // the UI thread before the first wake().
   void setWakeHandler(std::function<void()> fn) {
     wakeHandler_ = std::move(fn);
+  }
+  void setPollHandler(std::function<void()> fn) {
+    pollHandler_ = std::move(fn);
   }
   float contentScale() const { return scale_; }
   void setScaleChangedHandler(std::function<void()> fn) {
@@ -17736,19 +17765,15 @@ private:
       bool recreate = false;
       if (self) {
         self->ensureRenderTarget();
-        LITEUI_PROF_START(profBuild);
         self->renderTarget_->BeginDraw();
         self->renderTarget_->Clear(toD2DColor(self->windowBg_));
         self->paintRoot(self->renderTarget_);
         self->paintTooltip(self->renderTarget_);
-        LITEUI_PROF_ADD(build, profBuild);
-        LITEUI_PROF_START(profEnd);
         HRESULT hr = self->renderTarget_->EndDraw();
         // Hand the finished frame to the display (vsync'd). Skipped when
         // drawing already failed or a canvas reported device loss.
         if (SUCCEEDED(hr) && !self->deviceLost_)
           hr = self->swapChain_->Present(1, 0);
-        LITEUI_PROF_ADD(endDraw, profEnd);
         // The GPU/driver went away (reset, removal, TDR): drop every device
         // object — canvas textures included — and rebuild on the next
         // paint, which we request below once EndPaint has run.
@@ -17849,7 +17874,6 @@ private:
     // this costs nothing on ordinary hover.
     case WM_MOUSEMOVE: {
       if (self) {
-        LITEUI_PROF_START(profMove);
         float x = self->mouseX(lp);
         float y = self->mouseY(lp);
         bool changed = self->updateScrollDrag(x, y);
@@ -17865,7 +17889,6 @@ private:
         }
         if (changed && self->hwnd_)
           InvalidateRect(self->hwnd_, nullptr, FALSE);
-        LITEUI_PROF_ADD(move, profMove);
       }
       return 0;
     }
@@ -18365,7 +18388,6 @@ private:
     if (!v.computed.canvasBitmap)
       return;
     if (v.computed.canvasNeedsRedraw && v.onPaint) {
-      LITEUI_PROF_START(profCanvas);
       // Retained canvas with damage: repaint only that box (see
       // liteui_canvas_damage::plan); anything else repaints everything.
       const D2D1_SIZE_U bmpPx = v.computed.canvasBitmap->GetPixelSize();
@@ -18422,7 +18444,6 @@ private:
       v.computed.canvasNeedsRedraw = false;
       v.computed.canvasFullRepaint = false;
       v.computed.canvasDamageRect = DirtyRect{};
-      LITEUI_PROF_ADD(canvas, profCanvas);
     }
   }
 
@@ -18435,7 +18456,6 @@ private:
     ID2D1Bitmap1 *bmp = v.computed.canvasBitmap;
     if (!bmp)
       return;
-    LITEUI_PROF_START(profBlit);
     const EdgeInsets &pad =
         resolveDynamic(v.style.padding, v.computed.resolvedPadding);
     float x = v.computed.x + pad.left;
@@ -18448,7 +18468,6 @@ private:
     rt->SetTransform(D2D1::Matrix3x2F::Identity());
     rt->DrawBitmap(bmp, D2D1::RectF(l, t, l + px.width / scale_,
                                     t + px.height / scale_));
-    LITEUI_PROF_ADD(blit, profBlit);
   }
 
   // `clip` is the accumulated visible region from scrollable ancestors.
@@ -21559,6 +21578,9 @@ inline LiteUIImpl::LiteUIImpl(const std::string &title, int w, int h,
 
 // Out-of-line destructor definition.
 inline LiteUIImpl::~LiteUIImpl() {
+  for (auto &w : boundDamage_) // no worker may wake a window that is gone
+    if (auto d = w.lock())
+      d->unbindWake(this);
   if (activeInstance_ == this)
     activeInstance_ = nullptr;
   if (hasRoot_)
@@ -22307,6 +22329,8 @@ inline void LiteUIImpl::setRoot(View view) {
   // — so a Text with only `source` set isn't blank, and anything whose
   // source depends on state the pass above just populated computes
   // correctly instead of against stale zeros.
+  if (pollHandler_)
+    pollHandler_();
   checkForUpdates(root_);
   // Second pass: applies whatever checkForUpdates just wrote (e.g. the
   // now-correct style.left from positionSource) to the actual layout
@@ -22660,6 +22684,9 @@ void LiteUI::setScaleChangedHandler(std::function<void()> fn) {
 }
 void LiteUI::setFileDropHandler(std::function<void(DropEvent &)> fn) {
   p_->setFileDropHandler(std::move(fn));
+}
+void LiteUI::setPollHandler(std::function<void()> fn) {
+  p_->setPollHandler(std::move(fn));
 }
 void LiteUI::setWakeHandler(std::function<void()> fn) {
   p_->setWakeHandler(std::move(fn));
