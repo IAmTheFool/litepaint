@@ -84,7 +84,7 @@ TEST_CASE("smoothPath curves a gentle freehand stroke", "[smoothing]")
 {
     std::vector<Point> pts;
     for (int i = 0; i <= 10; ++i)
-        pts.push_back(Point{static_cast<float>(i * 8), 20.0f * std::sin(i * 0.3f)});
+        pts.push_back(Point{static_cast<float>(i * 8), 20.0f * std::sin(static_cast<float>(i) * 0.3f)});
     const PathLog log = smooth(pts);
     REQUIRE(log.count(PathLog::Op::Move) == 1);
     REQUIRE(log.count(PathLog::Op::Quad) == pts.size() - 2); // every interior point is a control point
@@ -151,7 +151,7 @@ TEST_CASE("smoothPath never leaves the bounding box of the points", "[smoothing]
 {
     std::vector<Point> pts;
     for (int i = 0; i < 40; ++i)
-        pts.push_back(Point{i * 3.0f, 30.0f + 25.0f * std::sin(i * 0.5f)});
+        pts.push_back(Point{static_cast<float>(i) * 3.0f, 30.0f + 25.0f * std::sin(static_cast<float>(i) * 0.5f)});
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
     for (const Point& p : pts)
     {

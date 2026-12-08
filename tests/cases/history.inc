@@ -22,7 +22,7 @@ TEST_CASE("Drawing clear can be undone and redone, and keeps the stroke order", 
     REQUIRE(d.undo());
     REQUIRE(d.strokes().size() == 3);
     for (int i = 0; i < 3; ++i)
-        REQUIRE(d.strokes()[i].pts[0].x == static_cast<float>(i));
+        REQUIRE(d.strokes()[static_cast<size_t>(i)].pts[0].x == static_cast<float>(i));
 
     REQUIRE(d.redo());
     REQUIRE(d.strokes().empty());

@@ -49,7 +49,7 @@
       "displayName": "MSVC Debug + AddressSanitizer",
       "inherits": "msvc-debug",
       "binaryDir": "${sourceDir}/build/debug-asan",
-      "cacheVariables": { "LITEROOM_SANITIZE": "ON" }
+      "cacheVariables": { "LITEPAINT_SANITIZE": "ON" }
     },
     {
       "name": "linux-base",
@@ -94,11 +94,18 @@
       "cacheVariables": { "LITEUI_PROFILE": "ON" }
     },
     {
+      "name": "gcc-release-strict",
+      "displayName": "GCC Release, warnings as errors",
+      "inherits": "gcc-release",
+      "binaryDir": "${sourceDir}/build/release-strict",
+      "cacheVariables": { "LITEPAINT_WERROR": "ON" }
+    },
+    {
       "name": "gcc-debug-asan",
       "displayName": "GCC Debug + AddressSanitizer",
       "inherits": "gcc-debug",
       "binaryDir": "${sourceDir}/build/debug-asan",
-      "cacheVariables": { "LITEROOM_SANITIZE": "ON" }
+      "cacheVariables": { "LITEPAINT_SANITIZE": "ON" }
     }
   ],
   "buildPresets": [
@@ -111,6 +118,7 @@
     { "name": "gcc-release", "configurePreset": "gcc-release" },
     { "name": "gcc-debug-profile", "configurePreset": "gcc-debug-profile" },
     { "name": "gcc-release-profile", "configurePreset": "gcc-release-profile" },
+    { "name": "gcc-release-strict", "configurePreset": "gcc-release-strict" },
     { "name": "gcc-debug-asan", "configurePreset": "gcc-debug-asan" }
   ],
   "testPresets": [
@@ -145,6 +153,11 @@
       "name": "gcc-release",
       "inherits": "test-base",
       "configurePreset": "gcc-release"
+    },
+    {
+      "name": "gcc-release-strict",
+      "inherits": "test-base",
+      "configurePreset": "gcc-release-strict"
     },
     {
       "name": "gcc-debug-asan",

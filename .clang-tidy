@@ -1,0 +1,21 @@
+# clang-tidy for litepaint's own code (see docs/architecture.md, "Checks").
+#
+# A small set that finds real problems with next to no noise, and that must stay
+# at zero findings: CI treats every one as an error. Left out on purpose:
+#   bugprone-easily-swappable-parameters  a style check; (float x, float y) is fine
+#   bugprone-narrowing-conversions        -Wconversion already covers it, and this
+#                                         one flags a uint8_t going into a float
+#   bugprone-incorrect-roundings          static_cast<int>(x + 0.5f) on a value that
+#                                         is never negative is correct rounding
+# Run it: cmake --preset gcc-debug -DLITEPAINT_CLANG_TIDY=ON && cmake --build --preset gcc-debug
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-incorrect-roundings,
+  clang-analyzer-*,
+  concurrency-*
+WarningsAsErrors: '*'
+# Only litepaint's own headers: not liteui, not Catch2, not the standard library.
+HeaderFilterRegex: '.*/(src|tests)/.*'

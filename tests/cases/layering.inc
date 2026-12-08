@@ -8,6 +8,9 @@
 //
 // So core/, io/ and state/ never see liteui and never see the layers above them,
 // which is what lets the unit tests build without a window.
+//
+// The same scan also holds the size rule of docs/architecture.md: no source file
+// is longer than kMaxSourceLines.
 
 namespace
 {
@@ -106,4 +109,36 @@ TEST_CASE("Layering: every source file includes only what its layer may", "[laye
         all += "\n  " + v;
     INFO("layer violations:" << all);
     REQUIRE(bad.empty());
+}
+
+TEST_CASE("Source size: no file under src/ is longer than 300 lines", "[layering][size]")
+{
+    // std::count over istreambuf_iterator returns std::streamoff (64-bit on
+    // every platform); long is only 32-bit on Windows, so keep the count's type.
+    constexpr std::streamoff kMaxSourceLines = 300;
+    const std::filesystem::path root = sourceRoot();
+    if (!std::filesystem::is_directory(root))
+        SKIP("src/ not found next to tests/ (tests built away from the source tree)");
+
+    std::vector<std::string> tooLong;
+    size_t files = 0;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
+    {
+        const std::string ext = entry.path().extension().string();
+        if (!entry.is_regular_file() || (ext != ".hpp" && ext != ".cpp"))
+            continue;
+        std::ifstream f(entry.path(), std::ios::binary);
+        const std::streamoff lines = std::count(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>(), '\n');
+        ++files;
+        if (lines > kMaxSourceLines)
+            tooLong.push_back(std::filesystem::relative(entry.path(), root).generic_string() + " has " +
+                              std::to_string(lines) + " lines");
+    }
+    REQUIRE(files > 50); // it did look at the sources
+
+    std::string all;
+    for (const std::string& v : tooLong)
+        all += "\n  " + v;
+    INFO("split these by responsibility (see architecture.md):" << all);
+    REQUIRE(tooLong.empty());
 }

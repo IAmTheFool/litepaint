@@ -20,7 +20,7 @@ The tests cover `core/`, `io/` and `state/`. None of those include `liteui.hpp`,
 
 The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are checked by compiling them against `liteui.hpp` and by running the app. This is why logic that can be tested is kept out of the UI: `Viewport` (zoom, scroll, scrollbar and drag math), the tools, the color picker maths, the status text, the unsaved-changes tracking and the file commands' state logic all live in `core/` or `AppState` and are tested through plain function calls, while the panels only forward events to them and show what they return.
 
-302 cases in 16 files. A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 302.
+315 cases in 17 files. A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 315.
 
 | Tag | Cases | Files | Covers |
 |---|---|---|---|
@@ -30,9 +30,11 @@ The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are
 | `notice` | 1 | `drawing.inc` | `Notice` |
 | `state` | 15 | `state.inc` | the parts of `AppState` alone: `DocumentSession`, `PendingAction`, `UiState`, `ToolState`, and how they fit |
 | `overlays` | 16 | `overlays.inc` | which popups and dialogs are open, priority, the "Save changes?" question as an overlay, Escape |
-| `layering` | 2 | `layering.inc` | the include rules between `core`, `io`, `state`, `ui` and `app`, checked on the source files |
+| `layering` | 3 | `layering.inc` | the include rules between `core`, `io`, `state`, `ui` and `app`, and the 300-line limit, checked on the source files |
+| `size` | 1 | `layering.inc` | no file under `src/` is longer than 300 lines |
 | `brush` | 19 | `brush.inc`, `drawing.inc` | `Brush` (width, opacity, stepping), the slider maths, `kPalette`, `kBrushSizes` |
-| `viewport` | 16 | `viewport.inc`, `page.inc` | `Viewport`, including `setDocSize` |
+| `viewport` | 28 | `viewport.inc`, `view_geometry.inc`, `page.inc` | `Viewport`, including `setDocSize`, and the scrollbar geometry |
+| `geometry` | 12 | `view_geometry.inc` | `computeViewGeometry` and `scrollbarThumb` on their own |
 | `io` | 55 | `litepaint_file.inc`, `litepaint_robust.inc`, `page.inc` | `litepaint::write/read/save/load` (all three versions, stroke modes), `baseName`, damaged and hostile files, locales |
 | `robust` | 25 | `litepaint_robust.inc` | the reader against cut-off, damaged, hostile and unusual files; the writer and reader under other locales; write/read round trips |
 | `textnum` | 12 | `text_numbers.inc` | `io/text_numbers.hpp`: strict numbers and tokens, and writing without a locale |
@@ -86,7 +88,9 @@ litepaint_test --list-tests             names and tags
 litepaint_test -s                       also print passing assertions
 ```
 
-**Sanitizers.** Configure with `-DLITEPAINT_SANITIZE=ON` to build the tests with AddressSanitizer (and UBSan on GCC and Clang). The `*-asan` presets are meant for this, but they currently set a differently named variable and so build without sanitizers; see the "Mismatches" note under `CMakePresets.json` in [headers.md](headers.md). All 198 cases also pass when the test file is compiled by hand with `g++ -fsanitize=address,undefined`.
+**Sanitizers.** Configure with `-DLITEPAINT_SANITIZE=ON`, or use the `gcc-debug-asan` / `msvc-debug-asan` presets, to build the tests with AddressSanitizer (and UBSan on GCC and Clang). CI runs `gcc-debug-asan`. All the cases pass under it.
+
+**Warnings.** The tests are built with the same strict warnings as the app (`LITEPAINT_WARNINGS`, on by default), and with `-Werror` under the `gcc-release-strict` preset, so a conversion or a copy in a test fails CI like one in the app. See "Checks" in [architecture.md](architecture.md).
 
 ---
 
@@ -124,7 +128,7 @@ Tests that touch the disk write to `std::filesystem::temp_directory_path()` unde
 ### `tests/litepainttests.cpp`
 The single translation unit of the unit tests.
 
-**Includes:** `<catch2/catch_test_macros.hpp>`; std `<array>`, `<bit>`, `<chrono>`, `<cmath>`, `<cstdint>`, `<filesystem>`, `<fstream>`, `<limits>`, `<locale>`, `<map>`, `<memory>`, `<random>`, `<set>`, `<sstream>`, `<string>`, `<type_traits>`, `<typeinfo>`; project headers `state/app_state.hpp`, `state/document_session.hpp`, `state/overlays.hpp`, `state/pending_action.hpp`, `state/status_text.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/brush/brush.hpp`, `core/color/color_picker.hpp`, `core/color/hsv.hpp`, `core/color/recent_colors.hpp`, `core/document/drawing.hpp`, `core/document/history.hpp`, `core/document/page_size.hpp`, `core/document/stroke.hpp`, `core/geometry/smoothing.hpp`, `core/notice/notice.hpp`, every header under `core/tools/`, `core/viewport/viewport.hpp`, `io/file_name.hpp`, `io/litepaint_file.hpp`, `io/text_numbers.hpp`. Then, in this order, `cases/drawing.inc`, `cases/history.inc`, `cases/viewport.inc`, `cases/text_numbers.inc`, `cases/litepaint_file.inc`, `cases/litepaint_robust.inc`, `cases/app_state.inc`, `cases/state.inc`, `cases/overlays.inc`, `cases/layering.inc`, `cases/tools.inc`, `cases/shapes.inc`, `cases/hsv.inc`, `cases/brush.inc`, `cases/smoothing.inc`, `cases/page.inc`. The order matters only where a file uses another's helper (see above).
+**Includes:** `<catch2/catch_test_macros.hpp>`; std `<algorithm>`, `<array>`, `<bit>`, `<chrono>`, `<cmath>`, `<cstdint>`, `<filesystem>`, `<fstream>`, `<iterator>`, `<limits>`, `<locale>`, `<map>`, `<memory>`, `<random>`, `<set>`, `<sstream>`, `<string>`, `<type_traits>`, `<typeinfo>`; project headers `state/app_state.hpp`, `state/document_session.hpp`, `state/overlays.hpp`, `state/pending_action.hpp`, `state/status_text.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/brush/brush.hpp`, `core/color/color_picker.hpp`, `core/color/hsv.hpp`, `core/color/recent_colors.hpp`, `core/document/drawing.hpp`, `core/document/history.hpp`, `core/document/page_size.hpp`, `core/document/stroke.hpp`, `core/geometry/smoothing.hpp`, `core/notice/notice.hpp`, every header under `core/tools/`, `core/viewport/view_geometry.hpp`, `core/viewport/viewport.hpp`, `io/file_name.hpp`, `io/litepaint_file.hpp`, `io/text_numbers.hpp`. Then, in this order, `cases/drawing.inc`, `cases/history.inc`, `cases/viewport.inc`, `cases/view_geometry.inc`, `cases/text_numbers.inc`, `cases/litepaint_file.inc`, `cases/litepaint_robust.inc`, `cases/app_state.inc`, `cases/state.inc`, `cases/overlays.inc`, `cases/layering.inc`, `cases/tools.inc`, `cases/shapes.inc`, `cases/hsv.inc`, `cases/brush.inc`, `cases/smoothing.inc`, `cases/page.inc`. The order matters only where a file uses another's helper (see above).
 
 **Functions**
 
@@ -230,6 +234,7 @@ The include rules of `architecture.md` rule 1, checked on the source files thems
 |---|---|---|
 | Layering: the checker flags what a layer may not include | `layering` | on small texts: `core` including `io` or `liteui.hpp`, `state` including `ui` or `app`, `ui` including `app` are flagged; the allowed ones are not |
 | Layering: every source file includes only what its layer may | `layering` | every `.hpp` and `.cpp` under `core`, `io`, `state`, `ui` and `app` includes only layers at or below its own; `liteui.hpp` only from `ui` and `app`. It also checks that each layer was found and has files, so it cannot pass by scanning nothing. A failure lists each offending include |
+| Source size: no file under `src/` is longer than 300 lines | `layering` `size` | every `.hpp` and `.cpp` under `src/` has at most 300 lines (counted by newlines). It also checks that it found more than 50 files. A failure lists each file and its length |
 
 ### `tests/cases/viewport.inc`
 `Viewport`. All cases build `Viewport(kPageW, kPageH)`. Header: `core/viewport/viewport.hpp`.
@@ -248,6 +253,24 @@ The include rules of `architecture.md` rule 1, checked on the source files thems
 | Viewport dpr: pending fit runs once the scale is known | `viewport` | with `setDpr(2)` called before the first `setViewSize(1000, 700)`, the pending fit runs at dpr 2: zoom is exactly 1.0 and `pxScale()` is 0.5. This is the paint-before-layout order only |
 | Viewport dpr change keeps the scrolled point | `viewport` | after scrolling at dpr 1, `setDpr(2)` halves `scrollX` (tolerance 0.5) |
 | Viewport revision changes on every state change | `viewport` | the revision changes on the first `setViewSize` and on `zoomAboutCenter`; the same `setViewSize` again, with no fit pending, leaves it unchanged |
+
+### `tests/cases/view_geometry.inc`
+`computeViewGeometry` and `scrollbarThumb` (`core/viewport/view_geometry.hpp`) on their own, without a `Viewport`. Uses the helper `near` from an earlier `.inc`.
+
+| Case | Tag | What it checks |
+|---|---|---|
+| computeViewGeometry: a page that fits has no bars and is centered | `viewport` `geometry` | content size, no bars, the offsets are half the spare room, nothing scrolls |
+| computeViewGeometry: an axis that overflows scrolls and is not centered | `viewport` `geometry` | a wide page gets a horizontal bar that takes `kScrollbarSize` of the height; the other axis stays centered |
+| computeViewGeometry: a bar can make the other bar necessary | `viewport` `geometry` | a page that just fits the height still gets both bars once the horizontal one takes space (the second pass) |
+| computeViewGeometry: half a pixel of slack stops a bar appearing from rounding | `viewport` `geometry` | exactly fitting and 0.4 over: no bar; 0.6 over: a bar |
+| computeViewGeometry: pxScale scales the page, not the margin | `viewport` `geometry` | at 0.5 and 2.0 the content is the scaled page plus two margins |
+| computeViewGeometry: an empty or tiny view gives sizes of zero, never negative or NaN | `viewport` `geometry` | views of 0 x 0, 5 x 5, 0 x 300 and 300 x 1: every size is finite, at least 0, and no larger than the view |
+| computeViewGeometry: the visible area plus what scrolls is always the content | `viewport` `geometry` | over scales and widths: `availW + maxX` is `max(cw, availW)`, and an axis is centered or scrolling, never both |
+| Viewport geometry is computeViewGeometry of its own state | `viewport` `geometry` | after a dpr, a view size and a zoom, `Viewport::geometry()` equals the function on the viewport's own values |
+| scrollbarThumb: the thumb is proportional to what is visible | `viewport` `geometry` | half the content visible gives half the track |
+| scrollbarThumb: the thumb moves from the start to the end of the track | `viewport` `geometry` | at 0 it is at the start, in the middle it is centered, at the maximum it is flush with the end |
+| scrollbarThumb: never shorter than kMinThumbLen, never longer than the track | `viewport` `geometry` | huge content, content smaller than the track, a track shorter than the minimum |
+| scrollbarThumb: nothing to scroll puts the thumb at the start | `viewport` `geometry` | `maxScroll` 0 gives position 0 and the full track; an empty track gives 0, not NaN |
 
 ### `tests/cases/text_numbers.inc`
 `textnum::TokenReader` and the `put*` functions. Defines, in an anonymous namespace, two locales that would break the iostream operators (`TnCommaDecimal`, `TnGrouping`) and the helpers `tnTokens`, `tnInt`, `tnSize` and `tnFloat`.

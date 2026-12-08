@@ -2,6 +2,7 @@
 // liteui.hpp, so no window is needed. One .inc file per domain in cases/.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <chrono>
@@ -9,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <locale>
 #include <map>
@@ -48,6 +50,7 @@
 #include "core/tools/tool.hpp"
 #include "core/tools/tool_registry.hpp"
 #include "core/tools/tool_set.hpp"
+#include "core/viewport/view_geometry.hpp"
 #include "core/viewport/viewport.hpp"
 #include "io/file_name.hpp"
 #include "io/litepaint_file.hpp"
@@ -61,6 +64,7 @@ bool near(float a, float b, float eps = 0.01f) { return std::fabs(a - b) <= eps;
 #include "cases/drawing.inc"
 #include "cases/history.inc"
 #include "cases/viewport.inc"
+#include "cases/view_geometry.inc"
 #include "cases/text_numbers.inc"
 #include "cases/litepaint_file.inc"
 #include "cases/litepaint_robust.inc"

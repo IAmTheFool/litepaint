@@ -54,11 +54,11 @@ TEST_CASE("Overlays: the one with the highest priority is on top", "[overlays]")
 {
     UiState u;
     u.openOverlay(Overlay::ColorPicker);
-    REQUIRE(*u.overlays().top() == Overlay::ColorPicker);
+    REQUIRE(u.overlays().top() == Overlay::ColorPicker);
     u.openOverlay(Overlay::NewDialog);
-    REQUIRE(*u.overlays().top() == Overlay::NewDialog);
+    REQUIRE(u.overlays().top() == Overlay::NewDialog);
     u.closeOverlay(Overlay::NewDialog);
-    REQUIRE(*u.overlays().top() == Overlay::ColorPicker); // the one underneath shows again
+    REQUIRE(u.overlays().top() == Overlay::ColorPicker); // the one underneath shows again
     u.closeOverlay(Overlay::ColorPicker);
     REQUIRE_FALSE(u.overlays().top().has_value());
 }
@@ -100,7 +100,7 @@ TEST_CASE("AppState: a guarded action that has to ask opens ConfirmSave", "[over
     REQUIRE(ran == 0);
     REQUIRE(s.askingToSave());
     REQUIRE(s.overlays().isOpen(Overlay::ConfirmSave));
-    REQUIRE(*s.overlays().top() == Overlay::ConfirmSave);
+    REQUIRE(s.overlays().top() == Overlay::ConfirmSave);
     REQUIRE(s.overlays().openings(Overlay::ConfirmSave) == 1);
     REQUIRE(s.overlays().dialogOpen());
 }
@@ -186,11 +186,11 @@ TEST_CASE("AppState: closing the window over the New dialog stacks the question 
     s.guard([&closed] { ++closed; }); // what the window's close request does
     REQUIRE(s.overlays().isOpen(Overlay::NewDialog));
     REQUIRE(s.overlays().isOpen(Overlay::ConfirmSave));
-    REQUIRE(*s.overlays().top() == Overlay::ConfirmSave);
+    REQUIRE(s.overlays().top() == Overlay::ConfirmSave);
     s.proceed();
     REQUIRE(closed == 1);
     REQUIRE(s.overlays().isOpen(Overlay::NewDialog)); // the dialog is still there underneath
-    REQUIRE(*s.overlays().top() == Overlay::NewDialog);
+    REQUIRE(s.overlays().top() == Overlay::NewDialog);
 }
 
 // ---- Escape ----

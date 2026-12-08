@@ -17,6 +17,11 @@ jobs:
           - { name: "Windows MSVC Release", os: windows-latest, preset: msvc-release }
           - { name: "Linux GCC Debug",      os: ubuntu-latest,  preset: gcc-debug }
           - { name: "Linux GCC Release",    os: ubuntu-latest,  preset: gcc-release }
+          # Warnings are errors here only, so a new compiler's new warning cannot
+          # block the other builds. The ASan/UBSan job runs the unit tests with
+          # AddressSanitizer and UndefinedBehaviorSanitizer.
+          - { name: "Linux GCC Release (warnings as errors)", os: ubuntu-latest, preset: gcc-release-strict }
+          - { name: "Linux GCC Debug + ASan/UBSan",           os: ubuntu-latest, preset: gcc-debug-asan }
 
     steps:
       - uses: actions/checkout@v4
@@ -47,3 +52,28 @@ jobs:
 
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
+
+  # clang-tidy on litepaint's own code (checks and what they leave out: .clang-tidy).
+  # A separate job, so a new clang-tidy release cannot block the builds above.
+  lint:
+    name: clang-tidy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            ninja-build pkg-config g++-14 gcc-14 clang-tidy \
+            libwayland-dev libcairo2-dev libpango1.0-dev \
+            libegl1-mesa-dev libgles2-mesa-dev libxkbcommon-dev \
+            libpng-dev libjpeg-dev
+          sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-14 100
+          sudo update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-14 100
+
+      - name: Configure
+        run: cmake --preset gcc-debug -DLITEPAINT_CLANG_TIDY=ON
+
+      - name: Build (clang-tidy runs on every litepaint source)
+        run: cmake --build --preset gcc-debug

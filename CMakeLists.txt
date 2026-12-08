@@ -17,7 +17,15 @@ endif()
 # Options
 # ------------------------------------------------------------------------
 option(LITEPAINT_TESTS    "litepaint: build unit tests (Catch2)" ON)
-option(LITEPAINT_SANITIZE "litepaint: build the tests with AddressSanitizer" OFF)
+option(LITEPAINT_SANITIZE "litepaint: build the tests with AddressSanitizer (and UBSan on GCC/Clang)" OFF)
+
+# Strict compiler warnings for litepaint's own code (never for liteui or Catch2).
+# Off-by-default WERROR turns them into errors: the CI "strict" preset sets it.
+option(LITEPAINT_WARNINGS "litepaint: strict compiler warnings for litepaint's own code" ON)
+option(LITEPAINT_WERROR   "litepaint: treat those warnings as errors" OFF)
+
+# clang-tidy on litepaint's own sources while building (checks: .clang-tidy).
+option(LITEPAINT_CLANG_TIDY "litepaint: run clang-tidy on litepaint's own code while building" OFF)
 
 # Windows GUI subsystem: src/main.cpp defines a plain `int main()`.  Set this
 # OFF if the entry point is changed to `WinMain`/`wWinMain`.
@@ -34,6 +42,43 @@ endif()
 add_subdirectory(third_party/liteui)     # provides liteui::liteui
 find_package(Threads REQUIRED)
 
+# liteui is a vendored third-party header: its warnings are not ours to fix, and
+# they would bury litepaint's own. Treat its include directory as a system one.
+get_target_property(_liteui_includes liteui INTERFACE_INCLUDE_DIRECTORIES)
+set_target_properties(liteui PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_liteui_includes}")
+
+# clang-tidy, for litepaint's own targets only (never liteui or Catch2).
+if(LITEPAINT_CLANG_TIDY)
+    find_program(LITEPAINT_CLANG_TIDY_EXE NAMES clang-tidy REQUIRED)
+    # The compiler may be GCC: its warning options mean nothing to clang-tidy.
+    set(LITEPAINT_CLANG_TIDY_COMMAND ${LITEPAINT_CLANG_TIDY_EXE} --extra-arg=-Wno-unknown-warning-option)
+endif()
+function(litepaint_enable_clang_tidy target)
+    if(LITEPAINT_CLANG_TIDY)
+        set_target_properties(${target} PROPERTIES CXX_CLANG_TIDY "${LITEPAINT_CLANG_TIDY_COMMAND}")
+    endif()
+endfunction()
+
+# The warnings litepaint's own targets are built with (linked PRIVATE to each).
+add_library(litepaint_warnings INTERFACE)
+if(LITEPAINT_WARNINGS)
+    if(MSVC)
+        # /external:W0: no warnings from headers found through system include dirs.
+        target_compile_options(litepaint_warnings INTERFACE /W4 /external:W0)
+        if(LITEPAINT_WERROR)
+            target_compile_options(litepaint_warnings INTERFACE /WX)
+        endif()
+    else()
+        target_compile_options(litepaint_warnings INTERFACE
+            -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion
+            -Wold-style-cast -Wdouble-promotion -Wformat=2 -Wimplicit-fallthrough
+            -Wnon-virtual-dtor -Woverloaded-virtual)
+        if(LITEPAINT_WERROR)
+            target_compile_options(litepaint_warnings INTERFACE -Werror)
+        endif()
+    endif()
+endif()
+
 # MSVC: source files contain UTF-8 text.  (After add_subdirectory, so it only
 # applies to litepaint's own targets, not to liteui's.)
 if(MSVC)
@@ -47,8 +92,9 @@ endif()
 #   src/core/, src/io/ and src/state/
 #                          ->  litepaint_core   (never includes liteui.hpp,
 #                                                shared by the app and the tests)
-#   everything else         ->  the litepaint executable (src/main.cpp is the
-#                                only file that defines LITEUI_IMPLEMENTATION)
+#   everything else         ->  the litepaint executable (src/liteui_impl.cpp is the
+#                                only file that defines LITEUI_IMPLEMENTATION: it
+#                                compiles liteui, and nothing else does)
 file(GLOB_RECURSE LITEPAINT_ALL_SOURCES CONFIGURE_DEPENDS
      RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} src/*.cpp)
 
@@ -59,12 +105,14 @@ set(LITEPAINT_APP_SOURCES ${LITEPAINT_ALL_SOURCES})
 list(FILTER LITEPAINT_APP_SOURCES EXCLUDE REGEX "^src/(core|io|state)/")
 
 # `src/` is the include root: #include "ui/widgets/button.hpp".
-# Modules are header-only to start with, so this library has no sources yet and
-# is an INTERFACE target; it becomes a STATIC library by itself as soon as a
-# .cpp appears under src/core/ or src/io/.
+# Most modules are header-only. This library is STATIC while any .cpp exists
+# under src/core/, src/io/ or src/state/ (today core/viewport/view_geometry.cpp),
+# and an INTERFACE target when none does.
 if(LITEPAINT_CORE_SOURCES)
     add_library(litepaint_core STATIC ${LITEPAINT_CORE_SOURCES})
     target_include_directories(litepaint_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(litepaint_core PRIVATE litepaint_warnings)
+    litepaint_enable_clang_tidy(litepaint_core)
 else()
     add_library(litepaint_core INTERFACE)
     target_include_directories(litepaint_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -77,7 +125,8 @@ add_library(litepaint_settings INTERFACE)
 target_link_libraries(litepaint_settings INTERFACE liteui::liteui Threads::Threads)
 
 if(MSVC)
-    # /bigobj: main.cpp compiles the whole liteui implementation in one object.
+    # /bigobj: liteui_impl.cpp compiles the whole liteui implementation in one
+    # object, and main.cpp is a header-only app in one object. Harmless elsewhere.
     target_compile_options(litepaint_settings INTERFACE /bigobj)
 endif()
 
@@ -85,7 +134,11 @@ endif()
 # Application
 # ------------------------------------------------------------------------
 add_executable(litepaint ${LITEPAINT_APP_SOURCES})
-target_link_libraries(litepaint PRIVATE litepaint_core litepaint_settings)
+target_link_libraries(litepaint PRIVATE litepaint_core litepaint_settings litepaint_warnings)
+litepaint_enable_clang_tidy(litepaint)
+# liteui_impl.cpp holds no code of ours (only the liteui implementation), so there
+# is nothing for clang-tidy to look at. (SKIP_LINTING needs CMake 3.27.)
+set_source_files_properties(src/liteui_impl.cpp PROPERTIES SKIP_LINTING ON)
 
 if(WIN32)
     # GUI subsystem: no console window behind the app.
@@ -165,6 +218,14 @@ if(LITEPAINT_TESTS)
             GIT_TAG        v3.8.1)
         FetchContent_MakeAvailable(Catch2)
         list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
+        # Catch2's own headers are not ours to warn about either.
+        foreach(_catch_target Catch2 Catch2WithMain)
+            get_target_property(_catch_includes ${_catch_target} INTERFACE_INCLUDE_DIRECTORIES)
+            if(_catch_includes)
+                set_target_properties(${_catch_target} PROPERTIES
+                    INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_catch_includes}")
+            endif()
+        endforeach()
     endif()
     include(Catch)
 
@@ -203,7 +264,8 @@ if(LITEPAINT_TESTS)
     target_include_directories(litepaint_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(litepaint_test PRIVATE
-        litepaint_core Catch2::Catch2WithMain)
+        litepaint_core litepaint_warnings Catch2::Catch2WithMain)
+    litepaint_enable_clang_tidy(litepaint_test)
     source_group("cases" FILES ${LITEPAINT_CASES})
 
     set(_catch_env "")

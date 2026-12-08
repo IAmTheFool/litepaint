@@ -77,7 +77,7 @@ The unit tests cover everything that does not need a window: the drawing model, 
 ctest --preset msvc-debug        (or gcc-debug)
 ```
 
-Run one group by its tag, for example `ctest --preset msvc-debug -L tools`. See [docs/testing.md](docs/testing.md) for the tags and what each test checks. Things that need a window are checked by hand from a checklist (`docs/manual-tests.md`, still to be written).
+Run one group by its tag, for example `ctest --preset msvc-debug -L tools`. Three more checks have presets or switches: `cmake --preset gcc-release-strict` (warnings as errors), `cmake --preset gcc-debug-asan` (the tests under AddressSanitizer and UBSan) and `-DLITEPAINT_CLANG_TIDY=ON` (clang-tidy while building); CI runs all three. They are described under "Checks" in [docs/architecture.md](docs/architecture.md). See [docs/testing.md](docs/testing.md) for the tags and what each test checks. Things that need a window are checked by hand from a checklist (`docs/manual-tests.md`, still to be written).
 
 ## How the code is organized
 

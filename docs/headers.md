@@ -45,38 +45,45 @@ Every header sits under `src/`, which is the include root, so a header is always
 
 | Folder | Files |
 |---|---|
-| `src/` | `main.cpp` |
+| `src/` | `main.cpp`, `liteui_impl.cpp` |
 | `app/` | `app.hpp` |
 | `state/` | `app_state.hpp`, `document_session.hpp`, `tool_state.hpp`, `ui_state.hpp`, `overlays.hpp`, `pending_action.hpp`, `status_text.hpp` |
 | `core/color/` | `rgba.hpp`, `hsv.hpp`, `color_picker.hpp`, `recent_colors.hpp` |
 | `core/geometry/` | `point.hpp`, `smoothing.hpp` |
 | `core/document/` | `stroke.hpp`, `history.hpp`, `drawing.hpp`, `page_size.hpp` |
-| `core/viewport/` | `viewport.hpp` |
+| `core/viewport/` | `view_geometry.hpp`, `view_geometry.cpp`, `viewport.hpp` |
 | `core/brush/` | `brush.hpp` |
 | `core/notice/` | `notice.hpp` |
 | `core/tools/` | `tool.hpp`, `pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `shape_geometry.hpp`, `shape_tool.hpp`, `line_tool.hpp`, `rect_tool.hpp`, `ellipse_tool.hpp`, `tool_registry.hpp`, `tool_set.hpp` |
 | `io/` | `file_name.hpp`, `text_numbers.hpp`, `litepaint_file.hpp` |
 | `ui/` | `color_convert.hpp`, `root_view.hpp`, `window_bindings.hpp`, `file_commands.hpp`, `save_flow.hpp` |
-| `ui/widgets/` | `bar.hpp`, `button.hpp`, `swatch.hpp`, `size_button.hpp`, `color_button.hpp`, `icon_button.hpp`, `tool_icons.hpp`, `slider.hpp`, `brush_preview.hpp` |
+| `ui/widgets/` | `bar.hpp`, `button.hpp`, `swatch.hpp`, `size_button.hpp`, `color_button.hpp`, `icon_button.hpp`, `tool_icons.hpp`, `slider.hpp`, `color_picker_paint.hpp`, `brush_preview.hpp` |
 | `ui/panels/` | `palette_bar.hpp`, `brush_bar.hpp`, `file_zoom_bar.hpp`, `info_bar.hpp`, `tool_strip.hpp`, `canvas_paint.hpp`, `canvas_panel.hpp`, `color_popup.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp` |
 | `tests/` | `litepainttests.cpp` with `cases/*.inc` (see [testing.md](testing.md)) |
 | `docs/` | `architecture.md`, `headers.md`, `testing.md`, `roadmap.md`, `file-format.md`, `known-issues.md` |
 | project root | `CMakeLists.txt`, `CMakePresets.json` |
 
-The layers, lowest first: `core`, then `io`, then `state`, then `ui`, then `app`, then `main.cpp`. A header may include headers from layers at or below its own, never from layers above, so every "Depends on" line below points down this list. `io` depends on `core` only; `state` on `core` and `io`. `app/app.hpp` includes `ui/root_view.hpp` and `ui/window_bindings.hpp`, and `ui/` includes `state/app_state.hpp` (the state, which has no UI in it). `core/`, `io/` and `state/` never include `liteui.hpp`. `tests/cases/layering.inc` checks all of this on the source files.
+The layers, lowest first: `core`, then `io`, then `state`, then `ui`, then `app`, then `main.cpp` and `liteui_impl.cpp`. A header may include headers from layers at or below its own, never from layers above, so every "Depends on" line below points down this list. `io` depends on `core` only; `state` on `core` and `io`. `app/app.hpp` includes `ui/root_view.hpp` and `ui/window_bindings.hpp`, and `ui/` includes `state/app_state.hpp` (the state, which has no UI in it). `core/`, `io/` and `state/` never include `liteui.hpp`. `tests/cases/layering.inc` checks all of this on the source files.
 
 ---
 
 ## Entry point and wiring
 
 ### `main.cpp`
-The only `.cpp` in the app. It defines `LITEUI_IMPLEMENTATION` (liteui is a single-header library: exactly one translation unit compiles its implementation), includes `liteui.hpp`, then `app/app.hpp`, and runs the app.
+The entry point. It includes `app/app.hpp` and runs the app. It does **not** define `LITEUI_IMPLEMENTATION` (that is `liteui_impl.cpp`), so it sees only liteui's declarations.
 
-**Depends on:** `liteui.hpp`, `app/app.hpp`. Needs UI. **Test:** none (it is `main`).
+**Depends on:** `app/app.hpp`; std: `<cstdio>`, `<exception>`. Needs UI. **Test:** none (it is `main`).
 
 **Functions**
 
-**`int main()`**: constructs an `App` on the stack and returns `app.run()`. The `#define` must come before the first `#include "liteui.hpp"` in the translation unit, so it stays the first line. Because this one file compiles all of liteui, it is also why MSVC needs `/bigobj` (see `CMakeLists.txt`).
+**`int main()`**: constructs an `App` on the stack and returns `app.run()`. An exception from starting up (no display, no GPU context) ends with `litepaint: <message>` on stderr and exit code 1, not with `std::terminate` and a core dump. (On Windows' GUI subsystem stderr is not shown; the exit code is.)
+
+### `liteui_impl.cpp`
+The one translation unit that compiles liteui's implementation: the platform backend (Win32, or Wayland + Cairo + Pango + EGL) and its roughly 19,000 lines. liteui is a single-header library and requires exactly one such file per program.
+
+It contains two lines, `#define LITEUI_IMPLEMENTATION` and `#include "liteui.hpp"`, and **includes nothing of the app on purpose**: editing the app does not recompile the library, and editing the library does not recompile the app. Every translation unit must see the same liteui compile definitions (`LITEUI_CANVAS_GL`, `LITEUI_PROFILE`); they are set on the `liteui` CMake target, so they are.
+
+**Depends on:** `liteui.hpp`. Needs UI. **Test:** none. With stricter warnings on, liteui's headers are system headers, so nothing is reported for this file.
 
 ### `app/app.hpp`
 Wires the application together: state, the view tree, the window, and the window-level bindings.
@@ -533,6 +540,43 @@ The page sizes the New dialog offers, and reading a size the user typed.
 
 ## Core: viewport
 
+### `core/viewport/view_geometry.hpp` and `view_geometry.cpp`
+The arithmetic behind the scrollbars and the page's place in the view, with no state: give it sizes, get sizes back. `Viewport` keeps the zoom and the scroll and asks for these. Pure, no liteui, unit-tested alone. The declarations are in the header; the two functions are defined in `view_geometry.cpp`, which makes `litepaint_core` a static library.
+
+**Depends on:** `<algorithm>` (the `.cpp`). No UI. **Test:** `cases/view_geometry.inc`, `cases/viewport.inc`.
+
+**Constants**
+
+| Name | Type | Value | Meaning |
+|---|---|---|---|
+| `kViewMargin` | `inline constexpr float` | 24 | backdrop margin around the page, in logical units. It does not scale with zoom |
+| `kScrollbarSize` | `inline constexpr float` | 12 | scrollbar thickness in logical units. Must equal liteui's `kScrollbarThickness`; a `static_assert` in `ui/panels/canvas_paint.hpp` checks it |
+| `kMinThumbLen` | `inline constexpr float` | 24 | shortest scrollbar thumb |
+
+**Types**
+
+`struct ViewGeometry`: derived sizes. All fields start at 0 / false.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `cw`, `ch` | `float` | zoomed content size: page size x `pxScale` + 2 x `kViewMargin` |
+| `vbar`, `hbar` | `bool` | whether the vertical / horizontal scrollbar is showing |
+| `availW`, `availH` | `float` | the view minus the scrollbars that are showing: the area the page is drawn in |
+| `offX`, `offY` | `float` | centering offset on an axis where the content fits (0 on an overflowing axis) |
+| `maxX`, `maxY` | `float` | largest scroll offset on each axis (0 when the content fits) |
+
+`struct Thumb { float pos = 0; float len = 0; }`: a scrollbar thumb's start and length along its track, in logical units.
+
+**Functions**
+
+**`ViewGeometry computeViewGeometry(float docW, float docH, float pxScale, float viewW, float viewH)`**
+- Inputs: the page size in document units, the logical units per document unit, and the view size in logical units.
+- Details: whether a bar shows depends on the other bar (a bar takes space from the other axis), so it is settled in two passes. A bar appears only when the content exceeds the available size by more than 0.5, so float rounding does not make a bar flicker when the page exactly fits. Content smaller than the view is centered (`offX` is half the spare width, never negative); on an axis that overflows `offX` is 0 and `maxX` is the overflow. Every size is finite and at least 0, whatever the view size (an empty view gives zeros). `availW + maxX` is `max(cw, availW)`: what is visible plus what scrolls is the content.
+
+**`Thumb scrollbarThumb(float track, float content, float scroll, float maxScroll)`**
+- Inputs: the track length, the content length along it, the current scroll (0..`maxScroll`) and the largest scroll.
+- Returns: the thumb: `len` is `track^2 / content`, but never shorter than `kMinThumbLen` and never longer than the track; `pos` runs from 0 to `track - len` as the scroll goes from 0 to `maxScroll` (0 when `maxScroll` is 0, so there is nothing to scroll).
+
 ### `core/viewport/viewport.hpp`
 Zoom, scrolling and scrollbar math for a page shown in a canvas. Pure arithmetic: no liteui, so it is unit-tested without a window. The canvas panel feeds it three things (its size, the display scale, pointer positions) and reads back the geometry to paint.
 
@@ -540,33 +584,22 @@ Zoom, scrolling and scrollbar math for a page shown in a canvas. Pure arithmetic
 
 The scrollable **content** is the page plus `kViewMargin` on every side. On an axis where the content fits in the view it is centered and that axis's scroll stays 0; on an axis where it does not, a scrollbar appears and the scroll runs from 0 to a maximum.
 
-**Depends on:** `core/geometry/point.hpp`, `<algorithm>`, `<cmath>`. No UI. **Test:** `cases/viewport.inc`, `cases/page.inc` (page-size changes).
+**Depends on:** `core/geometry/point.hpp`, `core/viewport/view_geometry.hpp` (the scrollbar constants, `ViewGeometry` and `Thumb`), `<algorithm>`, `<cmath>`. No UI. **Test:** `cases/viewport.inc`, `cases/page.inc` (page-size changes).
 
 **Constants**
 
 | Name | Type | Value | Meaning |
 |---|---|---|---|
-| `kViewMargin` | `inline constexpr float` | 24 | backdrop margin around the page, in logical units. It does not scale with zoom |
 | `kMinZoom` | `inline constexpr float` | 0.05 | smallest zoom (5%) |
 | `kMaxZoom` | `inline constexpr float` | 32 | largest zoom (3200%) |
 | `kWheelZoomStep` | `inline constexpr float` | 1.1 | zoom factor per wheel notch |
 | `kButtonZoomStep` | `inline constexpr float` | 1.25 | zoom factor per Zoom -/+ button or Ctrl+=/Ctrl+- |
-| `kScrollbarSize` | `inline constexpr float` | 12 | scrollbar thickness in logical units. Must equal liteui's `kScrollbarThickness`; a `static_assert` in `ui/panels/canvas_paint.hpp` checks it |
-| `kMinThumbLen` | `inline constexpr float` | 24 | shortest scrollbar thumb |
+
+The geometry constants (`kViewMargin`, `kScrollbarSize`, `kMinThumbLen`) are in `view_geometry.hpp`, which this header includes.
 
 **Types**
 
-`struct ViewGeometry`: derived sizes, recomputed by `geometry()`. All fields start at 0 / false.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `cw`, `ch` | `float` | zoomed content size: page size x `pxScale()` + 2 x `kViewMargin` |
-| `vbar`, `hbar` | `bool` | whether the vertical / horizontal scrollbar is showing |
-| `availW`, `availH` | `float` | the view minus the scrollbars that are showing: the area the page is drawn in |
-| `offX`, `offY` | `float` | centering offset on an axis where the content fits (0 on an overflowing axis) |
-| `maxX`, `maxY` | `float` | largest scroll offset on each axis (0 when the content fits) |
-
-`struct Thumb { float pos = 0; float len = 0; }`: a scrollbar thumb's start and length along its track, in logical units.
+`ViewGeometry` and `Thumb` are in `core/viewport/view_geometry.hpp` (included here).
 
 `enum class ViewDrag { None, Pan, VThumb, HThumb }`: what the pointer is currently dragging.
 
@@ -583,8 +616,7 @@ The scrollable **content** is the page plus `kViewMargin` on every side. On an a
 **`float pxScale() const`**: `zoom / dpr`, logical units per document unit.
 
 **`ViewGeometry geometry() const`**
-- Returns: the derived sizes for the current state.
-- Details: whether a bar shows depends on the other bar (a bar takes space from the other axis), so it is settled in two passes. A bar appears only when the content exceeds the available size by more than 0.5, so float rounding does not make a bar flicker when the page exactly fits. Content smaller than the view is centered (`offX` = half the spare width, never negative). Before the first layout (view 0 x 0) both bars report true; nothing is drawn then.
+- Returns: `computeViewGeometry(docW, docH, pxScale(), viewW, viewH)`: the derived sizes for the current state. How the bars are settled, the 0.5 slack and the centering are described under `computeViewGeometry` in `view_geometry.hpp`. Before the first layout (view 0 x 0) every size is 0 and both bars are off.
 
 **`Point toDoc(float x, float y) const`**
 - Inputs: a canvas-local position in logical units, any value.
@@ -1083,6 +1115,17 @@ A horizontal slider drawn on a canvas.
 - `get` is polled every frame (the dirty source compares it with the last painted value), so the thumb follows changes made elsewhere (the `[` `]` keys, a preset button) without a rebuild.
 - Press and drag set the position from the pointer: `t = (x - 8) / (width - 16)`, clamped to 0..1, so dragging outside the bar clamps. The press is claimed (`stopPropagation`), so the drag keeps arriving outside the slider; the drag ends on release or cancel, or when the left button is no longer held.
 
+### `ui/widgets/color_picker_paint.hpp`
+How the color picker's two canvases look, for a given color. Drawing only: no state and no events (those are in `ui/panels/color_popup.hpp`, which calls these from its canvases' `onPaint`).
+
+**Depends on:** `liteui.hpp`, `core/color/hsv.hpp`, `ui/color_convert.hpp`. Needs UI. **Test:** none.
+
+**Functions**
+
+**`inline void paintColorSquare(CanvasContext& ctx, const Hsv& hsv)`**: the saturation/value square, filling the whole canvas: the pure hue (`hsv.h` at full saturation and value), a white-to-transparent gradient left to right (saturation), a transparent-to-black gradient top to bottom (value), and a ring marker at `(hsv.s x width, (1 - hsv.v) x height)`: a 3-wide black stroke under a 1.5-wide white one, so it shows on any color.
+
+**`inline void paintHueBar(CanvasContext& ctx, const Hsv& hsv)`**: a 7-stop rainbow (hues 0, 60, ... 360) left to right, with a marker at `hsv.h / 360 x width`: a 5-wide black bar with a 2-wide white one on top.
+
 ### `ui/widgets/brush_preview.hpp`
 A small preview of the brush.
 
@@ -1116,7 +1159,7 @@ The first toolbar: the color button, palette, brush sizes, and a readout on the 
 5. an empty view with `flexGrow` 1 that takes the remaining width;
 6. the status text.
 
-**Status text (14 pt, grey `(200, 200, 200)`).** The notice while it is fresh (`state.notice.current()`); otherwise the zoom as a whole percentage, `int(zoom x 100 + 0.5)` followed by `%` (rounded half up). The label is a function, so it is re-read every frame and the notice disappears by itself when it expires.
+**Status text (14 pt, grey `(200, 200, 200)`).** The notice while it is fresh (`state.notice.current()`); otherwise the zoom as a whole percentage, `zoomText(state.viewport)` (`state/status_text.hpp`: `lround(zoom x 100)` and `%`), the same text the tests check. The label is a function, so it is re-read every frame and the notice disappears by itself when it expires.
 
 ### `ui/panels/brush_bar.hpp`
 The second toolbar: the brush's live preview and the size and opacity sliders.
@@ -1253,7 +1296,7 @@ The color picker, shown as a popup over everything else.
 
 A full-window `Position::Absolute` overlay (`zIndex` 100, `display` read live from `state.overlays().isOpen(Overlay::ColorPicker)`) swallows pointer presses and the wheel, and a press on it **closes** the popup. The panel is a second absolute view inside it at `zIndex` **101**: liteui's `zIndex` is global, so a panel at a lower value would sit under the overlay and every press meant for it would close the popup. The panel's own presses and wheel turns call `stopPropagation()` so they do not reach the overlay behind it.
 
-**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `core/color/color_picker.hpp`, `ui/color_convert.hpp`; std: `<memory>`, `<string>`. Needs UI. **Test:** none (the maths is `cases/hsv.inc`).
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `core/color/color_picker.hpp`, `ui/color_convert.hpp`, `ui/widgets/color_picker_paint.hpp` (how the square and the hue bar look); std: `<memory>`, `<string>`. Needs UI. **Test:** none (the maths is `cases/hsv.inc`).
 
 **Types**
 
@@ -1375,19 +1418,23 @@ Requires CMake 3.21 or newer and a C++23 compiler. Expects liteui at `third_part
 
 | Target | Kind | What it is |
 |---|---|---|
-| `litepaint` | executable | every `.cpp` under `src/` outside `core/` and `io/` (today only `src/main.cpp`); links `litepaint_core` and `litepaint_settings` |
-| `litepaint_core` | `INTERFACE`, or `STATIC` once a `.cpp` exists under `src/core/` or `src/io/` | the include root `src/`, and the sources shared by the app and the tests. It must never include liteui |
-| `litepaint_settings` | `INTERFACE` | liteui, Threads, and `/bigobj` on MSVC (`main.cpp` compiles the whole liteui implementation in one object) |
-| `litepaint_test` | executable | `tests/litepainttests.cpp` and the `tests/cases/*.inc` files; links `litepaint_core` and `Catch2::Catch2WithMain` only. Only exists when `LITEPAINT_TESTS` is ON |
+| `litepaint` | executable | every `.cpp` under `src/` outside `core/`, `io/` and `state/` (today `src/main.cpp` and `src/liteui_impl.cpp`); links `litepaint_core`, `litepaint_settings` and `litepaint_warnings` |
+| `litepaint_core` | `STATIC` while a `.cpp` exists under `src/core/`, `src/io/` or `src/state/` (today `core/viewport/view_geometry.cpp`), otherwise `INTERFACE` | the include root `src/`, and the sources shared by the app and the tests. It must never include liteui |
+| `litepaint_settings` | `INTERFACE` | liteui, Threads, and `/bigobj` on MSVC (`liteui_impl.cpp` compiles the whole liteui implementation in one object, and `main.cpp` is a header-only app in one object) |
+| `litepaint_warnings` | `INTERFACE` | the compiler warning options for litepaint's own code (see `LITEPAINT_WARNINGS`), linked `PRIVATE` to `litepaint_core` (when static), `litepaint` and `litepaint_test` |
+| `litepaint_test` | executable | `tests/litepainttests.cpp` and the `tests/cases/*.inc` files; links `litepaint_core`, `litepaint_warnings` and `Catch2::Catch2WithMain` only. Only exists when `LITEPAINT_TESTS` is ON |
 
 **Options.**
 
 | Option | Default | Meaning |
 |---|---|---|
 | `LITEPAINT_TESTS` | ON | build the tests |
+| `LITEPAINT_WARNINGS` | ON | strict compiler warnings for litepaint's own targets: on GCC and Clang `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast -Wdouble-promotion -Wformat=2 -Wimplicit-fallthrough -Wnon-virtual-dtor -Woverloaded-virtual`, on MSVC `/W4 /external:W0`. liteui's and (when fetched) Catch2's include directories are marked as system directories, so only litepaint's own code is judged |
+| `LITEPAINT_WERROR` | OFF | make those warnings errors (`-Werror`, `/WX`). The `gcc-release-strict` preset sets it |
+| `LITEPAINT_CLANG_TIDY` | OFF | run clang-tidy (`find_program`, required) on `litepaint_core`, `litepaint` and `litepaint_test` while building, with the checks in `.clang-tidy`. `liteui_impl.cpp` is skipped (`SKIP_LINTING`, CMake 3.27+) |
 | `LITEPAINT_SANITIZE` | OFF | build the tests (not the app) with AddressSanitizer, and UBSan on GCC/Clang. On MSVC the `/RTC` runtime checks are removed from the Debug flags first, because they are incompatible with ASan |
 
-**Sources.** `.cpp` files are found with a glob (`CONFIGURE_DEPENDS`) that is re-checked at every build, so adding one needs no CMake edit. Files under `src/core/` and `src/io/` go to `litepaint_core`, everything else under `src/` to the executable. `src/main.cpp` is the only file that defines `LITEUI_IMPLEMENTATION`.
+**Sources.** `.cpp` files are found with a glob (`CONFIGURE_DEPENDS`) that is re-checked at every build, so adding one needs no CMake edit. Files under `src/core/`, `src/io/` and `src/state/` go to `litepaint_core`, everything else under `src/` to the executable. `src/liteui_impl.cpp` is the only file that defines `LITEUI_IMPLEMENTATION`.
 
 **Compiler settings.** C++23, required. `compile_commands.json` is exported. MSVC links the runtime statically (`MultiThreaded`, or `MultiThreadedDebug` in Debug), so no Visual C++ Redistributable is needed, and compiles with `/utf-8`. The `/utf-8` option is added after liteui, so it applies to litepaint's targets only. On non-Windows the C language is enabled too, only for liteui's vendored Wayland protocol `.c` files.
 
@@ -1419,18 +1466,24 @@ The `external` strategy means CMake does not set up the MSVC environment itself:
 | `msvc-release` | `windows-base` | `release` | `CMAKE_BUILD_TYPE=Release` |
 | `msvc-debug-profile` | `msvc-debug` | `debug-profile` | `LITEUI_PROFILE=ON` |
 | `msvc-release-profile` | `msvc-release` | `release-profile` | `LITEUI_PROFILE=ON` |
-| `msvc-debug-asan` | `msvc-debug` | `debug-asan` | `LITEROOM_SANITIZE=ON` |
+| `msvc-debug-asan` | `msvc-debug` | `debug-asan` | `LITEPAINT_SANITIZE=ON` |
 | `gcc-debug` | `linux-base` | `debug` | `CMAKE_BUILD_TYPE=Debug` |
 | `gcc-release` | `linux-base` | `release` | `CMAKE_BUILD_TYPE=Release` |
 | `gcc-debug-profile` | `gcc-debug` | `debug-profile` | `LITEUI_PROFILE=ON` |
 | `gcc-release-profile` | `gcc-release` | `release-profile` | `LITEUI_PROFILE=ON` |
-| `gcc-debug-asan` | `gcc-debug` | `debug-asan` | `LITEROOM_SANITIZE=ON` |
+| `gcc-release-strict` | `gcc-release` | `release-strict` | `LITEPAINT_WERROR=ON` |
+| `gcc-debug-asan` | `gcc-debug` | `debug-asan` | `LITEPAINT_SANITIZE=ON` |
 
 The MSVC and GCC presets share build directory names; that is fine because only one family is usable on a given host.
 
-**Test presets.** `test-base` (hidden) prints output for failing tests, sets a default timeout of 300 seconds and makes `ctest` fail when no tests are found (for example when configured with `LITEPAINT_TESTS=OFF`). Presets `msvc-debug`, `msvc-release`, `gcc-debug` and `gcc-release` inherit it for the matching configure preset; `msvc-debug-asan` and `gcc-debug-asan` also exclude tests labeled `golden`. There are no test presets for the profile builds. The 300 seconds only applies to tests without their own timeout, and every case already has 120 seconds from `CMakeLists.txt`.
+**Test presets.** `test-base` (hidden) prints output for failing tests, sets a default timeout of 300 seconds and makes `ctest` fail when no tests are found (for example when configured with `LITEPAINT_TESTS=OFF`). Presets `msvc-debug`, `msvc-release`, `gcc-debug`, `gcc-release` and `gcc-release-strict` inherit it for the matching configure preset; `msvc-debug-asan` and `gcc-debug-asan` also exclude tests labeled `golden`. There are no test presets for the profile builds. The 300 seconds only applies to tests without their own timeout, and every case already has 120 seconds from `CMakeLists.txt`.
 
-**Mismatches to know about.**
-- The `*-asan` presets set `LITEROOM_SANITIZE`, but `CMakeLists.txt` reads `LITEPAINT_SANITIZE`. Unless liteui's own `CMakeLists.txt` reads the first name, those presets currently build without sanitizers.
+**Mismatches to know about.** (The `*-asan` presets used to set a misspelled variable, `LITEROOM_SANITIZE`, and so built without sanitizers; they now set `LITEPAINT_SANITIZE`.)
 - No test uses the `golden` label, so the exclude filter does nothing.
 - `LITEUI_PROFILE` is not read by the root `CMakeLists.txt`; it is passed through to liteui.
+
+### `.clang-tidy`
+The clang-tidy configuration for litepaint's own code: `bugprone-*`, `clang-analyzer-*` and `concurrency-*`, minus three `bugprone` checks that are style noise here (`easily-swappable-parameters`, `narrowing-conversions` which `-Wconversion` already covers, and `incorrect-roundings` which flags `static_cast<int>(x + 0.5f)` on values that are never negative). Every finding is an error, so the set must stay at zero. `HeaderFilterRegex` limits it to litepaint's own `src/` and `tests/`. Run it with `-DLITEPAINT_CLANG_TIDY=ON`.
+
+### `.github/workflows/build.yml`
+The CI. A build matrix (`windows-latest`: `msvc-debug`, `msvc-release`; `ubuntu-latest`: `gcc-debug`, `gcc-release`, `gcc-release-strict` for warnings as errors, and `gcc-debug-asan` for the unit tests under AddressSanitizer and UBSan), each configuring, building and running `ctest` with its preset. A separate `lint` job runs clang-tidy (`-DLITEPAINT_CLANG_TIDY=ON` on `gcc-debug`), so a new clang-tidy release cannot block the builds. The Linux jobs use GCC 14.

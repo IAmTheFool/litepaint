@@ -121,7 +121,7 @@ TEST_CASE("The size slider covers 1..100 and favors small sizes", "[brush]")
     float prev = 0;
     for (int i = 0; i <= 100; ++i)
     {
-        const float w = sliderToWidth(i / 100.0f);
+        const float w = sliderToWidth(static_cast<float>(i) / 100.0f);
         REQUIRE(w >= prev); // never goes backward
         prev = w;
     }
@@ -148,7 +148,7 @@ TEST_CASE("The opacity slider round-trips every whole percent from 5 to 100", "[
 {
     for (int p = 5; p <= 100; ++p)
     {
-        const float o = sliderToOpacity(opacityToSlider(p / 100.0f));
+        const float o = sliderToOpacity(opacityToSlider(static_cast<float>(p) / 100.0f));
         REQUIRE(static_cast<int>(o * 100.0f + 0.5f) == p);
     }
     REQUIRE(opacityToSlider(0.0f) == 0.0f); // clamped

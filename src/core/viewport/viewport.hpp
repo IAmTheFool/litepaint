@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include "core/geometry/point.hpp"
+#include "core/viewport/view_geometry.hpp"
 
 // Zoom, scrolling and scrollbar math for a page shown in a canvas. Pure
 // arithmetic: no liteui, so it is unit-tested without a window.
@@ -12,30 +13,13 @@
 //   pxScale() logical units per document unit = zoom / dpr
 //   scroll*   top-left of the visible part, in zoomed-content logical units
 // The scrollable content is the page plus kViewMargin on every side. An axis on
-// which the content fits is centered and its scroll stays 0.
+// which the content fits is centered and its scroll stays 0. The arithmetic that
+// needs no state (where the bars are, how long a thumb is) is in view_geometry.hpp.
 
-inline constexpr float kViewMargin = 24.0f;
 inline constexpr float kMinZoom = 0.05f;
 inline constexpr float kMaxZoom = 32.0f;
 inline constexpr float kWheelZoomStep = 1.1f;   // per wheel notch
 inline constexpr float kButtonZoomStep = 1.25f; // per -/+ button or shortcut
-inline constexpr float kScrollbarSize = 12.0f;  // keep equal to liteui's kScrollbarThickness
-inline constexpr float kMinThumbLen = 24.0f;
-
-// Sizes derived from the viewport: where the page sits and how far it scrolls.
-struct ViewGeometry
-{
-    float cw = 0, ch = 0; // zoomed content size (page + margins)
-    bool vbar = false, hbar = false;
-    float availW = 0, availH = 0; // view minus the scrollbars showing
-    float offX = 0, offY = 0;     // centering offset on an axis that fits
-    float maxX = 0, maxY = 0;     // largest scroll offset
-};
-
-struct Thumb
-{
-    float pos = 0, len = 0;
-};
 
 enum class ViewDrag
 {
@@ -64,31 +48,7 @@ public:
 
     float pxScale() const { return zoom_ / dpr_; }
 
-    ViewGeometry geometry() const
-    {
-        ViewGeometry g;
-        g.cw = docW_ * pxScale() + 2.0f * kViewMargin;
-        g.ch = docH_ * pxScale() + 2.0f * kViewMargin;
-        g.availW = viewW_;
-        g.availH = viewH_;
-        // A bar eats space on the other axis, which can make that bar necessary
-        // too, so settle it in two passes. 0.5 px of slack avoids a bar
-        // appearing from float rounding when the page exactly fits.
-        for (int pass = 0; pass < 2; ++pass)
-        {
-            g.availW = std::max(0.0f, viewW_ - (g.vbar ? kScrollbarSize : 0.0f));
-            g.availH = std::max(0.0f, viewH_ - (g.hbar ? kScrollbarSize : 0.0f));
-            g.hbar = g.cw > g.availW + 0.5f;
-            g.vbar = g.ch > g.availH + 0.5f;
-        }
-        g.availW = std::max(0.0f, viewW_ - (g.vbar ? kScrollbarSize : 0.0f));
-        g.availH = std::max(0.0f, viewH_ - (g.hbar ? kScrollbarSize : 0.0f));
-        g.maxX = std::max(0.0f, g.cw - g.availW);
-        g.maxY = std::max(0.0f, g.ch - g.availH);
-        g.offX = std::max(0.0f, (g.availW - g.cw) / 2.0f);
-        g.offY = std::max(0.0f, (g.availH - g.ch) / 2.0f);
-        return g;
-    }
+    ViewGeometry geometry() const { return computeViewGeometry(docW_, docH_, pxScale(), viewW_, viewH_); }
 
     // Canvas-local position -> document units. Mirrors where the canvas puts
     // the page (ignoring the sub-pixel device rounding it applies).
@@ -204,11 +164,11 @@ public:
 
     Thumb verticalThumb(const ViewGeometry& g) const
     {
-        return thumbFor(g.availH, g.ch, scrollY_, g.maxY);
+        return scrollbarThumb(g.availH, g.ch, scrollY_, g.maxY);
     }
     Thumb horizontalThumb(const ViewGeometry& g) const
     {
-        return thumbFor(g.availW, g.cw, scrollX_, g.maxX);
+        return scrollbarThumb(g.availW, g.cw, scrollX_, g.maxX);
     }
 
     // A press on a scrollbar starts a thumb drag, or pages on the track.
@@ -321,15 +281,6 @@ private:
         scrollX_ = scrollY_ = 0;
         needFit_ = false;
         touch();
-    }
-
-    // Scrollbar thumb along a track of length `track` for content of length
-    // `content` scrolled by `scroll` (0..maxScroll).
-    static Thumb thumbFor(float track, float content, float scroll, float maxScroll)
-    {
-        const float len = std::clamp(track * track / std::max(1.0f, content), kMinThumbLen, track);
-        const float pos = maxScroll > 0 ? scroll / maxScroll * (track - len) : 0.0f;
-        return {pos, len};
     }
 
     float docW_, docH_;

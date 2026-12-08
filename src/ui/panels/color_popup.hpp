@@ -5,6 +5,7 @@
 #include "state/app_state.hpp"
 #include "core/color/color_picker.hpp"
 #include "ui/color_convert.hpp"
+#include "ui/widgets/color_picker_paint.hpp"
 
 // The color picker, shown as a popup over everything else: a full-window
 // Position::Absolute layer (zIndex above the rest) that swallows pointer events
@@ -126,7 +127,7 @@ private:
         v.style.height = Size::pixel(kSquareH);
         v.style.flexShrink = 0;
         v.style.cursor = Cursor::Crosshair;
-        v.onPaint = [this](CanvasContext& ctx) { paintSquare(ctx); };
+        v.onPaint = [this](CanvasContext& ctx) { paintColorSquare(ctx, picker_.hsv()); };
         v.canvasDirtySource = [this] { return refresh(squareRev_, squareOpening_); };
         auto pick = [this](const PointerEvent& e)
         {
@@ -149,33 +150,6 @@ private:
         return v;
     }
 
-    void paintSquare(CanvasContext& ctx)
-    {
-        const float w = ctx.width(), h = ctx.height();
-        const Hsv& hsv = picker_.hsv();
-        ctx.setFillColor(toColor(toRgba(Hsv{hsv.h, 1, 1})));
-        ctx.fillRect(0, 0, w, h);
-        CanvasGradient toWhite = CanvasGradient::linear(0, 0, w, 0); // saturation
-        toWhite.addColorStop(0, Color{255, 255, 255, 255});
-        toWhite.addColorStop(1, Color{255, 255, 255, 0});
-        ctx.setFillGradient(toWhite);
-        ctx.fillRect(0, 0, w, h);
-        CanvasGradient toBlack = CanvasGradient::linear(0, 0, 0, h); // value
-        toBlack.addColorStop(0, Color{0, 0, 0, 0});
-        toBlack.addColorStop(1, Color{0, 0, 0, 255});
-        ctx.setFillGradient(toBlack);
-        ctx.fillRect(0, 0, w, h);
-
-        ctx.beginPath(); // the marker: a ring that shows on any color
-        ctx.arc(hsv.s * w, (1.0f - hsv.v) * h, 6, 0, 6.2831853f);
-        ctx.setStrokeColor(Color{0, 0, 0, 255});
-        ctx.setLineWidth(3);
-        ctx.stroke();
-        ctx.setStrokeColor(Color{255, 255, 255, 255});
-        ctx.setLineWidth(1.5f);
-        ctx.stroke();
-    }
-
     // ---- hue bar ----
     View makeHueBar()
     {
@@ -185,7 +159,7 @@ private:
         v.style.height = Size::pixel(kHueH);
         v.style.flexShrink = 0;
         v.style.cursor = Cursor::Crosshair;
-        v.onPaint = [this](CanvasContext& ctx) { paintHueBar(ctx); };
+        v.onPaint = [this](CanvasContext& ctx) { paintHueBar(ctx, picker_.hsv()); };
         v.canvasDirtySource = [this] { return refresh(hueRev_, hueOpening_); };
         auto pick = [this](const PointerEvent& e)
         {
@@ -206,22 +180,6 @@ private:
         v.onPointerUp = [this](PointerEvent&) { draggingHue_ = false; };
         v.onPointerCancel = [this](PointerEvent&) { draggingHue_ = false; };
         return v;
-    }
-
-    void paintHueBar(CanvasContext& ctx)
-    {
-        const float w = ctx.width(), h = ctx.height();
-        CanvasGradient g = CanvasGradient::linear(0, 0, w, 0);
-        for (int i = 0; i <= 6; ++i)
-            g.addColorStop(static_cast<float>(i) / 6.0f, toColor(toRgba(Hsv{i * 60.0f, 1, 1})));
-        ctx.setFillGradient(g);
-        ctx.fillRect(0, 0, w, h);
-
-        const float x = picker_.hsv().h / 360.0f * w; // the marker: a bar with an outline
-        ctx.setFillColor(Color{0, 0, 0, 255});
-        ctx.fillRect(x - 2.5f, 0, 5, h);
-        ctx.setFillColor(Color{255, 255, 255, 255});
-        ctx.fillRect(x - 1.0f, 0, 2, h);
     }
 
     // ---- preview swatch and hex field ----

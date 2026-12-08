@@ -6,7 +6,8 @@ How Paint is put together and the rules that keep it that way. For one entry per
 
 ```
 src/
-├── main.cpp          only .cpp in the app; defines LITEUI_IMPLEMENTATION
+├── main.cpp          the entry point
+├── liteui_impl.cpp   compiles liteui's implementation: the one place that defines LITEUI_IMPLEMENTATION
 ├── app/              App: wires the state, the root view and the window together
 ├── ui/               everything that touches liteui widgets
 │   ├── panels/       one class per screen region or overlay (bars, tool strip, canvas,
@@ -24,7 +25,8 @@ src/
 │   ├── brush/        Brush (color, width, opacity), palette, size presets, slider maths
 │   ├── tools/        the Tool interface, Pen, Eraser, Hand, Line, Rect, Ellipse, the tool registry
 │   │                 (one table row per tool), ToolSet
-│   ├── viewport/     zoom, scroll, scrollbar and pan math
+│   ├── viewport/     Viewport (zoom, scroll, pan) and the scrollbar geometry it uses
+│   │                 (view_geometry.hpp/.cpp)
 │   └── notice/       short-lived messages
 ├── io/               .litepaint file format, file names (core only)
 └── workers/          background threads (when needed)
@@ -70,8 +72,8 @@ All state is in one `AppState`, which is made of parts that each own one kind of
 2. `core/` and `io/` never include `liteui.hpp`, so they stay testable without a window.
 3. Organize by domain (`core/viewport/`, `core/document/`), not by type. No `utils/` folder.
 4. One `AppState`, one `App`. Panels receive state by reference and never own global state.
-5. Modules start header-only (`.hpp`, everything defined in-class or `inline`), and `src/` is the include root: `#include "ui/widgets/button.hpp"`. When a header passes roughly 300 lines, move its definitions into a `.cpp` beside it; any `.cpp` under `src/` is picked up by the CMake glob. Headers over that line today: `core/viewport/viewport.hpp` (346) and `ui/panels/color_popup.hpp` (323); move them the next time they are touched. `ui/panels/canvas_panel.hpp` (297) is next.
-6. `#define LITEUI_IMPLEMENTATION` appears in exactly one `.cpp`, `main.cpp`.
+5. Modules start header-only (`.hpp`, everything defined in-class or `inline`), and `src/` is the include root: `#include "ui/widgets/button.hpp"`. When a header passes 300 lines, split it by responsibility (state apart from stateless arithmetic or drawing, as `viewport.hpp` / `view_geometry.hpp` and `color_popup.hpp` / `ui/widgets/color_picker_paint.hpp` were) and, when it helps, move definitions into a `.cpp` beside it; any `.cpp` under `src/` is picked up by the CMake glob. **The limit is enforced:** `tests/cases/layering.inc` fails when a file under `src/` is longer than 300 lines. `core/viewport/view_geometry.cpp` is the first `.cpp` under `core/`, so `litepaint_core` is a real static library. `ui/panels/canvas_panel.hpp` and `core/viewport/viewport.hpp` (297 each) are the closest to the limit.
+6. `#define LITEUI_IMPLEMENTATION` appears in exactly one `.cpp`, `liteui_impl.cpp`, and that file includes nothing of the app. Everything else (`main.cpp` and every header it pulls in) sees only liteui's declarations, so editing the app does not recompile the library's ~19,000 lines and editing the library does not recompile the app. Build options that change liteui's behavior (`LITEUI_CANVAS_GL`, `LITEUI_PROFILE`) are compile definitions of the `liteui` target, so every translation unit sees the same ones.
 7. UI changes the app through named operations (`drawing.beginStroke()`, `drawing.addStroke()`, `state.undo()`, `state.newDocument()`, `state.openFile()`), never by editing core data structures field by field, and never through globals.
 8. Repaint is driven by revision counters (`Drawing::revision()`, `Viewport::revision()`, `ToolSet::previewRevision()`): a canvas compares revisions in its dirty source, with `!=`. Handlers never set a dirty flag. The one exception is the hover position, which has no revision on purpose: the status bar reads it live, so moving the mouse never repaints the canvas.
 9. liteui copies a `View` when it is added to a parent, so widgets are functions returning a `View`, not classes. A class (and `= delete` copy) is only for objects whose lambdas capture `this`: `RootView`, the panels, the popup and the dialogs.
@@ -107,3 +109,17 @@ Free functions defined in a header must be `inline`.
 ## Tests
 
 Tests cover `core/`, `io/` and `state/`, because none of them include liteui. Any `.cpp` under `src/core/`, `src/io/` or `src/state/` is compiled into both the app and the test executable, so it must not include `liteui.hpp`. The `src/ui/` headers have no unit tests: they are checked by compiling against `liteui.hpp` and by hand with `docs/manual-tests.md`, which is why logic that can be decided without a window (the picker maths, the status text, the dirty tracking, the tool geometry) lives in `core/` or `state/` and not in a panel.
+
+## Checks
+
+What the build and CI hold litepaint's own code to (liteui and Catch2 are treated as system headers and never judged). Each is a CMake option or preset; the names are in [headers.md](headers.md), under `CMakeLists.txt` and `CMakePresets.json`.
+
+| Check | How to run it | What it catches |
+|---|---|---|
+| Strict warnings | on by default (`LITEPAINT_WARNINGS`): `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast -Wdouble-promotion -Wformat=2 -Wimplicit-fallthrough -Wnon-virtual-dtor -Woverloaded-virtual` on GCC and Clang, `/W4` on MSVC | implicit narrowing, shadowing, C-style casts, copies in range-for loops |
+| Warnings as errors | `cmake --preset gcc-release-strict` (`LITEPAINT_WERROR`) | the same, as a failing build. CI runs it as its own job, so a compiler upgrade's new warning cannot block the other builds |
+| Sanitizers | `cmake --preset gcc-debug-asan` (`LITEPAINT_SANITIZE`) | memory errors, leaks and undefined behavior in the unit tests (the app is not sanitized) |
+| clang-tidy | `-DLITEPAINT_CLANG_TIDY=ON` (config: `.clang-tidy`) | use after move, unchecked optionals, exceptions escaping, and the static analyzer's findings. A curated set that is at zero findings and must stay there |
+| Layering and size | the `[layering]` unit tests | an include that points up a layer, `liteui.hpp` in `core/`, `io/` or `state/`, a source file over 300 lines |
+
+Keep new code at zero for all of them: a warning that is not worth fixing is a sign the warning, not the code, should change, and that is a decision for `CMakeLists.txt` or `.clang-tidy`, with a reason written next to it.

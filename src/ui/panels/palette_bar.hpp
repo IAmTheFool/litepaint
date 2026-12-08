@@ -3,6 +3,7 @@
 #include <string>
 #include "liteui.hpp"
 #include "state/app_state.hpp"
+#include "state/status_text.hpp"
 #include "ui/widgets/bar.hpp"
 #include "ui/widgets/color_button.hpp"
 #include "ui/widgets/size_button.hpp"
@@ -39,7 +40,7 @@ public:
                 std::string n = state.notice.current();
                 if (!n.empty())
                     return n;
-                return std::to_string(static_cast<int>(state.viewport.zoom() * 100.0f + 0.5f)) + "%";
+                return zoomText(state.viewport);
             });
         status.fontSize = 14;
         status.color = Color{200, 200, 200};

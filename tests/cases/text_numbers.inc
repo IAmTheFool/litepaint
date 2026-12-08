@@ -119,7 +119,7 @@ TEST_CASE("TokenReader refuses a token longer than kMaxTokenLength", "[textnum]"
         REQUIRE_FALSE(r.next(tok));
     }
     {
-        std::istringstream in(std::string(10'000'000, '9')); // one endless word: refused, not stored
+        std::istringstream in(std::string(10'000'000, '9')); // NOLINT(bugprone-string-constructor): one endless word, refused not stored
         textnum::TokenReader r(in);
         REQUIRE_FALSE(r.next(tok));
     }
