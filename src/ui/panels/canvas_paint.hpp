@@ -1,10 +1,13 @@
 #pragma once
 #include <cmath>
+#include <optional>
 #include "liteui.hpp"
+#include "core/document/changed_region.hpp"
 #include "core/document/drawing.hpp"
 #include "core/viewport/viewport.hpp"
 #include "core/geometry/smoothing.hpp"
 #include "ui/color_convert.hpp"
+#include "ui/panels/page_geometry.hpp"
 
 // Drawing code for the canvas panel: everything that calls CanvasContext.
 static_assert(kScrollbarSize == kScrollbarThickness,
@@ -69,11 +72,23 @@ inline void drawStroke(CanvasContext& ctx, const Stroke& st)
     ctx.stroke();
 }
 
-// Replays every stroke, oldest first.
-inline void drawStrokes(CanvasContext& ctx, const Drawing& drawing)
+// True when `st` cannot touch `area` (document units). The stroke's box is
+// grown by half its width (caps and joins) plus `aa`, the antialiasing fringe.
+inline bool strokeOutside(const Stroke& st, const Bounds& area, float aa)
+{
+    const auto b = pointsBounds(st.pts, 0, st.width / 2.0f + aa);
+    return !b || b->x1 < area.x0 || b->x0 > area.x1 || b->y1 < area.y0 || b->y0 > area.y1;
+}
+
+// Replays every stroke, oldest first. With `only` set (a partial repaint of a
+// retained canvas) strokes that cannot reach that region (document units) are
+// skipped: the clip would hide them anyway, so this saves building their paths.
+inline void drawStrokes(CanvasContext& ctx, const Drawing& drawing, const std::optional<Bounds>& only = {},
+                        float aa = 0.0f)
 {
     for (const Stroke& st : drawing.strokes())
-        drawStroke(ctx, st);
+        if (!only || !strokeOutside(st, *only, aa))
+            drawStroke(ctx, st);
 }
 
 inline void drawScrollbars(CanvasContext& ctx, const Viewport& vp, const ViewGeometry& g)
@@ -116,16 +131,18 @@ inline void paintCanvas(CanvasContext& ctx, const Viewport& vp, const Drawing& d
     ctx.setFillColor(Color{30, 30, 30});
     ctx.fillRect(0, 0, w, h);
 
-    const ViewGeometry g = vp.geometry();
-    const float k = vp.pxScale();
+    const PageGeometry pg = pageGeometry(vp, drawing);
+    const ViewGeometry& g = pg.view;
+    const float k = pg.k, ox = pg.ox, oy = pg.oy, pw = pg.pw, ph = pg.ph;
 
-    // Page origin. Rounded in DEVICE pixels (not logical units) so a 100% page
-    // lands exactly on the pixel grid at any display scale, including
-    // fractional ones like 125% / 150%.
-    const float d = vp.dpr();
-    const float ox = (std::floor(g.offX * d) - std::round(vp.scrollX() * d)) / d + kViewMargin;
-    const float oy = (std::floor(g.offY * d) - std::round(vp.scrollY() * d)) / d + kViewMargin;
-    const float pw = static_cast<float>(drawing.width()) * k, ph = static_cast<float>(drawing.height()) * k;
+    // A partial repaint (retained canvas) only has to show ctx.damage(): in
+    // document units, that is all the strokes have to reach.
+    std::optional<Bounds> only;
+    if (!ctx.isFullRepaint())
+    {
+        const DirtyRect r = ctx.damage();
+        only = Bounds{(r.x - ox) / k, (r.y - oy) / k, (r.right() - ox) / k, (r.bottom() - oy) / k};
+    }
 
     // Everything is clipped to the visible area, so the page never draws over
     // the scrollbars.
@@ -145,7 +162,7 @@ inline void paintCanvas(CanvasContext& ctx, const Viewport& vp, const Drawing& d
     ctx.clip();
     ctx.translate(ox, oy);
     ctx.scale(k, k);
-    drawStrokes(ctx, drawing);
+    drawStrokes(ctx, drawing, only, 1.0f / k);
     if (preview)
         drawStroke(ctx, *preview);
     ctx.restore();

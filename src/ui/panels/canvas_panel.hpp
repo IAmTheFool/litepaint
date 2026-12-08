@@ -1,9 +1,11 @@
 #pragma once
 #include <cstdint>
 #include "liteui.hpp"
+#include "ui/damage_poller.hpp"
 #include "state/app_state.hpp"
 #include "state/file_jobs.hpp"
 #include "core/tools/tool.hpp"
+#include "ui/panels/canvas_damage.hpp"
 #include "ui/panels/canvas_paint.hpp"
 
 // The canvas: fills everything under the toolbars, right of the tool strip. It owns only interaction
@@ -21,7 +23,7 @@
 class CanvasPanel
 {
 public:
-    explicit CanvasPanel(AppState& state) : state_(state)
+    CanvasPanel(AppState& state, DamagePoller& damage) : state_(state), tracker_(state)
     {
         canvas_.isCanvas = true;
         // Sits in a row next to the tool strip: it takes the width that is
@@ -57,24 +59,16 @@ public:
         {
             // The display scale is only known here, not in onLayout.
             state_.viewport.setDpr(ctx.devicePixelRatio());
-            lastViewportRev_ = state_.viewport.revision();
-            const Stroke* preview = gesture_ ? gestureTool().preview() : nullptr;
-            paintCanvas(ctx, state_.viewport, state_.drawing, preview, dropHover_);
+            tracker_.painted();
+            paintCanvas(ctx, state_.viewport, state_.drawing, currentPreview(), dropHover_);
         };
-        // Polled once per frame; returning true re-runs onPaint. The picture,
-        // the view and the tools' previews each carry a revision, so nothing
-        // sets a dirty flag.
-        canvas_.canvasDirtySource = [this]
-        {
-            const bool d = localDirty_ || state_.drawing.revision() != lastDrawingRev_ ||
-                           state_.viewport.revision() != lastViewportRev_ ||
-                           state_.tools.previewRevision() != lastPreviewRev_;
-            localDirty_ = false;
-            lastDrawingRev_ = state_.drawing.revision();
-            lastPreviewRev_ = state_.tools.previewRevision();
-            lastViewportRev_ = state_.viewport.revision();
-            return d;
-        };
+        // Retained: the canvas keeps its pixels, and a repaint only redraws the
+        // box that changed (a stroke, a shape preview) unless the whole view
+        // did (zoom, pan, resize, undo, ...). The tracker compares revisions
+        // once per frame and reports what it finds; nothing sets a dirty flag.
+        canvas_.canvasRetained = true;
+        damage_ = damage.track([this](CanvasDamage& d) { tracker_.report(d, currentPreview()); });
+        canvas_.canvasDamage = damage_;
         // Fires on every relayout (window resize included) with the final size.
         canvas_.onLayout = [this](float, float, float w, float h)
         { state_.viewport.setViewSize(w, h); };
@@ -143,6 +137,9 @@ public:
     View& view() { return canvas_; }
 
 private:
+    // The live preview of the shape being dragged, or null.
+    const Stroke* currentPreview() { return gesture_ ? gestureTool().preview() : nullptr; }
+
     // A left-button drag moves the view: the Hand tool, or Space held.
     bool panWithLeft() { return spaceHeld_ || state_.currentTool().pansView(); }
 
@@ -277,7 +274,7 @@ private:
         if (dropHover_ != on)
         {
             dropHover_ = on;
-            localDirty_ = true;
+            tracker_.invalidateAll(); // the highlight covers the whole canvas
         }
     }
 
@@ -291,8 +288,6 @@ private:
     MouseButton panButton_ = MouseButton::None;
     bool dropHover_ = false;
 
-    bool localDirty_ = true;
-    unsigned lastDrawingRev_ = ~0u;
-    unsigned lastViewportRev_ = ~0u;
-    unsigned lastPreviewRev_ = ~0u;
+    CanvasDamageTracker tracker_;
+    std::shared_ptr<CanvasDamage> damage_; // what a worker thread would invalidate, too
 };

@@ -3,6 +3,7 @@
 #include <functional>
 #include <string>
 #include "liteui.hpp"
+#include "ui/damage_poller.hpp"
 #include "state/app_state.hpp"
 #include "ui/widgets/bar.hpp"
 #include "ui/widgets/brush_preview.hpp"
@@ -13,13 +14,13 @@
 class BrushBar
 {
 public:
-    explicit BrushBar(AppState& state) : bar_(makeBar(44))
+    BrushBar(AppState& state, DamagePoller& damage) : bar_(makeBar(44))
     {
         bar_.style.gap = 8;
-        bar_.addChild(makeBrushPreview(state));
+        bar_.addChild(makeBrushPreview(state, damage));
 
         addLabel("Size", 34);
-        bar_.addChild(makeSlider(150, [&state] { return widthToSlider(state.brush.width); },
+        bar_.addChild(makeSlider(damage, 150, [&state] { return widthToSlider(state.brush.width); },
                                  [&state](float t) { state.brush.setWidth(sliderToWidth(t)); }));
         addValue([&state] { return std::to_string(static_cast<int>(std::lround(state.brush.width))); }, 30);
 
@@ -29,7 +30,7 @@ public:
         bar_.addChild(std::move(gap));
 
         addLabel("Opacity", 52);
-        bar_.addChild(makeSlider(150, [&state] { return opacityToSlider(state.brush.opacity); },
+        bar_.addChild(makeSlider(damage, 150, [&state] { return opacityToSlider(state.brush.opacity); },
                                  [&state](float t) { state.brush.setOpacity(sliderToOpacity(t)); }));
         addValue([&state]
                  { return std::to_string(static_cast<int>(std::lround(state.brush.opacity * 100.0f))) + "%"; },

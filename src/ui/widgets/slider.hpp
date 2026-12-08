@@ -4,12 +4,13 @@
 #include <memory>
 #include <utility>
 #include "liteui.hpp"
+#include "ui/damage_poller.hpp"
 
 // A horizontal slider drawn on a canvas. The value is a position t in 0..1;
 // what t means (a size, a percentage) is up to the caller, through `get` and
 // `set`. `get` is polled every frame, so the thumb follows changes made
 // elsewhere (a shortcut, a preset button) without a rebuild.
-inline View makeSlider(float width, std::function<float()> get, std::function<void(float)> set)
+inline View makeSlider(DamagePoller& damage, float width, std::function<float()> get, std::function<void(float)> set)
 {
     struct State
     {
@@ -46,7 +47,7 @@ inline View makeSlider(float width, std::function<float()> get, std::function<vo
         ctx.fill();
         st->lastPainted = t;
     };
-    v.canvasDirtySource = [get, st] { return std::clamp(get(), 0.0f, 1.0f) != st->lastPainted; };
+    v.canvasDamage = damage.watch([get, st] { return std::clamp(get(), 0.0f, 1.0f) != st->lastPainted; });
 
     auto pick = [set, width](const PointerEvent& e)
     {

@@ -2,13 +2,14 @@
 #include <algorithm>
 #include <memory>
 #include "liteui.hpp"
+#include "ui/damage_poller.hpp"
 #include "state/app_state.hpp"
 #include "ui/color_convert.hpp"
 
 // A small white square with a dot the size of the brush as it looks on screen
 // right now (so zooming changes it), in the stroke color with its opacity. It
 // repaints when the width, color, opacity or zoom change.
-inline View makeBrushPreview(AppState& state)
+inline View makeBrushPreview(AppState& state, DamagePoller& damage)
 {
     struct State
     {
@@ -43,10 +44,11 @@ inline View makeBrushPreview(AppState& state)
         st->pxScale = state.viewport.pxScale();
         st->color = state.brush.color;
     };
-    v.canvasDirtySource = [&state, st]
-    {
-        return st->width != state.brush.width || st->opacity != state.brush.opacity ||
-               st->pxScale != state.viewport.pxScale() || !(st->color == state.brush.color);
-    };
+    v.canvasDamage = damage.watch(
+        [&state, st]
+        {
+            return st->width != state.brush.width || st->opacity != state.brush.opacity ||
+                   st->pxScale != state.viewport.pxScale() || !(st->color == state.brush.color);
+        });
     return v;
 }

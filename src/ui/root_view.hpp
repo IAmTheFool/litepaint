@@ -3,6 +3,7 @@
 #include <vector>
 #include "liteui.hpp"
 #include "state/app_state.hpp"
+#include "ui/damage_poller.hpp"
 #include "ui/panels/brush_bar.hpp"
 #include "ui/panels/canvas_panel.hpp"
 #include "ui/panels/color_popup.hpp"
@@ -20,10 +21,10 @@
 class RootView
 {
 public:
-    explicit RootView(AppState& state)
+    RootView(AppState& state, DamagePoller& damage)
         : menus_(makeAppMenus(state))
         , menuState_(std::make_shared<MenuState>(menus_.size()))
-        , palette_(state), brushBar_(state), info_(state), toolStrip_(state), canvas_(state), colorPopup_(state), newDialog_(state), confirm_(state)
+        , palette_(state, damage), brushBar_(state, damage), info_(state), toolStrip_(state), canvas_(state, damage), colorPopup_(state, damage), newDialog_(state, damage), confirm_(state)
     {
         root_.style.direction = FlexDirection::Column;
         root_.style.width = Size::full();

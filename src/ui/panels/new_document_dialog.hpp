@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 #include "liteui.hpp"
+#include "ui/damage_poller.hpp"
 #include "state/app_state.hpp"
 #include "core/document/page_size.hpp"
 #include "ui/widgets/button.hpp"
@@ -16,7 +17,7 @@
 class NewDocumentDialog
 {
 public:
-    explicit NewDocumentDialog(AppState& state) : state_(state)
+    NewDocumentDialog(AppState& state, DamagePoller& damage) : state_(state), damage_(damage)
     {
         overlay_.style.position = Position::Absolute;
         overlay_.style.left = 0.0f;
@@ -162,9 +163,9 @@ private:
         return row;
     }
 
-    // A 1 x 1 canvas that paints nothing. Its dirty source runs every frame
-    // while the dialog is visible, which is when it refills the fields after a
-    // reopen (the same trick as the color popup's refresh).
+    // A 1 x 1 canvas that paints nothing. Its damage watch runs every frame,
+    // which is when it refills the fields after a reopen (the same trick as the
+    // color popup's refresh). It never reports damage.
     View makeOpeningProbe()
     {
         View probe;
@@ -172,8 +173,9 @@ private:
         probe.style.width = Size::pixel(1);
         probe.style.height = Size::pixel(1);
         probe.onPaint = [](CanvasContext&) {};
-        probe.canvasDirtySource = [this]
-        {
+        probe.canvasDamage = damage_.watch(
+            [this]
+            {
             if (seenOpenings_ != state_.overlays().openings(Overlay::NewDialog))
             {
                 seenOpenings_ = state_.overlays().openings(Overlay::NewDialog);
@@ -181,11 +183,12 @@ private:
                 widthState_->requestFocus = true;
             }
             return false;
-        };
+            });
         return probe;
     }
 
     AppState& state_;
+    DamagePoller& damage_;
     std::shared_ptr<TextInputState> widthState_, heightState_;
     unsigned seenOpenings_ = ~0u;
     View overlay_;

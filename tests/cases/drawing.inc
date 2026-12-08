@@ -149,3 +149,139 @@ TEST_CASE("Drawing addStroke adds a finished stroke as one undo step", "[drawing
     REQUIRE(d.undo());
     REQUIRE(d.strokes().empty());
 }
+
+// ---- ChangedRegion: where the picture changed (for a retained canvas) ----
+
+TEST_CASE("Drawing reports nothing changed before any edit", "[drawing][changed]")
+{
+    Drawing d;
+    const ChangedRegion r = d.takeChanged();
+    REQUIRE_FALSE(r.any());
+    REQUIRE_FALSE(r.all());
+}
+
+TEST_CASE("Drawing: a new stroke reports its box grown by half the width", "[drawing][changed]")
+{
+    Drawing d;
+    d.beginStroke({10, 20}, Rgba8{}, 4.0f);
+    const ChangedRegion r = d.takeChanged();
+    REQUIRE(r.any());
+    REQUIRE_FALSE(r.all());
+    REQUIRE(r.bounds().x0 == 8.0f);
+    REQUIRE(r.bounds().y0 == 18.0f);
+    REQUIRE(r.bounds().x1 == 12.0f);
+    REQUIRE(r.bounds().y1 == 22.0f);
+}
+
+TEST_CASE("Drawing: takeChanged forgets what it returned", "[drawing][changed]")
+{
+    Drawing d;
+    d.beginStroke({0, 0}, Rgba8{}, 2.0f);
+    (void)d.takeChanged();
+    REQUIRE_FALSE(d.takeChanged().any());
+}
+
+TEST_CASE("Drawing: extending a stroke reports only its last three points", "[drawing][changed]")
+{
+    Drawing d;
+    d.beginStroke({0, 0}, Rgba8{}, 2.0f);
+    REQUIRE(d.extendStroke({100, 0}, 0.0f));
+    REQUIRE(d.extendStroke({200, 0}, 0.0f));
+    (void)d.takeChanged();
+    REQUIRE(d.extendStroke({300, 10}, 0.0f)); // points 100, 200, 300 changed; 0 did not
+    const ChangedRegion r = d.takeChanged();
+    REQUIRE(r.any());
+    REQUIRE_FALSE(r.all());
+    REQUIRE(r.bounds().x0 == 99.0f);
+    REQUIRE(r.bounds().x1 == 301.0f);
+    REQUIRE(r.bounds().y0 == -1.0f);
+    REQUIRE(r.bounds().y1 == 11.0f);
+}
+
+TEST_CASE("Drawing: a skipped point changes nothing", "[drawing][changed]")
+{
+    Drawing d;
+    d.beginStroke({0, 0}, Rgba8{}, 2.0f);
+    (void)d.takeChanged();
+    REQUIRE_FALSE(d.extendStroke({0.1f, 0.0f}, 5.0f));
+    REQUIRE_FALSE(d.takeChanged().any());
+}
+
+TEST_CASE("Drawing: changes between two reads merge into one box", "[drawing][changed]")
+{
+    Drawing d;
+    d.beginStroke({0, 0}, Rgba8{}, 2.0f);
+    d.endStroke();
+    d.beginStroke({50, 60}, Rgba8{}, 2.0f);
+    const ChangedRegion r = d.takeChanged();
+    REQUIRE_FALSE(r.all());
+    REQUIRE(r.bounds().x0 == -1.0f);
+    REQUIRE(r.bounds().y0 == -1.0f);
+    REQUIRE(r.bounds().x1 == 51.0f);
+    REQUIRE(r.bounds().y1 == 61.0f);
+}
+
+TEST_CASE("Drawing: addStroke reports the box of the whole stroke", "[drawing][changed]")
+{
+    Drawing d;
+    d.addStroke(Stroke{{{5, 5}, {25, 45}}, Rgba8{}, 6.0f});
+    const ChangedRegion r = d.takeChanged();
+    REQUIRE_FALSE(r.all());
+    REQUIRE(r.bounds().x0 == 2.0f);
+    REQUIRE(r.bounds().y0 == 2.0f);
+    REQUIRE(r.bounds().x1 == 28.0f);
+    REQUIRE(r.bounds().y1 == 48.0f);
+}
+
+TEST_CASE("Drawing: undo, redo, clear, size and replacing the document report all", "[drawing][changed]")
+{
+    Drawing d;
+    d.addStroke(Stroke{{{1, 1}, {9, 9}}, Rgba8{}, 2.0f});
+    (void)d.takeChanged();
+
+    REQUIRE(d.undo());
+    REQUIRE(d.takeChanged().all());
+    REQUIRE(d.redo());
+    REQUIRE(d.takeChanged().all());
+    d.clear();
+    REQUIRE(d.takeChanged().all());
+    d.setSize(100, 100);
+    REQUIRE(d.takeChanged().all());
+    d.setStrokes({});
+    REQUIRE(d.takeChanged().all());
+    d.setDocument({}, 50, 50);
+    REQUIRE(d.takeChanged().all());
+    d.reset(20, 20);
+    REQUIRE(d.takeChanged().all());
+}
+
+TEST_CASE("Drawing: a no-op size change and clearing an empty page report nothing", "[drawing][changed]")
+{
+    Drawing d;
+    (void)d.takeChanged();
+    d.setSize(d.width(), d.height());
+    d.clear();
+    REQUIRE_FALSE(d.takeChanged().any());
+}
+
+TEST_CASE("Drawing: once all is reported a later box does not narrow it", "[drawing][changed]")
+{
+    Drawing d;
+    d.reset(100, 100);
+    d.beginStroke({1, 1}, Rgba8{}, 2.0f);
+    const ChangedRegion r = d.takeChanged();
+    REQUIRE(r.all());
+}
+
+TEST_CASE("pointsBounds covers the points from `first` and nothing before", "[drawing][changed]")
+{
+    const std::vector<Point> pts{{-100, -100}, {10, 20}, {30, 5}};
+    const auto b = pointsBounds(pts, 1, 1.0f);
+    REQUIRE(b.has_value());
+    REQUIRE(b->x0 == 9.0f);
+    REQUIRE(b->y0 == 4.0f);
+    REQUIRE(b->x1 == 31.0f);
+    REQUIRE(b->y1 == 21.0f);
+    REQUIRE_FALSE(pointsBounds(pts, 3, 1.0f).has_value());
+    REQUIRE_FALSE(pointsBounds({}, 0, 1.0f).has_value());
+}

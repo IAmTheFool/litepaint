@@ -1,6 +1,7 @@
 #pragma once
 #include <memory>
 #include "liteui.hpp"
+#include "ui/damage_poller.hpp"
 #include "state/app_state.hpp"
 #include "ui/color_convert.hpp"
 
@@ -8,7 +9,7 @@
 // current color in the middle, so it reads as "pick a color" and not as one more
 // palette swatch. The color is read live (it follows swatches, the picker and
 // the hex field), and the tile repaints when it changes.
-inline View makeColorButton(AppState& state)
+inline View makeColorButton(AppState& state, DamagePoller& damage)
 {
     auto lastPainted = std::make_shared<Rgba8>(Rgba8{0, 0, 0, 0});
     auto painted = std::make_shared<bool>(false);
@@ -45,8 +46,8 @@ inline View makeColorButton(AppState& state)
         *lastPainted = state.brush.color;
         *painted = true;
     };
-    v.canvasDirtySource = [&state, lastPainted, painted]
-    { return !*painted || !(*lastPainted == state.brush.color); };
+    v.canvasDamage = damage.watch([&state, lastPainted, painted]
+                                  { return !*painted || !(*lastPainted == state.brush.color); });
     v.onClick = [&state] { state.openOverlay(Overlay::ColorPicker); };
     return v;
 }

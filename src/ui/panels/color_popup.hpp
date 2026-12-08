@@ -2,6 +2,7 @@
 #include <memory>
 #include <string>
 #include "liteui.hpp"
+#include "ui/damage_poller.hpp"
 #include "state/app_state.hpp"
 #include "core/color/color_picker.hpp"
 #include "ui/color_convert.hpp"
@@ -26,7 +27,7 @@
 class ColorPopup
 {
 public:
-    explicit ColorPopup(AppState& state) : state_(state)
+    ColorPopup(AppState& state, DamagePoller& damage) : state_(state), damage_(damage)
     {
         picker_.follow(state_.brush.color);
 
@@ -105,8 +106,7 @@ private:
         hexState_->dirty = true;
     }
 
-    // Called every frame by the canvases' dirty sources while the popup is
-    // visible: follows color changes made elsewhere, and repaints after a reopen.
+    // Called every frame by the canvases' damage watches: follows color changes made elsewhere, and repaints after a reopen.
     bool refresh(unsigned& lastPickerRev, unsigned& lastOpening)
     {
         picker_.follow(state_.brush.color);
@@ -128,7 +128,7 @@ private:
         v.style.flexShrink = 0;
         v.style.cursor = Cursor::Crosshair;
         v.onPaint = [this](CanvasContext& ctx) { paintColorSquare(ctx, picker_.hsv()); };
-        v.canvasDirtySource = [this] { return refresh(squareRev_, squareOpening_); };
+        v.canvasDamage = damage_.watch([this] { return refresh(squareRev_, squareOpening_); });
         auto pick = [this](const PointerEvent& e)
         {
             picker_.pickSquare(e.x, e.y, kSquareW, kSquareH);
@@ -160,7 +160,7 @@ private:
         v.style.flexShrink = 0;
         v.style.cursor = Cursor::Crosshair;
         v.onPaint = [this](CanvasContext& ctx) { paintHueBar(ctx, picker_.hsv()); };
-        v.canvasDirtySource = [this] { return refresh(hueRev_, hueOpening_); };
+        v.canvasDamage = damage_.watch([this] { return refresh(hueRev_, hueOpening_); });
         auto pick = [this](const PointerEvent& e)
         {
             picker_.pickHue(e.x, kSquareW);
@@ -272,6 +272,7 @@ private:
     }
 
     AppState& state_;
+    DamagePoller& damage_;
     ColorPicker picker_;
     std::shared_ptr<TextInputState> hexState_;
     unsigned squareRev_ = ~0u, squareOpening_ = ~0u;

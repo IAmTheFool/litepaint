@@ -17,6 +17,7 @@
 - **Brush:** size from 1 to 100 and opacity from 5% to 100%, with a live preview of the brush at the current zoom. Strokes are drawn smoothed.
 - **Any page size** from 1 x 1 to 8192 x 8192, with presets (Letter, A4, 1920 x 1080, square).
 - **View:** wheel zoom about the pointer, middle or right drag to pan, scrollbars, Fit and 100%, and a status bar with the cursor position in document units.
+- **Partial repaint:** the canvas keeps its pixels and, while you draw a stroke or drag a shape, redraws only the box that changed; zoom, pan, undo and the like repaint everything.
 - **Undo and redo**, one step per stroke, shape, Clear or page-size change.
 - **Files:** save and open `.litepaint` (a small text format, see [docs/file-format.md](docs/file-format.md)). Saving is atomic, so a failed save never damages your file. Drop a file on the window to open it. The app asks "Save changes?" before anything that would discard your work, including closing the window.
 

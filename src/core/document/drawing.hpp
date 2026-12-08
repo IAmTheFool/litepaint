@@ -4,6 +4,7 @@
 #include <utility>
 #include <vector>
 #include "core/color/rgba.hpp"
+#include "core/document/changed_region.hpp"
 #include "core/document/history.hpp"
 #include "core/document/stroke.hpp"
 
@@ -34,7 +35,9 @@ struct DrawingSnapshot
 // edits made to them.
 //
 // Every change bumps revision(), so a view can repaint by comparing revisions
-// instead of every handler remembering to set a dirty flag.
+// instead of every handler remembering to set a dirty flag. A view that keeps
+// its pixels between paints asks WHERE with takeChanged(): a drawn stroke
+// reports just its box, anything bigger (undo, clear, a new page) reports "all".
 //
 // Edits go through the history (core/document/history.hpp): drawing a stroke,
 // addStroke(), clear() and setSize() are each ONE undo step. Replacing the whole
@@ -64,6 +67,11 @@ public:
     // of every point: far less than writing them out (about 3 ms for a million).
     DrawingSnapshot snapshot() const { return DrawingSnapshot{page_, revision_}; }
 
+    // The region that changed since the last call, in document units, and
+    // forgets it. Meant for ONE reader (the canvas); a drawing nobody reads
+    // keeps only one growing box, so it costs nothing to leave unread.
+    ChangedRegion takeChanged() { return std::exchange(changed_, ChangedRegion{}); }
+
     // Starts a new stroke at `p`. A new stroke discards the redo history. The
     // stroke is on the page at once (so it shows while it is drawn) but is not
     // one undo step until endStroke().
@@ -73,6 +81,7 @@ public:
         history_.discardRedo();
         page_.strokes.push_back(Stroke{{p}, color, width, mode});
         open_ = true;
+        markStroke(page_.strokes.back(), 0);
         touch();
     }
 
@@ -90,6 +99,9 @@ public:
                 return false;
         }
         pts.push_back(p);
+        // Smoothing makes the last segment depend on the last three points, so
+        // those are what may look different now.
+        markStroke(page_.strokes.back(), pts.size() >= 3 ? pts.size() - 3 : 0);
         touch();
         return true;
     }
@@ -109,6 +121,7 @@ public:
     void addStroke(Stroke stroke)
     {
         endStroke();
+        markStroke(stroke, 0);
         history_.execute(page_, std::make_unique<AddStrokeCommand>(std::move(stroke)));
         touch();
     }
@@ -123,6 +136,7 @@ public:
         if (page_.strokes.empty())
             return;
         history_.execute(page_, std::make_unique<ClearCommand>());
+        changed_.addAll();
         touch();
     }
 
@@ -133,6 +147,7 @@ public:
         page_.strokes = std::move(strokes);
         history_.reset();
         open_ = false;
+        changed_.addAll();
         touch();
     }
 
@@ -145,6 +160,7 @@ public:
         page_.height = clampSize(height);
         history_.reset();
         open_ = false;
+        changed_.addAll();
         touch();
     }
 
@@ -166,6 +182,7 @@ public:
             return;
         endStroke();
         history_.execute(page_, std::make_unique<ResizeCommand>(page_.width, page_.height, width, height));
+        changed_.addAll();
         touch();
     }
 
@@ -174,6 +191,7 @@ public:
         if (!canUndo())
             return false;
         history_.undo(page_);
+        changed_.addAll();
         touch();
         return true;
     }
@@ -183,6 +201,7 @@ public:
         if (!canRedo())
             return false;
         history_.redo(page_);
+        changed_.addAll();
         touch();
         return true;
     }
@@ -191,8 +210,17 @@ private:
     static int clampSize(int v) { return std::clamp(v, kMinPageSize, kMaxPageSize); }
     void touch() { ++revision_; }
 
+    // Notes that pts[first..] of `st` changed. Grown by half the width: the
+    // round caps and joins reach that far past the points.
+    void markStroke(const Stroke& st, std::size_t first)
+    {
+        if (auto b = pointsBounds(st.pts, first, st.width / 2.0f))
+            changed_.add(*b);
+    }
+
     Page page_;
     History history_;
     bool open_ = false;
     unsigned revision_ = 0;
+    ChangedRegion changed_;
 };

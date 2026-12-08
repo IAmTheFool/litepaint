@@ -37,6 +37,7 @@
 #include "core/color/color_picker.hpp"
 #include "core/color/hsv.hpp"
 #include "core/color/recent_colors.hpp"
+#include "core/document/changed_region.hpp"
 #include "core/document/drawing.hpp"
 #include "core/document/history.hpp"
 #include "core/document/stroke.hpp"

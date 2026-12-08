@@ -20,11 +20,12 @@ The tests cover `core/`, `io/` and `state/`. None of those include `liteui.hpp`,
 
 The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are checked by compiling them against `liteui.hpp` and by running the app. This is why logic that can be tested is kept out of the UI: `Viewport` (zoom, scroll, scrollbar and drag math), the tools, the color picker maths, the status text, the unsaved-changes tracking and the file commands' state logic all live in `core/` or `AppState` and are tested through plain function calls, while the panels only forward events to them and show what they return.
 
-315 cases in 17 files. A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 315.
+355 cases in 19 files. A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 355.
 
 | Tag | Cases | Files | Covers |
 |---|---|---|---|
-| `drawing` | 9 | `drawing.inc` | `Drawing`, `Stroke` (strokes, undo/redo, `addStroke`) |
+| `drawing` | 20 | `drawing.inc` | `Drawing`, `Stroke` (strokes, undo/redo, `addStroke`), and the changed region |
+| `changed` | 11 | `drawing.inc` | `Drawing::takeChanged()`, `ChangedRegion`, `pointsBounds`: where the picture changed, for the retained canvas |
 | `history` | 23 | `history.inc` | `History` and its commands through `Drawing`: undoable Clear and page size, step order, the step limit, fresh history on New/Open, `AppState::undo()/redo()` |
 | `erase` | 3 | `history.inc` | `StrokeMode::Erase` strokes through draw, undo and redo, and the mode numbers |
 | `notice` | 1 | `drawing.inc` | `Notice` |
@@ -48,6 +49,9 @@ The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are
 | `color` | 21 | `hsv.inc` | `Hsv`, `toHex`/`parseHex`, `ColorPicker`, `RecentColors` |
 | `smoothing` | 12 | `smoothing.inc` | `smoothPath` |
 | `page` | 26 | `page.inc` | `parsePageSize`, the presets, `Drawing` page size, `Viewport::setDocSize`, file format v2, New document |
+| `workers` | 24 | `workers.inc`, `file_jobs.inc` | `WorkerPool` and the background save and open jobs (see [Workers and background file jobs](#workers-and-background-file-jobs-workersinc-file_jobsinc)) |
+| `file_jobs` | 18 | `file_jobs.inc` | `saveFileAsync`, `openFileAsync`, `openDroppedAsync` and how they meet the document |
+| `stress` | 1 | `workers.inc` | many jobs from several threads |
 
 ---
 
@@ -67,8 +71,8 @@ Use `msvc-debug` instead of `gcc-debug` on Windows; the `-release` presets work 
 
 ```
 ctest -N                        list the registered tests
-ctest -L color                  one tag: drawing, notice, brush, viewport, io, app, dirty,
-                                status, path, tools, shapes, color, smoothing, page
+ctest -L color                  one tag: drawing, changed, notice, brush, viewport, io, app, dirty,
+                                status, path, tools, shapes, color, smoothing, page, workers
 ctest -L "tools|shapes"         several tags
 ctest -R "undo"                 by name: matches "Drawing undo and redo" and
                                 "Drawing cannot undo while a stroke is open"
@@ -128,7 +132,7 @@ Tests that touch the disk write to `std::filesystem::temp_directory_path()` unde
 ### `tests/litepainttests.cpp`
 The single translation unit of the unit tests.
 
-**Includes:** `<catch2/catch_test_macros.hpp>`; std `<algorithm>`, `<array>`, `<bit>`, `<chrono>`, `<cmath>`, `<cstdint>`, `<filesystem>`, `<fstream>`, `<iterator>`, `<limits>`, `<locale>`, `<map>`, `<memory>`, `<random>`, `<set>`, `<sstream>`, `<string>`, `<type_traits>`, `<typeinfo>`; project headers `state/app_state.hpp`, `state/document_session.hpp`, `state/overlays.hpp`, `state/pending_action.hpp`, `state/status_text.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/brush/brush.hpp`, `core/color/color_picker.hpp`, `core/color/hsv.hpp`, `core/color/recent_colors.hpp`, `core/document/drawing.hpp`, `core/document/history.hpp`, `core/document/page_size.hpp`, `core/document/stroke.hpp`, `core/geometry/smoothing.hpp`, `core/notice/notice.hpp`, every header under `core/tools/`, `core/viewport/view_geometry.hpp`, `core/viewport/viewport.hpp`, `io/file_name.hpp`, `io/litepaint_file.hpp`, `io/text_numbers.hpp`. Then, in this order, `cases/drawing.inc`, `cases/history.inc`, `cases/viewport.inc`, `cases/view_geometry.inc`, `cases/text_numbers.inc`, `cases/litepaint_file.inc`, `cases/litepaint_robust.inc`, `cases/app_state.inc`, `cases/state.inc`, `cases/overlays.inc`, `cases/layering.inc`, `cases/tools.inc`, `cases/shapes.inc`, `cases/hsv.inc`, `cases/brush.inc`, `cases/smoothing.inc`, `cases/page.inc`. The order matters only where a file uses another's helper (see above).
+**Includes:** `<catch2/catch_test_macros.hpp>`; std `<algorithm>`, `<array>`, `<atomic>`, `<bit>`, `<chrono>`, `<cmath>`, `<cstdint>`, `<filesystem>`, `<fstream>`, `<iterator>`, `<limits>`, `<locale>`, `<map>`, `<memory>`, `<random>`, `<set>`, `<sstream>`, `<string>`, `<thread>`, `<type_traits>`, `<typeinfo>`; project headers `state/app_state.hpp`, `state/background_state.hpp`, `state/file_jobs.hpp`, `state/document_session.hpp`, `state/overlays.hpp`, `state/pending_action.hpp`, `state/status_text.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/brush/brush.hpp`, `core/color/color_picker.hpp`, `core/color/hsv.hpp`, `core/color/recent_colors.hpp`, `core/document/changed_region.hpp`, `core/document/drawing.hpp`, `core/document/history.hpp`, `core/document/page_size.hpp`, `core/document/stroke.hpp`, `core/geometry/smoothing.hpp`, `core/notice/notice.hpp`, every header under `core/tools/`, `core/viewport/view_geometry.hpp`, `core/viewport/viewport.hpp`, `io/file_name.hpp`, `io/litepaint_file.hpp`, `io/text_numbers.hpp`, `workers/worker_pool.hpp`. Then, in this order, `cases/drawing.inc`, `cases/history.inc`, `cases/viewport.inc`, `cases/view_geometry.inc`, `cases/text_numbers.inc`, `cases/litepaint_file.inc`, `cases/litepaint_robust.inc`, `cases/app_state.inc`, `cases/state.inc`, `cases/overlays.inc`, `cases/layering.inc`, `cases/tools.inc`, `cases/shapes.inc`, `cases/hsv.inc`, `cases/brush.inc`, `cases/smoothing.inc`, `cases/page.inc`, `cases/workers.inc`, `cases/file_jobs.inc`. The order matters only where a file uses another's helper (see above).
 
 **Functions**
 
@@ -139,7 +143,7 @@ The single translation unit of the unit tests.
 ## Cases by file
 
 ### `tests/cases/drawing.inc`
-`Drawing`, `Notice` and `Brush`'s presets. Headers: `core/document/drawing.hpp`, `core/notice/notice.hpp`, `core/brush/brush.hpp`.
+`Drawing` (including the changed region), `Notice` and `Brush`'s presets. Headers: `core/document/drawing.hpp`, `core/document/changed_region.hpp`, `core/notice/notice.hpp`, `core/brush/brush.hpp`.
 
 | Case | Tag | What it checks |
 |---|---|---|
@@ -154,6 +158,17 @@ The single translation unit of the unit tests.
 | Notice shows text until it expires | `notice` | a new notice is empty; `set("hello", 60 s)` shows `hello`; `set("gone", 0 s)` is empty at once |
 | Brush defaults and presets | `brush` | default width is 4.0; `kPalette` has 10 entries; some `kBrushSizes` entry has the default width, so the initially selected size has a button |
 | Drawing addStroke adds a finished stroke as one undo step | `drawing` | after an undo (redo available), `addStroke` bumps the revision, adds 1 stroke with its points, color and width, leaves no stroke open, discards the redo history, and one `undo` removes it |
+| Drawing reports nothing changed before any edit | `drawing`, `changed` | a fresh drawing's `takeChanged()` has neither `any()` nor `all()` |
+| Drawing: a new stroke reports its box grown by half the width | `drawing`, `changed` | `beginStroke({10, 20}, ..., 4)` reports a box, not "all", of exactly (8, 18) to (12, 22) |
+| Drawing: takeChanged forgets what it returned | `drawing`, `changed` | a second read is empty |
+| Drawing: extending a stroke reports only its last three points | `drawing`, `changed` | after points at x 0, 100, 200, adding (300, 10) reports x 99 to 301 and y -1 to 11: the first point (x 0) is not in the box |
+| Drawing: a skipped point changes nothing | `drawing`, `changed` | an `extendStroke` rejected for being too close leaves `takeChanged()` empty |
+| Drawing: changes between two reads merge into one box | `drawing`, `changed` | two strokes begun before one read give the union (-1, -1) to (51, 61), not "all" |
+| Drawing: addStroke reports the box of the whole stroke | `drawing`, `changed` | a 2-point stroke of width 6 reports (2, 2) to (28, 48) |
+| Drawing: undo, redo, clear, size and replacing the document report all | `drawing`, `changed` | each of `undo`, `redo`, `clear`, `setSize`, `setStrokes`, `setDocument` and `reset` gives `all()` |
+| Drawing: a no-op size change and clearing an empty page report nothing | `drawing`, `changed` | `setSize` to the current size and `clear` on an empty page leave `any()` false |
+| Drawing: once all is reported a later box does not narrow it | `drawing`, `changed` | after `reset`, a `beginStroke` still reads as `all()` |
+| pointsBounds covers the points from `first` and nothing before | `drawing`, `changed` | from index 1 of three points, with margin 1, the box ignores the first point (-100, -100); `first` equal to the size, and an empty list, give no box |
 
 ### `tests/cases/history.inc`
 `History` and its commands, seen through `Drawing`; `StrokeMode::Erase`; `AppState::undo()` / `redo()`. Headers: `core/document/history.hpp`, `core/document/stroke.hpp`, `core/document/drawing.hpp`, `state/app_state.hpp`. Defines the helper `dot(x, mode)` (a one-point stroke) in an anonymous namespace.
@@ -578,6 +593,7 @@ Behavior that is described in [headers.md](headers.md) but that no case asserts 
 - `beginStroke` while another stroke is still open (it now records the open one as its own step first).
 - The default 4-second lifetime of `Notice::set`, and clearing with an empty string.
 - That the default brush color equals `kPalette[0]`, and the palette values.
+- The changed region for a stroke with no points (`addStroke` of an empty stroke bumps the revision but reports no box; the canvas then treats it as "all"), for `beginStroke` while another stroke is open, and for `Erase` strokes (they use the same box as `Normal` ones).
 
 **`Viewport`**
 - The startup order that the real app uses: layout first, then the first paint. The fit then runs with dpr 1 and is not repeated when `setDpr` reports the real scale (see "Known issue" under `requestFit` in [headers.md](headers.md)). The existing dpr case only covers the opposite order, so a test for the layout-first order would currently fail.
@@ -609,6 +625,8 @@ Behavior that is described in [headers.md](headers.md) but that no case asserts 
 - That Open leaves the redo history empty.
 
 **UI.** Nothing under `src/ui/` is unit-tested; see [What is and is not tested](#what-is-and-is-not-tested). The behaviors that only show in the running app (popup and dialog stacking and clicks, canvas focus and Space-to-pan, the tool strip, the sliders, the hover text, the layout at different window sizes) are on the checklist in `docs/manual-tests.md`.
+
+The retained canvas (`DamagePoller`, `CanvasDamageTracker`, `pageGeometry`, `strokeOutside`) is in this group: only the box arithmetic under it (`[changed]`) is tested. What to look at by hand: a stroke leaves no gap or trace at its ends or at the page edge (the fringe), a dragged line, rectangle or ellipse leaves no remnant when it moves or is released, a very wide brush is not cut off at the edge of its box, and zoom, pan, window resize, undo, redo, Clear, New and a file drop each repaint the whole canvas.
 
 ## Workers and background file jobs (`workers.inc`, `file_jobs.inc`)
 

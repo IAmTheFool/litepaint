@@ -2,6 +2,7 @@
 #include <functional>
 #include <string>
 #include "liteui.hpp"
+#include "ui/damage_poller.hpp"
 #include "state/app_state.hpp"
 #include "state/status_text.hpp"
 #include "ui/widgets/bar.hpp"
@@ -13,10 +14,10 @@
 class PaletteBar
 {
 public:
-    explicit PaletteBar(AppState& state) : bar_(makeBar(48))
+    PaletteBar(AppState& state, DamagePoller& damage) : bar_(makeBar(48))
     {
         bar_.style.gap = 6;
-        bar_.addChild(makeColorButton(state)); // opens the color picker popup
+        bar_.addChild(makeColorButton(state, damage)); // opens the color picker popup
         for (const Rgba8& c : kPalette)
             bar_.addChild(makeSwatch(c, state.brush));
 
