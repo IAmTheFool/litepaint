@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstddef>
 #include <istream>
+#include <memory>
 #include <ostream>
 #include <streambuf>
 #include <string_view>
@@ -124,8 +125,9 @@ private:
     template <class T>
     static bool parse(std::string_view t, T& v)
     {
-        const char* end = t.data() + t.size();
-        const auto res = std::from_chars(t.data(), end, v);
+        const char* begin = std::to_address(t.begin());
+        const char* end = std::to_address(t.end());
+        const auto res = std::from_chars(begin, end, v);
         return res.ec == std::errc{} && res.ptr == end;
     }
 

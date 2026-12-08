@@ -75,6 +75,13 @@ if(LITEPAINT_WARNINGS)
             -Wnon-virtual-dtor -Woverloaded-virtual)
         if(LITEPAINT_WERROR)
             target_compile_options(litepaint_warnings INTERFACE -Werror)
+            if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+                # GCC 14 at -O3 reports a false positive inside the inlined
+                # std::variant<T, std::function<T()>> copy constructor
+                # (liteui's Dynamic<T>). Keep the warning, but don't fail on it.
+                target_compile_options(litepaint_warnings INTERFACE
+                    -Wno-error=maybe-uninitialized)
+            endif()
         endif()
     endif()
 endif()
