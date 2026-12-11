@@ -1,5 +1,6 @@
 // The ports (core/image, core/clipboard, state/ports.hpp): the null objects AppState
-// starts with, installing and removing an implementation.
+// starts with, installing and removing an implementation, and the fakes the later
+// phases will test their file and clipboard code against.
 
 namespace
 {

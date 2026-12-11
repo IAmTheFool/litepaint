@@ -52,9 +52,8 @@ Every header sits under `src/`, which is the include root, so a header is always
 | `state/` | `app_state.hpp`, `document_session.hpp`, `tool_state.hpp`, `ui_state.hpp`, `overlays.hpp`, `pending_action.hpp`, `status_text.hpp`, `background_state.hpp`, `file_jobs.hpp`, `ports.hpp` |
 | `workers/` | `worker_pool.hpp` |
 | `core/color/` | `rgba.hpp`, `hsv.hpp`, `color_picker.hpp`, `recent_colors.hpp` |
-| `core/geometry/` | `point.hpp`, `irect.hpp`, `smoothing.hpp` |
-| `core/raster/` | `bitmap.hpp`, `blend.hpp`, `stamp.hpp`, `lines.hpp`, `shape_raster.hpp` |
-| `core/document/` | `artwork.hpp`, `painter.hpp`, `paint_surface.hpp`, `pixel_delta.hpp`, `history.hpp`, `changed_region.hpp`, `page_size.hpp` |
+| `core/geometry/` | `point.hpp`, `smoothing.hpp` |
+| `core/document/` | `stroke.hpp`, `history.hpp`, `changed_region.hpp`, `drawing.hpp`, `page_size.hpp` |
 | `core/viewport/` | `view_geometry.hpp`, `view_geometry.cpp`, `viewport.hpp`, `viewport.cpp`, `viewport_drag.cpp` |
 | `core/image/` | `raster_image.hpp`, `image_codec.hpp` |
 | `core/clipboard/` | `clipboard_port.hpp` |
@@ -65,7 +64,7 @@ Every header sits under `src/`, which is the include root, so a header is always
 | `ui/` | `color_convert.hpp`, `damage_poller.hpp`, `root_view.hpp`, `window_bindings.hpp`, `file_commands.hpp`, `save_flow.hpp`, `app_menus.hpp` |
 | `ui/platform/` | `liteui_image_codec.hpp`, `liteui_clipboard.hpp` |
 | `ui/widgets/` | `bar.hpp`, `button.hpp`, `swatch.hpp`, `size_button.hpp`, `color_button.hpp`, `icon_button.hpp`, `tool_icons.hpp`, `slider.hpp`, `color_picker_paint.hpp`, `brush_preview.hpp`, `topbar.hpp`, `menu_model.hpp`, `menubar.hpp` |
-| `ui/panels/` | `palette_bar.hpp`, `brush_bar.hpp`, `info_bar.hpp`, `file_zoom_bar.hpp` (unused), `tool_strip.hpp`, `page_geometry.hpp`, `page_texture.hpp`, `canvas_damage.hpp`, `canvas_paint.hpp`, `canvas_gesture.hpp`, `canvas_view_input.hpp`, `canvas_drop.hpp`, `canvas_panel.hpp`, `color_popup.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp` |
+| `ui/panels/` | `palette_bar.hpp`, `brush_bar.hpp`, `info_bar.hpp`, `file_zoom_bar.hpp` (unused), `tool_strip.hpp`, `page_geometry.hpp`, `canvas_damage.hpp`, `canvas_paint.hpp`, `canvas_gesture.hpp`, `canvas_view_input.hpp`, `canvas_drop.hpp`, `canvas_panel.hpp`, `color_popup.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp` |
 | `tests/` | `litepainttests.cpp` with `cases/*.inc` (see [testing.md](testing.md)) |
 | `docs/` | `architecture.md`, `headers.md`, `testing.md`, `plan.md`, `decisions.md`, `manual-tests.md`, `file-format.md`, `known-issues.md` |
 | project root | `CMakeLists.txt`, `CMakePresets.json` |
@@ -139,7 +138,7 @@ The single source of truth: the four parts below, the view of the page, and the 
 | (from `DocumentSession`) | | `artwork`, `title`, `currentPath`, `savedRevision`, `dirty()`, `markSaved()` |
 | (from `ToolState`) | | `brush`, `activeTool`, `tools`, `recentColors`, `smoothEdges`, `currentTool()` |
 | (from `UiState`) | | `notice`, `overlays()` with `openOverlay` / `closeOverlay`, the hover position |
-| `viewport` | `Viewport` | `Viewport{kPageW, kPageH}`: zoom, scroll and scrollbar state; kept in step with the artwork's size by `syncViewportToArtwork()` |
+| `viewport` | `Viewport` | `Viewport{kPageW, kPageH}`: zoom, scroll and scrollbar state; kept in step with the drawing's page size by `syncViewportToDrawing()` |
 | `background` | `BackgroundState` | the file job running on a worker, if any (rule 18) |
 | `ports` | `Ports` | the image codec and the clipboard as interfaces, null until `App` installs the liteui ones (`state/ports.hpp`) |
 
@@ -1337,24 +1336,24 @@ A repaint is only ever too big, never too small: when in doubt it reports everyt
 ### `ui/panels/canvas_panel.hpp`
 The canvas: it fills everything under the toolbars and right of the tool strip. Since Phase 0 it is only the wiring between liteui's events and three small parts, each with one job, plus the damage tracker: `CanvasViewInput` (view: panning, scrollbars, wheel, Space), `CanvasGesture` (pointer events for the picture, to the active tool) and `CanvasDrop` (files dropped on the canvas). The picture and the view live in `AppState`. Pinned in memory, because its callbacks capture `this`. Behavior is unchanged by the split.
 
-**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/damage_poller.hpp`, `ui/panels/canvas_damage.hpp`, `ui/panels/canvas_drop.hpp`, `ui/panels/canvas_gesture.hpp`, `ui/panels/canvas_paint.hpp`, `ui/panels/canvas_view_input.hpp`, `ui/panels/page_texture.hpp`. Needs UI. **Test:** none; the logic it drives is tested through `Artwork`, `Viewport` and the tools.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/damage_poller.hpp`, `ui/panels/canvas_damage.hpp`, `ui/panels/canvas_drop.hpp`, `ui/panels/canvas_gesture.hpp`, `ui/panels/canvas_paint.hpp`, `ui/panels/canvas_view_input.hpp`. Needs UI. **Test:** none; the logic it drives is tested through `Drawing`, `Viewport` and the tools.
 
-`class CanvasPanel`: `CanvasPanel(AppState& state, DamagePoller& damage)`, `View& view()`. The view is a focusable, **retained** canvas (`isCanvas`, `canvasRetained`: it keeps its pixels between paints), `Size::fit()` in both directions with `flexGrow` 1. Members, in construction order: `state_`, `canvas_` (the view), `viewInput_`, `gesture_`, `texture_` (the `PageTexture`), `tracker_` (`CanvasDamageTracker`), `drop_` (after `tracker_`: it invalidates through it) and `damage_` (the `CanvasDamage` from `damage.track(...)`, held so something other than the per-frame check could invalidate it later; `invalidate` is thread-safe but the poller gives it an empty notify, so a worker would also have to call `wake()`).
+`class CanvasPanel`: `CanvasPanel(AppState& state, DamagePoller& damage)`, `View& view()`. The view is a focusable, **retained** canvas (`isCanvas`, `canvasRetained`: it keeps its pixels between paints), `Size::fit()` in both directions with `flexGrow` 1. Members, in construction order: `state_`, `canvas_` (the view), `viewInput_`, `gesture_`, `tracker_` (`CanvasDamageTracker`), `drop_` (after `tracker_`: it invalidates through it) and `damage_` (the `CanvasDamage` from `damage.track(...)`, held so something other than the per-frame check could invalidate it later; `invalidate` is thread-safe but the poller gives it an empty notify, so a worker would also have to call `wake()`).
 
 **Behavior (the callbacks set up in the constructor)**
 
-- **Paint.** Reports the display scale to the viewport (`setDpr`), calls `tracker_.painted()` so that report does not trigger a second repaint, then calls `paintCanvas` with the artwork, `texture_` and `drop_.hovering()`.
-- **Damage.** Registered with `damage.track`: once per frame the poller calls `tracker_.report(damage)`, which also copies what changed into `texture_`. Nothing else asks for a repaint. The hover position is not polled.
+- **Paint.** Reports the display scale to the viewport (`setDpr`), calls `tracker_.painted()` so that report does not trigger a second repaint, then calls `paintCanvas` with `gesture_.preview()` and `drop_.hovering()`.
+- **Damage.** Registered with `damage.track`: once per frame the poller calls `tracker_.report(damage, gesture_.preview())`. Nothing else asks for a repaint. The hover position is not polled.
 - **Layout.** Passes the canvas width and height to `viewport.setViewSize` on every relayout. The position arguments are ignored.
 - **Wheel, keys, blur, cursor.** Straight to `viewInput_`.
 - **Pointer down** (`onDown`). Ignored while a view drag or a tool gesture is active (one interaction at a time). Left button: `viewInput_.pressLeft(e)` first (a scrollbar, or a pan with the Hand tool or Space); if the view did not take it, `gesture_.begin(e)`. Middle or right: `viewInput_.pressPan(e)`. Any other button is ignored. A handled press calls `stopPropagation()`, which makes the canvas the capture target, so the moves and the release keep arriving even outside the canvas.
 - **Pointer move** (`onMove`). Stores the hover position (`state.setHover`), then `viewInput_.move(e)`; if no view drag was running, `gesture_.move(e)`.
 - **Pointer leave.** Clears the hover position.
 - **Pointer up** (`onUp`). `viewInput_.release(e)`; if no view drag was running, `gesture_.release(e)`.
-- **Pointer cancel.** `viewInput_.cancel()` ends any viewport drag, `gesture_.cancel(e)` cancels the gesture if that pointer is the one in it (`Tool::cancel`: the pen keeps what it drew, a shape puts every pixel back).
+- **Pointer cancel.** `viewInput_.cancel()` ends any viewport drag, `gesture_.cancel(e)` cancels the gesture if that pointer is the one in it (`Tool::cancel`: the pen keeps what it drew, a shape is discarded).
 - **Drag and drop.** `drop_.enter(hasFiles)`, `drop_.leave()`, `drop_.drop(paths)`. The drop handler does not call `stopPropagation()`.
 
-Edge behavior worth knowing: a stroke may start or run outside the page (on the backdrop); only the part on the picture is painted. Pressing Clear in the middle of a stroke ends the edit, so the rest of that gesture paints nothing (the tool's painter is no longer `alive()`; the gesture's own flag is reset on release). A touch or a pen counts as the left button, and a second finger while one is drawing is ignored.
+Edge behavior worth knowing: a stroke may start or run outside the page (on the backdrop), and its points are stored but cut off when drawn. Pressing Clear in the middle of a stroke closes it in the drawing, so the rest of that gesture adds nothing (the gesture's own flag is reset on release). A touch or a pen counts as the left button, and a second finger while one is drawing is ignored.
 
 ### `ui/panels/canvas_view_input.hpp`
 `class CanvasViewInput` (pinned; holds `AppState&`): the part of the canvas that moves the view. Owns `spaceHeld_` and `panButton_`; the zoom and scroll stay in `AppState::viewport`. Left button: scrollbar, otherwise the active tool (it pans instead with the Hand tool, or while Space is held); middle and right buttons pan; the wheel zooms about the pointer.
@@ -1368,13 +1367,13 @@ Edge behavior worth knowing: a stroke may start or run outside the page (on the 
 
 ### `ui/panels/canvas_gesture.hpp`
 `class CanvasGesture` (pinned; holds `AppState&`): hands pointer events to the active tool. Owns `active_`, `tool_` (the `ToolId` that got the press: the whole gesture goes to it even if the selected tool changes) and `activePointer_` (so a second finger cannot scribble into it).
-- `active()`, `owns(pointerId)`.
+- `active()`, `owns(pointerId)`, `preview()` (the running gesture's tool preview, or null).
 - `begin(e)`: records pointer and tool, adds the brush color to `recentColors` when the tool `usesColor()`, then `pointerDown` at the document point under the pointer.
 - `move(e)`: ignored unless `e` is the owning pointer; if the left button is no longer held, the gesture ends there (`pointerUp`). Otherwise every coalesced sample (converted with `toLocal`) goes to the tool as its own `pointerMove`, or the event position when there are none, so fast strokes stay smooth.
 - `release(e)`: `pointerUp` at the release position when the owning pointer releases the left button. `cancel(e)`: `Tool::cancel` when the cancelled pointer is the owning one.
-- Private: `toButton`, `toInfo` (liteui `PointerEvent` to `PointerInfo`), `context()` (a `ToolContext` per event, because `pxScale` changes with zoom and the smoothing flag can change).
+- Private: `toButton`, `toInfo` (liteui `PointerEvent` to `PointerInfo`), `context()` (a `ToolContext` per event, because `pxScale` changes with zoom).
 
-**Depends on:** `liteui.hpp`, `core/tools/tool.hpp`, `state/app_state.hpp`; std: `<cstdint>`. Needs UI. **Test:** none; the tools are tested through `ToolRig` and `ShapeRig`.
+**Depends on:** `liteui.hpp`, `core/document/stroke.hpp`, `core/tools/tool.hpp`, `state/app_state.hpp`; std: `<cstdint>`. Needs UI. **Test:** none; the tools are tested through `ToolRig` and `ShapeRig`.
 
 ### `ui/panels/canvas_drop.hpp`
 `class CanvasDrop(AppState&, CanvasDamageTracker&)` (pinned): the drop highlight and the drop. `hovering()`; `enter(hasFiles)` and `leave()` set the highlight and call `tracker.invalidateAll()` only when the value changes (it covers the whole canvas); `drop(paths)` clears the highlight and calls `openDroppedGuarded(state, paths)`. **Depends on:** `state/app_state.hpp`, `state/file_jobs.hpp`, `ui/panels/canvas_damage.hpp`. Needs UI (through the tracker). **Test:** none.
