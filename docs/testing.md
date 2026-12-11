@@ -20,7 +20,7 @@ The tests cover `core/`, `io/` and `state/`. None of those include `liteui.hpp`,
 
 The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are checked by compiling them against `liteui.hpp` and by running the app. This is why logic that can be tested is kept out of the UI: `Viewport` (zoom, scroll, scrollbar and drag math), the tools, the color picker maths, the status text, the unsaved-changes tracking and the file commands' state logic all live in `core/` or `AppState` and are tested through plain function calls, while the panels only forward events to them and show what they return.
 
-355 cases in 19 files. A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 355.
+363 cases in 20 files. A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 363.
 
 | Tag | Cases | Files | Covers |
 |---|---|---|---|
@@ -52,6 +52,7 @@ The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are
 | `workers` | 24 | `workers.inc`, `file_jobs.inc` | `WorkerPool` and the background save and open jobs (see [Workers and background file jobs](#workers-and-background-file-jobs-workersinc-file_jobsinc)) |
 | `file_jobs` | 18 | `file_jobs.inc` | `saveFileAsync`, `openFileAsync`, `openDroppedAsync` and how they meet the document |
 | `stress` | 1 | `workers.inc` | many jobs from several threads |
+| `ports` | 8 | `ports.inc` | `RasterImage`, the null codec and clipboard, `Ports` and installing a port |
 
 ---
 
@@ -72,7 +73,7 @@ Use `msvc-debug` instead of `gcc-debug` on Windows; the `-release` presets work 
 ```
 ctest -N                        list the registered tests
 ctest -L color                  one tag: drawing, changed, notice, brush, viewport, io, app, dirty,
-                                status, path, tools, shapes, color, smoothing, page, workers
+                                status, path, tools, shapes, color, smoothing, page, workers, ports
 ctest -L "tools|shapes"         several tags
 ctest -R "undo"                 by name: matches "Drawing undo and redo" and
                                 "Drawing cannot undo while a stroke is open"
@@ -132,7 +133,7 @@ Tests that touch the disk write to `std::filesystem::temp_directory_path()` unde
 ### `tests/litepainttests.cpp`
 The single translation unit of the unit tests.
 
-**Includes:** `<catch2/catch_test_macros.hpp>`; std `<algorithm>`, `<array>`, `<atomic>`, `<bit>`, `<chrono>`, `<cmath>`, `<cstdint>`, `<filesystem>`, `<fstream>`, `<iterator>`, `<limits>`, `<locale>`, `<map>`, `<memory>`, `<random>`, `<set>`, `<sstream>`, `<string>`, `<thread>`, `<type_traits>`, `<typeinfo>`; project headers `state/app_state.hpp`, `state/background_state.hpp`, `state/file_jobs.hpp`, `state/document_session.hpp`, `state/overlays.hpp`, `state/pending_action.hpp`, `state/status_text.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/brush/brush.hpp`, `core/color/color_picker.hpp`, `core/color/hsv.hpp`, `core/color/recent_colors.hpp`, `core/document/changed_region.hpp`, `core/document/drawing.hpp`, `core/document/history.hpp`, `core/document/page_size.hpp`, `core/document/stroke.hpp`, `core/geometry/smoothing.hpp`, `core/notice/notice.hpp`, every header under `core/tools/`, `core/viewport/view_geometry.hpp`, `core/viewport/viewport.hpp`, `io/file_name.hpp`, `io/litepaint_file.hpp`, `io/text_numbers.hpp`, `workers/worker_pool.hpp`. Then, in this order, `cases/drawing.inc`, `cases/history.inc`, `cases/viewport.inc`, `cases/view_geometry.inc`, `cases/text_numbers.inc`, `cases/litepaint_file.inc`, `cases/litepaint_robust.inc`, `cases/app_state.inc`, `cases/state.inc`, `cases/overlays.inc`, `cases/layering.inc`, `cases/tools.inc`, `cases/shapes.inc`, `cases/hsv.inc`, `cases/brush.inc`, `cases/smoothing.inc`, `cases/page.inc`, `cases/workers.inc`, `cases/file_jobs.inc`. The order matters only where a file uses another's helper (see above).
+**Includes:** `<catch2/catch_test_macros.hpp>`; std `<algorithm>`, `<array>`, `<atomic>`, `<bit>`, `<chrono>`, `<cmath>`, `<cstdint>`, `<filesystem>`, `<fstream>`, `<iterator>`, `<limits>`, `<locale>`, `<map>`, `<memory>`, `<random>`, `<set>`, `<sstream>`, `<string>`, `<thread>`, `<type_traits>`, `<typeinfo>`; project headers `state/app_state.hpp`, `state/background_state.hpp`, `state/file_jobs.hpp`, `state/document_session.hpp`, `state/overlays.hpp`, `state/pending_action.hpp`, `state/status_text.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/brush/brush.hpp`, `core/color/color_picker.hpp`, `core/color/hsv.hpp`, `core/color/recent_colors.hpp`, `core/document/changed_region.hpp`, `core/document/drawing.hpp`, `core/document/history.hpp`, `core/document/page_size.hpp`, `core/document/stroke.hpp`, `core/geometry/smoothing.hpp`, `core/notice/notice.hpp`, every header under `core/tools/`, `core/viewport/view_geometry.hpp`, `core/viewport/viewport.hpp`, `io/file_name.hpp`, `io/litepaint_file.hpp`, `io/text_numbers.hpp`, `workers/worker_pool.hpp`, and for the ports `<span>`, `state/ports.hpp`, `core/clipboard/clipboard_port.hpp`, `core/image/image_codec.hpp`, `core/image/raster_image.hpp`. Then, in this order, `cases/drawing.inc`, `cases/history.inc`, `cases/viewport.inc`, `cases/view_geometry.inc`, `cases/text_numbers.inc`, `cases/litepaint_file.inc`, `cases/litepaint_robust.inc`, `cases/app_state.inc`, `cases/state.inc`, `cases/overlays.inc`, `cases/layering.inc`, `cases/tools.inc`, `cases/shapes.inc`, `cases/hsv.inc`, `cases/brush.inc`, `cases/smoothing.inc`, `cases/page.inc`, `cases/workers.inc`, `cases/file_jobs.inc`, `cases/ports.inc`. The order matters only where a file uses another's helper (see above).
 
 **Functions**
 
@@ -627,6 +628,20 @@ Behavior that is described in [headers.md](headers.md) but that no case asserts 
 **UI.** Nothing under `src/ui/` is unit-tested; see [What is and is not tested](#what-is-and-is-not-tested). The behaviors that only show in the running app (popup and dialog stacking and clicks, canvas focus and Space-to-pan, the tool strip, the sliders, the hover text, the layout at different window sizes) are on the checklist in `docs/manual-tests.md`.
 
 The retained canvas (`DamagePoller`, `CanvasDamageTracker`, `pageGeometry`, `strokeOutside`) is in this group: only the box arithmetic under it (`[changed]`) is tested. What to look at by hand: a stroke leaves no gap or trace at its ends or at the page edge (the fringe), a dragged line, rectangle or ellipse leaves no remnant when it moves or is released, a very wide brush is not cut off at the edge of its box, and zoom, pan, window resize, undo, redo, Clear, New and a file drop each repaint the whole canvas.
+
+### `tests/cases/ports.inc`
+The ports of `core/image`, `core/clipboard` and `state/ports.hpp`. Headers: `core/image/raster_image.hpp`, `core/image/image_codec.hpp`, `core/clipboard/clipboard_port.hpp`, `state/ports.hpp`, `state/app_state.hpp`. Defines in an anonymous namespace `FakeCodec` (a trivial format: a letter, the two sizes, the pixels; remembers the last JPEG quality), `FakeClipboard` (a variable; `os` says whether the "system" takes a copy; the newest copy wins) and `portsImage(w, h)`.
+
+| Case | Tag | What it checks |
+|---|---|---|
+| RasterImage is valid only when its byte count matches its size | `ports` | a good one, an empty one, a missing byte, a zero height and a negative width |
+| The null codec refuses to decode and to encode, and says why | `ports` | both fail with a reason; `out` is left as it was |
+| The null clipboard holds nothing and accepts nothing | `ports` | no image, `Failed` on set, text is not kept |
+| Ports start as the null objects, so nothing has to check for a missing one | `ports` | a fresh `Ports` refuses and stores nothing |
+| Ports use what is installed and go back to the null objects on nullptr | `ports` | installed objects are returned; `nullptr` puts the null ones back |
+| AppState carries the ports, and an installed fake is what its users get | `ports` `app` | encode then decode through `state.ports` is the identity |
+| The fake codec: a cut-off or unknown file is refused with a reason, a good one round trips | `ports` | every proper prefix of an encoded file is refused with a reason; the JPEG quality reaches the codec |
+| The fake clipboard keeps only the newest copy and reports where it went | `ports` | `System`, `ProcessOnly` and `Failed`; a refused copy leaves the last good one |
 
 ## Workers and background file jobs (`workers.inc`, `file_jobs.inc`)
 

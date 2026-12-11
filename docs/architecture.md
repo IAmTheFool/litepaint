@@ -11,15 +11,18 @@ src/
 ├── app/              App: wires the state, the root view and the window together
 ├── ui/               everything that touches liteui widgets
 │   ├── panels/       one class per screen region or overlay (bars, tool strip, canvas,
-│   │                 color popup, dialogs); members of RootView. The canvas is four files:
-│   │                 canvas_panel (events), canvas_paint (drawing), canvas_damage (what to
-│   │                 repaint), page_geometry (where the page sits)
+│   │                 color popup, dialogs); members of RootView. The canvas is seven files:
+│   │                 canvas_panel (wires liteui's events to the parts), canvas_view_input
+│   │                 (pan, scrollbars, wheel, Space), canvas_gesture (events to the active
+│   │                 tool), canvas_drop (file drop), canvas_paint (drawing), canvas_damage
+│   │                 (what to repaint), page_geometry (where the page sits)
+│   ├── platform/     liteui implementations of the ports (image codec, clipboard)
 │   ├── widgets/      reusable widgets, as plain functions returning a View
 │   ├── file_commands.hpp, save_flow.hpp   the file commands (buttons, shortcuts, dialog share them)
 │   └── root_view.hpp, window_bindings.hpp, color_convert.hpp,
 │       damage_poller.hpp   the once-per-frame "has my picture gone stale?" checks (rule 19)
 ├── state/            AppState and the parts it is made of (DocumentSession, ToolState, UiState,
-│                     PendingAction), which overlays are open (Overlays), status bar text;
+│                     PendingAction, Ports), which overlays are open (Overlays), status bar text;
 │                     never includes liteui.hpp
 ├── core/             pure logic, never includes liteui.hpp
 │   ├── color/        Rgba8 (core's own color), Hsv and hex text, ColorPicker, RecentColors
@@ -28,8 +31,10 @@ src/
 │   ├── brush/        Brush (color, width, opacity), palette, size presets, slider maths
 │   ├── tools/        the Tool interface, Pen, Eraser, Hand, Line, Rect, Ellipse, the tool registry
 │   │                 (one table row per tool), ToolSet
-│   ├── viewport/     Viewport (zoom, scroll, pan) and the scrollbar geometry it uses
-│   │                 (view_geometry.hpp/.cpp)
+│   ├── viewport/     Viewport (zoom, scroll, pan: viewport.hpp, viewport.cpp, viewport_drag.cpp)
+│   │                 and the scrollbar geometry it uses (view_geometry.hpp/.cpp)
+│   ├── image/        RasterImage (a picture at the edge of a port) and the ImageCodec port
+│   ├── clipboard/    the ClipboardPort
 │   └── notice/       short-lived messages
 ├── io/               .litepaint file format, file names (core only)
 └── workers/          WorkerPool: background threads, jobs finish on the UI thread (standard library only)
@@ -77,7 +82,7 @@ All state is in one `AppState`, which is made of parts that each own one kind of
 2. `core/` and `io/` never include `liteui.hpp`, so they stay testable without a window.
 3. Organize by domain (`core/viewport/`, `core/document/`), not by type. No `utils/` folder.
 4. One `AppState`, one `App`. Panels receive state by reference and never own global state.
-5. Modules start header-only (`.hpp`, everything defined in-class or `inline`), and `src/` is the include root: `#include "ui/widgets/button.hpp"`. When a header passes 300 lines, split it by responsibility (state apart from stateless arithmetic or drawing, as `viewport.hpp` / `view_geometry.hpp` and `color_popup.hpp` / `ui/widgets/color_picker_paint.hpp` were) and, when it helps, move definitions into a `.cpp` beside it; any `.cpp` under `src/` is picked up by the CMake glob. **The limit is enforced:** `tests/cases/layering.inc` fails when a file under `src/` is longer than 300 lines. `core/viewport/view_geometry.cpp` is the first `.cpp` under `core/`, so `litepaint_core` is a real static library. `core/viewport/viewport.hpp` (297) and `ui/panels/canvas_panel.hpp` (293) are the closest to the limit.
+5. Modules start header-only (`.hpp`, everything defined in-class or `inline`), and `src/` is the include root: `#include "ui/widgets/button.hpp"`. When a header passes 300 lines, split it by responsibility (state apart from stateless arithmetic or drawing, as `viewport.hpp` / `view_geometry.hpp` and `color_popup.hpp` / `ui/widgets/color_picker_paint.hpp` were) and, when it helps, move definitions into a `.cpp` beside it; any `.cpp` under `src/` is picked up by the CMake glob. **The limit is enforced:** `tests/cases/layering.inc` fails when a file under `src/` is longer than 300 lines. `core/viewport/view_geometry.cpp` is the first `.cpp` under `core/`, so `litepaint_core` is a real static library; `viewport.hpp` was split the same way in Phase 0 (state and accessors in the header, zoom and fit in `viewport.cpp`, scrollbars and panning in `viewport_drag.cpp`), and `canvas_panel.hpp` into three parts it wires together (`canvas_view_input`, `canvas_gesture`, `canvas_drop`). Keep every file well below the limit so a feature never has to start with a split: today the closest are `io/litepaint_file.hpp` (287, rewritten in Phase 1) and `ui/panels/color_popup.hpp` (281).
 6. `#define LITEUI_IMPLEMENTATION` appears in exactly one `.cpp`, `liteui_impl.cpp`, and that file includes nothing of the app. Everything else (`main.cpp` and every header it pulls in) sees only liteui's declarations, so editing the app does not recompile the library's ~19,000 lines and editing the library does not recompile the app. Build options that change liteui's behavior (`LITEUI_CANVAS_GL`, `LITEUI_PROFILE`) are compile definitions of the `liteui` target, so every translation unit sees the same ones.
 7. UI changes the app through named operations (`drawing.beginStroke()`, `drawing.addStroke()`, `state.undo()`, `state.newDocument()`, `state.openFile()`), never by editing core data structures field by field, and never through globals.
 8. Repaint is driven by revision counters (`Drawing::revision()`, `Viewport::revision()`, `ToolSet::previewRevision()`): a canvas compares them with `!=` in the check it registers with the `DamagePoller` (rule 19), once per frame. Handlers never set a dirty flag. The one exception is the hover position, which has no revision on purpose: the status bar reads it live, so moving the mouse never repaints the canvas.
@@ -95,6 +100,8 @@ All state is in one `AppState`, which is made of parts that each own one kind of
 
 19. **Repaint is damage, and the damage is reported in one place.** A canvas does not give liteui a dirty source to poll; it gets a `CanvasDamage` from the `DamagePoller` (`ui/damage_poller.hpp`) and assigns it to `View::canvasDamage`. `watch(fn)` is for a canvas that only knows *whether* it is stale (slider, brush preview, color button, the popups): `fn` returns true and the poller invalidates the whole canvas. `track(fn)` is for one that knows *where*: `fn` gets the damage and invalidates all of it or a rectangle. `App` owns one poller (declared before `rootView_` and `ui_`) and runs `poll()` from `ui_.setPollHandler`, once per frame, before liteui reads any source. The main canvas is **retained** (`canvasRetained`): it keeps its pixels, and a repaint redraws only the damaged rectangle, so `paintCanvas` skips strokes that cannot reach that rectangle (`strokeOutside`). What the canvas reports is decided by `CanvasDamageTracker` (`ui/panels/canvas_damage.hpp`): a stroke drawn or extended reports its box only (`Drawing::takeChanged()`, a `ChangedRegion`), a moving shape preview reports the box it left plus the box it fills, and everything else (zoom, pan, resize, undo, redo, clear, a new page, the drop highlight) reports the whole canvas. **The rule is: a repaint may be too big, never too small.** So (a) any new `Drawing` operation must either mark its box (`markStroke`) or call `changed_.addAll()`, and a drawing change that reports nothing is treated as "everything"; (b) a box is in document units and is put on the canvas only through `pageGeometry()` (`ui/panels/page_geometry.hpp`), the same function the painter uses, so the two cannot disagree by a pixel; (c) `takeChanged()` has one reader. Pure region arithmetic (`Bounds`, `pointsBounds`, `ChangedRegion`) lives in `core/document/changed_region.hpp` so it is unit-tested; the tracker and the poller are UI and are checked by hand.
 
+20. **Platform services are ports.** `core/`, `io/` and `state/` cannot include liteui, but liteui owns the PNG/JPEG codecs and the system clipboard. What the program needs from them is an interface in `core/` (`ImageCodec` in `core/image/`, `ClipboardPort` in `core/clipboard/`), exchanging plain data (`RasterImage`) and bytes, never a liteui type. `AppState::ports` (`state/ports.hpp`) holds one of each, starting as a null object that refuses everything, so a caller never checks for a missing port. `App` installs the liteui implementations from `ui/platform/` at start-up (declared before the state that points at them), exactly as it installs the `WorkerPool`; a test installs a fake. A new platform service (a file dialog result, a font list) is a new port the same way: interface and null object in `core/<domain>/`, a field in `Ports`, the real implementation in `ui/platform/`, a fake in `tests/cases/ports.inc`. No layering rule changes for this: the interface is in `core/`, the implementation is in `ui/`, which may include both.
+
 ## Adding things
 
 | To add | Where | Also |
@@ -108,6 +115,7 @@ All state is in one `AppState`, which is made of parts that each own one kind of
 | A kind of state | a field in the `state/` part that owns that kind (document, tools, ui); a new part only for a new kind | the part must not include `AppState` (it is tested alone in `tests/cases/state.inc`) |
 | A guarded action (anything that may discard work) | call `state.guard(...)` | the question is shown by the existing confirm dialog |
 | An edit that changes the document (anything undoable) | a `Command` subclass in `src/core/document/history.hpp` and a named operation on `Drawing` that runs it through the history | cases in `tests/cases/history.inc`: after `apply`, `revert` and `apply` again the page must be identical; see rule 17. It must also report what it changed (`markStroke` for a stroke, `changed_.addAll()` otherwise) with a case tagged `[changed]` in `tests/cases/drawing.inc`; see rule 19 |
+| A platform service (image codec, clipboard, ...) | an interface and a null object in `src/core/<domain>/`, a field in `Ports` (`src/state/ports.hpp`) | the liteui implementation in `src/ui/platform/`, installed by `App`; a fake and cases in `tests/cases/ports.inc`; see rule 20 |
 | A file command | `src/ui/file_commands.hpp` | the button, the shortcut and the dialog call it |
 | A shortcut | `src/ui/window_bindings.hpp` | ignore it while a popup or dialog with text fields is open if it is a plain letter |
 | Settings / file I/O | `src/io/` | depends on `core/` only; see rule 16 for the file format |

@@ -18,6 +18,7 @@
 #include <memory>
 #include <random>
 #include <set>
+#include <span>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -30,11 +31,13 @@
 #include "state/document_session.hpp"
 #include "state/overlays.hpp"
 #include "state/pending_action.hpp"
+#include "state/ports.hpp"
 #include "state/status_text.hpp"
 #include "state/tool_state.hpp"
 #include "state/ui_state.hpp"
 #include "core/brush/brush.hpp"
 #include "core/color/color_picker.hpp"
+#include "core/clipboard/clipboard_port.hpp"
 #include "core/color/hsv.hpp"
 #include "core/color/recent_colors.hpp"
 #include "core/document/changed_region.hpp"
@@ -43,6 +46,8 @@
 #include "core/document/stroke.hpp"
 #include "core/document/page_size.hpp"
 #include "core/geometry/smoothing.hpp"
+#include "core/image/image_codec.hpp"
+#include "core/image/raster_image.hpp"
 #include "core/notice/notice.hpp"
 #include "core/tools/ellipse_tool.hpp"
 #include "core/tools/eraser_tool.hpp"
@@ -86,3 +91,4 @@ bool near(float a, float b, float eps = 0.01f) { return std::fabs(a - b) <= eps;
 #include "cases/page.inc"
 #include "cases/workers.inc"
 #include "cases/file_jobs.inc"
+#include "cases/ports.inc"

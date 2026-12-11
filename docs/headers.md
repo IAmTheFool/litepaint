@@ -30,6 +30,7 @@ One entry for every code file in Paint. Each says what the file is for, the idea
 - [Core: document](#core-document)
 - [Core: viewport](#core-viewport)
 - [Core: brush and notice](#core-brush-and-notice)
+- [Core: ports (image codec and clipboard)](#core-ports-image-codec-and-clipboard)
 - [Core: tools](#core-tools)
 - [IO](#io)
 - [UI: conversion and widgets](#ui-conversion-and-widgets)
@@ -47,19 +48,22 @@ Every header sits under `src/`, which is the include root, so a header is always
 |---|---|
 | `src/` | `main.cpp`, `liteui_impl.cpp` |
 | `app/` | `app.hpp` |
-| `state/` | `app_state.hpp`, `document_session.hpp`, `tool_state.hpp`, `ui_state.hpp`, `overlays.hpp`, `pending_action.hpp`, `status_text.hpp`, `background_state.hpp`, `file_jobs.hpp` |
+| `state/` | `app_state.hpp`, `document_session.hpp`, `tool_state.hpp`, `ui_state.hpp`, `overlays.hpp`, `pending_action.hpp`, `status_text.hpp`, `background_state.hpp`, `file_jobs.hpp`, `ports.hpp` |
 | `workers/` | `worker_pool.hpp` |
 | `core/color/` | `rgba.hpp`, `hsv.hpp`, `color_picker.hpp`, `recent_colors.hpp` |
 | `core/geometry/` | `point.hpp`, `smoothing.hpp` |
 | `core/document/` | `stroke.hpp`, `history.hpp`, `changed_region.hpp`, `drawing.hpp`, `page_size.hpp` |
-| `core/viewport/` | `view_geometry.hpp`, `view_geometry.cpp`, `viewport.hpp` |
+| `core/viewport/` | `view_geometry.hpp`, `view_geometry.cpp`, `viewport.hpp`, `viewport.cpp`, `viewport_drag.cpp` |
+| `core/image/` | `raster_image.hpp`, `image_codec.hpp` |
+| `core/clipboard/` | `clipboard_port.hpp` |
 | `core/brush/` | `brush.hpp` |
 | `core/notice/` | `notice.hpp` |
 | `core/tools/` | `tool.hpp`, `pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `shape_geometry.hpp`, `shape_tool.hpp`, `line_tool.hpp`, `rect_tool.hpp`, `ellipse_tool.hpp`, `tool_registry.hpp`, `tool_set.hpp` |
 | `io/` | `file_name.hpp`, `text_numbers.hpp`, `litepaint_file.hpp` |
 | `ui/` | `color_convert.hpp`, `damage_poller.hpp`, `root_view.hpp`, `window_bindings.hpp`, `file_commands.hpp`, `save_flow.hpp`, `app_menus.hpp` |
+| `ui/platform/` | `liteui_image_codec.hpp`, `liteui_clipboard.hpp` |
 | `ui/widgets/` | `bar.hpp`, `button.hpp`, `swatch.hpp`, `size_button.hpp`, `color_button.hpp`, `icon_button.hpp`, `tool_icons.hpp`, `slider.hpp`, `color_picker_paint.hpp`, `brush_preview.hpp`, `topbar.hpp`, `menu_model.hpp`, `menubar.hpp` |
-| `ui/panels/` | `palette_bar.hpp`, `brush_bar.hpp`, `info_bar.hpp`, `file_zoom_bar.hpp` (unused), `tool_strip.hpp`, `page_geometry.hpp`, `canvas_damage.hpp`, `canvas_paint.hpp`, `canvas_panel.hpp`, `color_popup.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp` |
+| `ui/panels/` | `palette_bar.hpp`, `brush_bar.hpp`, `info_bar.hpp`, `file_zoom_bar.hpp` (unused), `tool_strip.hpp`, `page_geometry.hpp`, `canvas_damage.hpp`, `canvas_paint.hpp`, `canvas_gesture.hpp`, `canvas_view_input.hpp`, `canvas_drop.hpp`, `canvas_panel.hpp`, `color_popup.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp` |
 | `tests/` | `litepainttests.cpp` with `cases/*.inc` (see [testing.md](testing.md)) |
 | `docs/` | `architecture.md`, `headers.md`, `testing.md`, `roadmap.md`, `file-format.md`, `known-issues.md` |
 | project root | `CMakeLists.txt`, `CMakePresets.json` |
@@ -89,7 +93,7 @@ It contains two lines, `#define LITEUI_IMPLEMENTATION` and `#include "liteui.hpp
 ### `app/app.hpp`
 Wires the application together: state, the view tree, the window, and the window-level bindings.
 
-**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/damage_poller.hpp`, `ui/root_view.hpp`, `ui/window_bindings.hpp`, `workers/worker_pool.hpp`. Needs UI. **Test:** none.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/damage_poller.hpp`, `ui/platform/liteui_clipboard.hpp`, `ui/platform/liteui_image_codec.hpp`, `ui/root_view.hpp`, `ui/window_bindings.hpp`, `workers/worker_pool.hpp`. Needs UI. **Test:** none.
 
 **Types**
 
@@ -97,7 +101,8 @@ Wires the application together: state, the view tree, the window, and the window
 
 | Member | Type | Meaning |
 |---|---|---|
-| `state_` | `AppState` | built first, because the UI refers to it |
+| `imageCodec_`, `clipboard_` | `LiteuiImageCodec`, `LiteuiClipboard` | built first: the state's ports point at them, so they are destroyed after it |
+| `state_` | `AppState` | built next, because the UI refers to it |
 | `damage_` | `DamagePoller` | built second: `rootView_` and `ui_` both use it, and it is destroyed after them |
 | `rootView_` | `RootView` | built third, from `state_` and `damage_` |
 | `ui_` | `LiteUI` | the window, built last; title "Paint", 1000 x 700 |
@@ -110,6 +115,8 @@ Wires the application together: state, the view tree, the window, and the window
 
 ---
 
+Ports: the constructor installs `imageCodec_` and `clipboard_` into `state_.ports` (`useImageCodec`, `useClipboard`), the same way the pool is installed below.
+
 Background jobs: `App` owns a `workers::WorkerPool` with one thread, declared LAST so it is joined first (liteui needs every thread that can call `wake()` gone before the window is destroyed). It installs the pool in `state_.background`, sets the pool's notify callback to `ui_.wake()`, and sets the window's wake handler to `state_.background.pump()` followed by `requestRepaint()` when anything ran.
 
 ## State
@@ -119,7 +126,7 @@ Background jobs: `App` owns a `workers::WorkerPool` with one thread, declared LA
 ### `state/app_state.hpp`
 The single source of truth: the four parts below, the view of the page, and the operations that tie them together (open a file AND re-fit the view AND tell the user). UI code gets this by reference and changes it through these operations and through the model classes' own operations.
 
-**Depends on:** `state/document_session.hpp`, `state/overlays.hpp`, `state/pending_action.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/viewport/viewport.hpp`; std: `<functional>`, `<optional>`, `<string>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/app_state.inc` (files, unsaved changes, status bar, remembered path), `cases/overlays.inc` (the "Save changes?" overlay, Esc), `cases/page.inc` (New and page size), `cases/history.inc` (undo and redo), `cases/tools.inc` and `cases/hsv.inc` (tool selection, popups), `cases/state.inc` (how the parts fit).
+**Depends on:** `state/document_session.hpp`, `state/overlays.hpp`, `state/pending_action.hpp`, `state/ports.hpp`, `state/tool_state.hpp`, `state/ui_state.hpp`, `core/viewport/viewport.hpp`; std: `<functional>`, `<optional>`, `<string>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/app_state.inc` (files, unsaved changes, status bar, remembered path), `cases/overlays.inc` (the "Save changes?" overlay, Esc), `cases/page.inc` (New and page size), `cases/history.inc` (undo and redo), `cases/tools.inc` and `cases/hsv.inc` (tool selection, popups), `cases/state.inc` (how the parts fit).
 
 **Types**
 
@@ -131,6 +138,8 @@ The single source of truth: the four parts below, the view of the page, and the 
 | (from `ToolState`) | | `brush`, `activeTool`, `tools`, `recentColors`, `currentTool()` |
 | (from `UiState`) | | `notice`, `overlays()` with `openOverlay` / `closeOverlay`, the hover position |
 | `viewport` | `Viewport` | `Viewport{kPageW, kPageH}`: zoom, scroll and scrollbar state; kept in step with the drawing's page size by `syncViewportToDrawing()` |
+| `background` | `BackgroundState` | the file job running on a worker, if any (rule 18) |
+| `ports` | `Ports` | the image codec and the clipboard as interfaces, null until `App` installs the liteui ones (`state/ports.hpp`) |
 
 Private member: `pending_` (a `PendingAction`, the action waiting for the "Save changes?" answer).
 
@@ -313,6 +322,10 @@ What the status bar says about the state. Presentation, so it lives beside `AppS
 `enum class JobResult { Ok, Failed, Discarded }`: how a background file job ended (`Discarded`: it worked, but the document changed meanwhile, so the result was thrown away).
 
 `class BackgroundState` (a member of `AppState`, `state.background`; pinned in memory, not copyable): which job runs (`Job::None`, `Saving`, `Opening`; `job()`, `busy()`), `usePool(WorkerPool*)`, `run(kind, work, done)` and `pump()`. `run` sends `work` to the pool and later calls `done(Outcome<R>)` on the UI thread; the job counts as running until just before `done`, so `done` may start the next one. With no pool both run at once on the calling thread. `pump()` runs the completions that are ready and returns how many.
+
+### `state/ports.hpp`
+
+`class Ports` (a member of `AppState`, `state.ports`; not copyable): the platform services as interfaces, `imageCodec()` (an `ImageCodec&`, see [Core: ports](#core-ports-image-codec-and-clipboard)) and `clipboard()` (a `ClipboardPort&`). It starts holding a `NullImageCodec` and a `NullClipboard` of its own, so a caller never checks for a missing port. `useImageCodec(ptr)` and `useClipboard(ptr)` install an implementation (the installed object must outlive every use; `App` declares them before the state); `nullptr` puts the null object back. **Depends on:** `core/image/image_codec.hpp`, `core/clipboard/clipboard_port.hpp`. No UI. **Test:** `cases/ports.inc`.
 
 ### `state/file_jobs.hpp`
 
@@ -639,13 +652,13 @@ The arithmetic behind the scrollbars and the page's place in the view, with no s
 - Returns: the thumb: `len` is `track^2 / content`, but never shorter than `kMinThumbLen` and never longer than the track; `pos` runs from 0 to `track - len` as the scroll goes from 0 to `maxScroll` (0 when `maxScroll` is 0, so there is nothing to scroll).
 
 ### `core/viewport/viewport.hpp`
-Zoom, scrolling and scrollbar math for a page shown in a canvas. Pure arithmetic: no liteui, so it is unit-tested without a window. The canvas panel feeds it three things (its size, the display scale, pointer positions) and reads back the geometry to paint.
+Zoom, scrolling and scrollbar math for a page shown in a canvas. Pure arithmetic: no liteui, so it is unit-tested without a window. The header declares the class with its accessors, `toDoc` and the scrollbar thumbs; the rest is defined in two `.cpp` files split by responsibility: `viewport.cpp` (zoom, fit, `setViewSize`, `setDpr`, `clampScroll`) and `viewport_drag.cpp` (`pressScrollbar`, `beginPan`, `dragTo`). The code is the same as when it was all inline; the split only keeps each file well under the 300-line limit. The canvas panel feeds it three things (its size, the display scale, pointer positions) and reads back the geometry to paint.
 
 **Units.** `zoom` is device pixels per document unit (1.0 is pixel-exact on any display, and the toolbar's "100%"). `dpr` is device pixels per logical unit, reported by the canvas on paint. `pxScale() = zoom / dpr` is logical units per document unit. `scrollX/Y` are the top-left of the visible part in zoomed-content logical units.
 
 The scrollable **content** is the page plus `kViewMargin` on every side. On an axis where the content fits in the view it is centered and that axis's scroll stays 0; on an axis where it does not, a scrollbar appears and the scroll runs from 0 to a maximum.
 
-**Depends on:** `core/geometry/point.hpp`, `core/viewport/view_geometry.hpp` (the scrollbar constants, `ViewGeometry` and `Thumb`), `<algorithm>`, `<cmath>`. No UI. **Test:** `cases/viewport.inc`, `cases/page.inc` (page-size changes).
+**Depends on:** `core/geometry/point.hpp`, `core/viewport/view_geometry.hpp` (the scrollbar constants, `ViewGeometry` and `Thumb`), `<algorithm>`, `<cmath>` (the `.cpp` files use them). No UI. **Test:** `cases/viewport.inc`, `cases/page.inc` (page-size changes).
 
 **Constants**
 
@@ -814,6 +827,23 @@ A short message (open/save results) that disappears by itself. It has no timer a
 **`std::string current() const`**: the message while it is fresh (now is before the expiry), otherwise an empty string (also empty if the text itself is empty). It returns a copy.
 
 ---
+
+## Core: ports (image codec and clipboard)
+
+`core/` and `io/` cannot include liteui, but liteui owns the PNG/JPEG codecs and the system clipboard. These headers declare what the program needs as interfaces (the "ports"); `App` installs the liteui implementations (`ui/platform/`) into `AppState::ports` and the unit tests install fakes (`cases/ports.inc`). Each port ships with a null object that refuses everything, which is what `Ports` holds until something is installed.
+
+### `core/image/raster_image.hpp`
+`struct RasterImage { int width; int height; std::vector<uint8_t> rgba; }`: a picture at the edge of a port: RGBA8, straight alpha, rows top to bottom, no padding. `valid()` is true when both sizes are positive and `rgba.size()` is exactly `width * height * 4`. Phase 1's `Bitmap` is the document's own store; this is only the exchange shape. **Depends on:** `<cstdint>`, `<vector>`. No UI. **Test:** `cases/ports.inc`.
+
+### `core/image/image_codec.hpp`
+`enum class ImageFormat { Png, Jpeg }` and `class ImageCodec`, the port for file bytes <-> picture. Bytes, not paths: `io/` reads and writes the file, the codec converts.
+- `std::optional<RasterImage> decode(std::span<const uint8_t> bytes, std::string& error) const`: the format comes from the bytes, never a file name. `nullopt` plus a reason in `error` on failure; `error` cleared on success.
+- `bool encode(const RasterImage&, ImageFormat, int jpegQuality, std::vector<uint8_t>& out, std::string& error) const`: replaces `out`; `jpegQuality` (1 to 100) is used for Jpeg only; false plus a reason on failure, `out` untouched.
+
+`class NullImageCodec`: refuses both with "No image codec is installed". May be slow: call it from a worker for a big picture. **Depends on:** `core/image/raster_image.hpp`, `<span>`, `<optional>`, `<string>`, `<vector>`. No UI. **Test:** `cases/ports.inc`.
+
+### `core/clipboard/clipboard_port.hpp`
+`enum class ClipboardStore { Failed, ProcessOnly, System }`: where a copy went (`ProcessOnly`: the operating system refused it, for instance Wayland without focus, so only a paste inside this program will find it; the UI should say so) and `class ClipboardPort`: `hasImage()` (may start a helper process on Linux: ask on demand), `getImage()`, `setImage(const RasterImage&)` (`Failed` for an invalid image), `getText()` (UTF-8, LF; "" when none), `setText(utf8)`. UI thread only. `class NullClipboard` holds nothing and stores nothing. **Depends on:** `core/image/raster_image.hpp`. No UI. **Test:** `cases/ports.inc`.
 
 ## Core: tools
 
@@ -1359,45 +1389,49 @@ A repaint is only ever too big, never too small: when in doubt it reports everyt
 5. store the revisions and the preview box, clear `full_`; then `damage.invalidateAll()` if full, else `damage.invalidate(rect)` when the rectangle is not empty. When nothing changed, nothing is invalidated and nothing repaints.
 
 ### `ui/panels/canvas_panel.hpp`
-The canvas: it fills everything under the toolbars and right of the tool strip. It owns only interaction state (which pointer is in a tool gesture, which mouse button pans, whether Space is held, the drop highlight, what revisions it last painted, which its `CanvasDamageTracker` keeps); the picture and the view live in `AppState`. Pinned in memory, because its callbacks capture `this`. It knows about the view (pan, scrollbars, wheel, drop) and nothing about drawing: pointer events for the picture go to the active tool.
+The canvas: it fills everything under the toolbars and right of the tool strip. Since Phase 0 it is only the wiring between liteui's events and three small parts, each with one job, plus the damage tracker: `CanvasViewInput` (view: panning, scrollbars, wheel, Space), `CanvasGesture` (pointer events for the picture, to the active tool) and `CanvasDrop` (files dropped on the canvas). The picture and the view live in `AppState`. Pinned in memory, because its callbacks capture `this`. Behavior is unchanged by the split.
 
-**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `state/file_jobs.hpp`, `core/tools/tool.hpp`, `ui/damage_poller.hpp`, `ui/panels/canvas_damage.hpp`, `ui/panels/canvas_paint.hpp`; std: `<cstdint>`. Needs UI. **Test:** none; the logic it drives is tested through `Drawing`, `Viewport` and the tools.
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/damage_poller.hpp`, `ui/panels/canvas_damage.hpp`, `ui/panels/canvas_drop.hpp`, `ui/panels/canvas_gesture.hpp`, `ui/panels/canvas_paint.hpp`, `ui/panels/canvas_view_input.hpp`. Needs UI. **Test:** none; the logic it drives is tested through `Drawing`, `Viewport` and the tools.
 
-**Types**
-
-`class CanvasPanel`: `CanvasPanel(AppState& state, DamagePoller& damage)`, `View& view()`. The view is a focusable, **retained** canvas (`isCanvas`, `canvasRetained`: it keeps its pixels between paints), `Size::fit()` in both directions with `flexGrow` 1, so in the row next to the tool strip it takes the remaining width and stretches to the row's height.
-
-| Private field | Type | Initial | Meaning |
-|---|---|---|---|
-| `state_` | `AppState&` | the argument | the shared state |
-| `canvas_` | `View` | | the view returned by `view()` |
-| `spaceHeld_` | `bool` | false | Space is down: a left drag pans |
-| `gesture_` | `bool` | false | a tool gesture is in progress, started by `activePointer_` |
-| `gestureTool_` | `ToolId` | `Pen` | the tool that got the press; the whole gesture goes to it even if `activeTool` changes |
-| `activePointer_` | `uint32_t` | 0 | id of the pointer that started the gesture, so a second finger cannot scribble into it. `gesture_` is what says whether one is active |
-| `panButton_` | `MouseButton` | `None` | the button that started the current pan (left with Hand or Space, middle, or right) |
-| `dropHover_` | `bool` | false | a file is being dragged over the canvas |
-| `tracker_` | `CanvasDamageTracker` | built from `state_` | compares the revisions once per frame and reports what to repaint (`ui/panels/canvas_damage.hpp`). Its first report is a full one |
-| `damage_` | `std::shared_ptr<CanvasDamage>` | from `damage.track(...)` | the damage liteui reads for this canvas (`canvas_.canvasDamage`). Held as a member so something other than the per-frame check could invalidate it later: `CanvasDamage::invalidate` is thread-safe, but the poller gives this damage an empty notify (see `ui/damage_poller.hpp`), so a worker thread would also have to call `wake()` |
-
-Private helpers: `currentPreview()` (the active gesture's tool preview, or null); `panWithLeft()` (`spaceHeld_` or the current tool's `pansView()`); `toInfo(e)` and `toButton` (convert liteui's `PointerEvent` to `PointerInfo`); `context()` (builds the `ToolContext` for one event); `gestureTool()`; `beginGesture(e)` (records the pointer and tool, adds the brush color to `recentColors` if the tool `usesColor()`, then calls `pointerDown` at the document point under the pointer); `endGesture(e)` (`pointerUp`, then clears the flags); `cancelGesture()` (`cancel`, then clears the flags); `setDropHover(on)` (sets the flag and calls `tracker_.invalidateAll()` only when the value changes: the highlight covers the whole canvas); `onMove` and `onUp`.
+`class CanvasPanel`: `CanvasPanel(AppState& state, DamagePoller& damage)`, `View& view()`. The view is a focusable, **retained** canvas (`isCanvas`, `canvasRetained`: it keeps its pixels between paints), `Size::fit()` in both directions with `flexGrow` 1. Members, in construction order: `state_`, `canvas_` (the view), `viewInput_`, `gesture_`, `tracker_` (`CanvasDamageTracker`), `drop_` (after `tracker_`: it invalidates through it) and `damage_` (the `CanvasDamage` from `damage.track(...)`, held so something other than the per-frame check could invalidate it later; `invalidate` is thread-safe but the poller gives it an empty notify, so a worker would also have to call `wake()`).
 
 **Behavior (the callbacks set up in the constructor)**
 
-- **Paint.** Reports the display scale to the viewport (`setDpr`), calls `tracker_.painted()` so that report does not trigger a second repaint, then calls `paintCanvas` with `currentPreview()`.
-- **Damage.** The canvas is registered with `damage.track`: once per frame the poller calls `tracker_.report(damage, currentPreview())`, which invalidates the whole canvas or just the changed rectangle (see `ui/panels/canvas_damage.hpp`). Nothing else asks for a repaint. The hover position is not polled.
-- **Layout.** Passes the canvas width and height to `viewport.setViewSize` on every relayout (window resizes included). The position arguments are ignored.
-- **Wheel.** `viewport.zoomWithWheel(dy, precise, x, y)` about the pointer, then `stopPropagation()` so liteui's built-in scrolling does not pan as well.
-- **Pointer down.** Ignored while a drag or a gesture is active. Left button: if the press is on a scrollbar (`pressScrollbar`) that is all; otherwise, when `panWithLeft()` a pan starts (`beginPan`, `panButton_` = left), else a tool gesture starts. Middle or right button: a pan starts and the button is remembered. Any other button is ignored. A handled press calls `stopPropagation()`, which makes the canvas the capture target, so the moves and the release keep arriving even outside the canvas.
-- **Pointer move.** First stores the hover position (`state.setHover`). Then nothing else happens unless a drag or gesture is active. A pan needs `panButton_` still held and a thumb drag needs the left button held; if the button is no longer held (a release was missed) the drag ends. A gesture only follows the pointer that started it, and ends (`pointerUp`) if the left button is no longer held. Handlers run once per frame but a pointer can report several positions in that time, so the panel sends every coalesced sample (converted from window to canvas coordinates with `toLocal`) to the tool as its own `pointerMove` when there are any, otherwise the event position.
+- **Paint.** Reports the display scale to the viewport (`setDpr`), calls `tracker_.painted()` so that report does not trigger a second repaint, then calls `paintCanvas` with `gesture_.preview()` and `drop_.hovering()`.
+- **Damage.** Registered with `damage.track`: once per frame the poller calls `tracker_.report(damage, gesture_.preview())`. Nothing else asks for a repaint. The hover position is not polled.
+- **Layout.** Passes the canvas width and height to `viewport.setViewSize` on every relayout. The position arguments are ignored.
+- **Wheel, keys, blur, cursor.** Straight to `viewInput_`.
+- **Pointer down** (`onDown`). Ignored while a view drag or a tool gesture is active (one interaction at a time). Left button: `viewInput_.pressLeft(e)` first (a scrollbar, or a pan with the Hand tool or Space); if the view did not take it, `gesture_.begin(e)`. Middle or right: `viewInput_.pressPan(e)`. Any other button is ignored. A handled press calls `stopPropagation()`, which makes the canvas the capture target, so the moves and the release keep arriving even outside the canvas.
+- **Pointer move** (`onMove`). Stores the hover position (`state.setHover`), then `viewInput_.move(e)`; if no view drag was running, `gesture_.move(e)`.
 - **Pointer leave.** Clears the hover position.
-- **Pointer up.** Ends a pan when the same button is released, a thumb drag on the left release, and a gesture (`pointerUp` at the release position) when the same pointer releases the left button.
-- **Pointer cancel** (focus loss, the OS taking the pointer). Ends any viewport drag, and cancels the gesture if the cancelled pointer is the one in it (`Tool::cancel`: the pen keeps what it drew, a shape is discarded).
-- **Keyboard.** The canvas is focusable (a left press on it gives it focus). Space down sets `spaceHeld_`; Space up and losing focus clear it. liteui delivers key-up only to the focused view, so Space-to-pan works while the canvas has focus: not after a click on a toolbar button until the canvas is clicked again. If focus is lost while Space is held (alt-tab), pressing and releasing Space once clears it.
-- **Drag and drop.** Entering turns the highlight on when the drag carries files (`hasFiles`), leaving turns it off, dropping turns it off and calls `openDroppedGuarded(state, paths)`. The drop handler does not call `stopPropagation()`.
-- **Cursor.** A function: the closed hand during a pan, the open hand when a left drag would pan (Hand tool or Space), otherwise a crosshair (also during a thumb drag).
+- **Pointer up** (`onUp`). `viewInput_.release(e)`; if no view drag was running, `gesture_.release(e)`.
+- **Pointer cancel.** `viewInput_.cancel()` ends any viewport drag, `gesture_.cancel(e)` cancels the gesture if that pointer is the one in it (`Tool::cancel`: the pen keeps what it drew, a shape is discarded).
+- **Drag and drop.** `drop_.enter(hasFiles)`, `drop_.leave()`, `drop_.drop(paths)`. The drop handler does not call `stopPropagation()`.
 
-Edge behavior worth knowing: a stroke may start or run outside the page (on the backdrop), and its points are stored but cut off when drawn. Pressing Clear in the middle of a stroke closes it in the drawing, so the rest of that gesture adds nothing (the panel's own flag is reset on release). A touch or a pen counts as the left button, and a second finger while one is drawing is ignored.
+Edge behavior worth knowing: a stroke may start or run outside the page (on the backdrop), and its points are stored but cut off when drawn. Pressing Clear in the middle of a stroke closes it in the drawing, so the rest of that gesture adds nothing (the gesture's own flag is reset on release). A touch or a pen counts as the left button, and a second finger while one is drawing is ignored.
+
+### `ui/panels/canvas_view_input.hpp`
+`class CanvasViewInput` (pinned; holds `AppState&`): the part of the canvas that moves the view. Owns `spaceHeld_` and `panButton_`; the zoom and scroll stay in `AppState::viewport`. Left button: scrollbar, otherwise the active tool (it pans instead with the Hand tool, or while Space is held); middle and right buttons pan; the wheel zooms about the pointer.
+- `panWithLeft()`: `spaceHeld_` or the current tool's `pansView()`. `dragging()`: a pan or thumb drag is running. `cursor()`: the closed hand during a pan, the open hand when a left drag would pan, otherwise a crosshair.
+- `keyDown(e)`, `keyUp(e)`, `blur()`: Space sets and clears `spaceHeld_`; losing focus clears it. liteui delivers key-up only to the focused view, so Space-to-pan works while the canvas has focus.
+- `wheel(e)`: `viewport.zoomWithWheel(dy, precise, x, y)`, then `stopPropagation()` so liteui's built-in scrolling does not pan as well.
+- `pressLeft(e)`: true when the view took the press (`pressScrollbar`, or `beginPan` when `panWithLeft()`); false when it belongs to the tool. `pressPan(e)`: `beginPan`, remembering the button.
+- `move(e)`: returns false when no view drag runs; otherwise true, after ending the drag if its button is no longer held (a missed release; a pan needs `panButton_` held, a thumb drag the left button) or after `dragTo`. `release(e)`: false when no drag runs; otherwise true, ending a pan on the same button and a thumb drag on the left button. `cancel()`: `endDrag()`.
+
+**Depends on:** `liteui.hpp`, `state/app_state.hpp`. Needs UI. **Test:** none.
+
+### `ui/panels/canvas_gesture.hpp`
+`class CanvasGesture` (pinned; holds `AppState&`): hands pointer events to the active tool. Owns `active_`, `tool_` (the `ToolId` that got the press: the whole gesture goes to it even if the selected tool changes) and `activePointer_` (so a second finger cannot scribble into it).
+- `active()`, `owns(pointerId)`, `preview()` (the running gesture's tool preview, or null).
+- `begin(e)`: records pointer and tool, adds the brush color to `recentColors` when the tool `usesColor()`, then `pointerDown` at the document point under the pointer.
+- `move(e)`: ignored unless `e` is the owning pointer; if the left button is no longer held, the gesture ends there (`pointerUp`). Otherwise every coalesced sample (converted with `toLocal`) goes to the tool as its own `pointerMove`, or the event position when there are none, so fast strokes stay smooth.
+- `release(e)`: `pointerUp` at the release position when the owning pointer releases the left button. `cancel(e)`: `Tool::cancel` when the cancelled pointer is the owning one.
+- Private: `toButton`, `toInfo` (liteui `PointerEvent` to `PointerInfo`), `context()` (a `ToolContext` per event, because `pxScale` changes with zoom).
+
+**Depends on:** `liteui.hpp`, `core/document/stroke.hpp`, `core/tools/tool.hpp`, `state/app_state.hpp`; std: `<cstdint>`. Needs UI. **Test:** none; the tools are tested through `ToolRig` and `ShapeRig`.
+
+### `ui/panels/canvas_drop.hpp`
+`class CanvasDrop(AppState&, CanvasDamageTracker&)` (pinned): the drop highlight and the drop. `hovering()`; `enter(hasFiles)` and `leave()` set the highlight and call `tracker.invalidateAll()` only when the value changes (it covers the whole canvas); `drop(paths)` clears the highlight and calls `openDroppedGuarded(state, paths)`. **Depends on:** `state/app_state.hpp`, `state/file_jobs.hpp`, `ui/panels/canvas_damage.hpp`. Needs UI (through the tracker). **Test:** none.
 
 ### `ui/panels/color_popup.hpp`
 The color picker, shown as a popup over everything else.
@@ -1454,6 +1488,16 @@ The "New document" dialog: a modal overlay like the confirm dialog (`zIndex` 150
 - Create (or Enter in a field) does nothing while a field is invalid; otherwise it calls `state.newDocument(w, h)` and closes the dialog. Cancel and Esc close it. There is no background option yet (the page is white; transparency comes with Phase 2).
 
 ---
+
+## UI: platform adapters
+
+The liteui implementations of the ports in [Core: ports](#core-ports-image-codec-and-clipboard). `ui/` is the one layer besides `app/` allowed to include `liteui.hpp`; `App` creates one of each and installs it into `state.ports`. Neither has unit tests (they need liteui's implementation); the fakes in `cases/ports.inc` check what depends on the ports.
+
+### `ui/platform/liteui_image_codec.hpp`
+`class LiteuiImageCodec : ImageCodec`, stateless. `decode` calls `liteui_image::decodeMemory` (PNG or JPEG by content, 16-bit PNG narrowed to 8, straight alpha) and moves the pixels into a `RasterImage`; `encode` builds an `ImageBuffer` (RGBA8, `rowStride` = width x 4) and calls `encodePngMemory` or `encodeJpegMemory(quality)`. Failures fill `error` with liteui's message, or a fixed one when it gives none. **Depends on:** `liteui.hpp`, `core/image/image_codec.hpp`; std: `<cstddef>`, `<cstring>`. Needs UI. **Test:** none.
+
+### `ui/platform/liteui_clipboard.hpp`
+`class LiteuiClipboard : ClipboardPort`, stateless, on liteui's clipboard *with its in-process fallback*: `hasImage` / `getImage` use `hasImageWithFallback` / `getImageWithFallback`; `setImage` returns `Failed` for an invalid image, `System` when `setImageWithFallback` says the OS took it, `ProcessOnly` otherwise (the copy is kept in-process, so a paste inside this program works); text goes through `setTextWithFallback` / `getTextWithFallback`, with `toLF` applied on read. **Depends on:** `liteui.hpp`, `core/clipboard/clipboard_port.hpp`. Needs UI. **Test:** none.
 
 ## UI: root, commands and window bindings
 

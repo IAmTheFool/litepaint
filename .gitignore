@@ -4,4 +4,9 @@ dist/
 .vscode/
 .cache/
 compile_commands.json
-docs/roadmap.md
+
+docs/decisions.md
+docs/known-issues.md
+docs/plan.md
+docs/manual-tests.md
+scripts/

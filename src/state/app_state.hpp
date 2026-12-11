@@ -8,6 +8,7 @@
 #include "state/document_session.hpp"
 #include "state/overlays.hpp"
 #include "state/pending_action.hpp"
+#include "state/ports.hpp"
 #include "state/tool_state.hpp"
 #include "state/ui_state.hpp"
 #include "core/viewport/viewport.hpp"
@@ -25,6 +26,8 @@
 //   PendingAction    an action waiting for the "Save changes?" answer
 //   BackgroundState  the file job running on a worker thread, if any (a member,
 //                    `background`, not a base: its few names are not the state's)
+//   Ports            the image codec and the clipboard, as interfaces App fills in
+//                    (a member, `ports`, like `background`)
 //
 // AppState derives from the first three so `state.drawing`, `state.brush`,
 // `state.notice` and so on stay as they are; PendingAction is a private member
@@ -34,6 +37,7 @@ struct AppState : DocumentSession, ToolState, UiState
 {
     Viewport viewport{kPageW, kPageH};
     BackgroundState background;
+    Ports ports;
 
     // The document point under the pointer (meaningful only if hoverValid()).
     Point hoverDoc() const { return viewport.toDoc(hoverX(), hoverY()); }
