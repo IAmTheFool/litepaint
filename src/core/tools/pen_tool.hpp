@@ -1,31 +1,48 @@
 #pragma once
-#include "core/tools/tool.hpp"
+#include "core/geometry/smoothing.hpp"
+#include "core/raster/lines.hpp"
+#include "core/tools/freehand_tool.hpp"
 
-// Points closer than this to the previous point of a stroke are dropped. In
-// logical (screen) units, so the stroke density looks the same at any zoom.
-inline constexpr float kPenMinSpacing = 1.5f;
-
-// Freehand drawing: one stroke per gesture, in the brush's color (with its
-// opacity in the alpha) and width as they are at press time.
-class PenTool : public Tool
+// Freehand drawing in the brush's color, with its opacity, width and a round tip.
+// Always smooth: the points the pointer gave are joined by the midpoint curves of
+// core/geometry/smoothing.hpp, and each piece is drawn as short anti-aliased
+// lines with round ends (raster::CapsulePath), so the stroke has no seams and a
+// translucent stroke is as dark where it crosses itself as anywhere else.
+class PenTool : public FreehandTool
 {
-public:
-    void pointerDown(ToolContext& ctx, Point docPos, const PointerInfo&) override
+protected:
+    Rgba8 paintColor(const ToolContext& ctx) const override { return ctx.brush.strokeColor(); }
+    bool smoothEdges(const ToolContext&) const override { return true; }
+
+    void begin(Painter& painter, Point p) override
     {
-        ctx.drawing.beginStroke(docPos, ctx.brush.strokeColor(), ctx.brush.width);
+        smoother_.reset();
+        run(painter, [&](auto& path) { path.dot(p); smoother_.add(p, path); });
     }
 
-    void pointerMove(ToolContext& ctx, Point docPos, const PointerInfo&) override
+    void extend(Painter& painter, Point, Point to) override
     {
-        // Does nothing when the stroke was closed behind our back (Clear).
-        ctx.drawing.extendStroke(docPos, kPenMinSpacing / ctx.pxScale);
+        run(painter, [&](auto& path) { smoother_.add(to, path); });
     }
 
-    void pointerUp(ToolContext& ctx, Point, const PointerInfo&) override
+    void end(Painter& painter) override
     {
-        ctx.drawing.endStroke();
+        run(painter, [&](auto& path) { smoother_.finish(path); });
     }
 
-    // A cancelled gesture keeps what was drawn so far.
-    void cancel(ToolContext& ctx) override { ctx.drawing.endStroke(); }
+private:
+    template <class Fn>
+    void run(Painter& painter, Fn&& fn)
+    {
+        painter.draw(
+            [&](Painter& sink)
+            {
+                raster::CapsulePath<Painter> path(sink, width(), sink.clip(), cur_);
+                fn(path);
+                cur_ = path.cur();
+            });
+    }
+
+    PathSmoother smoother_;
+    raster::Fixed cur_;
 };

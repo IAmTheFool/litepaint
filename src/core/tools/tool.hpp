@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include "core/brush/brush.hpp"
-#include "core/document/drawing.hpp"
+#include "core/document/artwork.hpp"
 #include "core/geometry/point.hpp"
 
 // The tools the toolbox offers. Add a new tool before `Count`; the table in
@@ -64,20 +64,28 @@ struct PointerInfo
 // event, so the values are current: `pxScale` changes with zoom.
 struct ToolContext
 {
-    Drawing& drawing;
+    Artwork& art;
     const Brush& brush;
     float pxScale; // logical units per document unit (Viewport::pxScale())
+    // Anti-alias the eraser and the shapes (Decision D3). Off: hard pixels, like
+    // classic Paint. The pen always smooths.
+    bool smoothEdges = false;
 };
 
-// A tool turns pointer events into changes of the document, through the
-// document's own operations (drawing.beginStroke(), ...), never by editing its
-// data directly. Positions are in document units.
+// A tool turns pointer events into changes of the picture. Positions are in
+// document units (a pixel is one unit). A tool paints only inside an EDIT of the
+// Artwork (art.beginEdit() at the press, commitEdit() when the gesture ends), so a
+// whole gesture is one undo step, and only through a Painter, which records what it
+// touches.
 //
 // One gesture is: pointerDown, any number of pointerMove, then exactly one of
-// pointerUp (the pointer was released) or cancel (the gesture was abandoned,
-// for example the OS took the pointer). The caller only sends moves while a
-// gesture is active, and routes the whole gesture to the tool that received
-// pointerDown, even if the selected tool changes in the middle.
+// pointerUp (the pointer was released) or cancel (the gesture was abandoned, for
+// example the OS took the pointer). The caller only sends moves while a gesture is
+// active, and routes the whole gesture to the tool that received pointerDown, even
+// if the selected tool changes in the middle.
+//
+// A shape being dragged is painted on the picture itself (and taken off and painted
+// again as it moves), so there is no separate preview to draw.
 class Tool
 {
 public:
@@ -96,13 +104,4 @@ public:
     // Whether the tool paints with the brush's color. The eraser does not, so
     // its stroke does not count as a color the user drew with.
     virtual bool usesColor() const { return true; }
-
-    // A shape that is being dragged but is not in the document yet. The canvas
-    // draws it on top of the picture. Null when there is nothing to show.
-    // The pointer is valid until the next event sent to the tool.
-    virtual const Stroke* preview() const { return nullptr; }
-
-    // Changes whenever preview() changes, so the canvas can repaint by
-    // comparing it (with !=), like the revision counters.
-    virtual unsigned previewRevision() const { return 0; }
 };

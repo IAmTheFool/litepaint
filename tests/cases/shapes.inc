@@ -12,22 +12,58 @@ PointerInfo withMods(bool shift, bool alt)
     return info;
 }
 
+// The box of pixels that are not the page color.
+IRect inkBox(const Bitmap& b)
+{
+    IRect box;
+    for (int y = 0; y < b.height(); ++y)
+        for (int x = 0; x < b.width(); ++x)
+            if (!(b.at(x, y) == kPageColor))
+                box = box.united(IRect{x, y, x + 1, y + 1});
+    return box;
+}
+
+// The pixels that are not the page color, as a set.
+std::set<std::pair<int, int>> inkSet(const Bitmap& b)
+{
+    std::set<std::pair<int, int>> s;
+    for (int y = 0; y < b.height(); ++y)
+        for (int x = 0; x < b.width(); ++x)
+            if (!(b.at(x, y) == kPageColor))
+                s.insert({x, y});
+    return s;
+}
+
 // Drives any tool through press, one move and release at the same end point.
 struct ShapeRig
 {
-    Drawing drawing;
+    Artwork art{300, 300};
     Brush brush;
     float pxScale = 1.0f;
+    bool smooth = false;
 
+    ShapeRig() { brush.width = 1.0f; }
+
+    ToolContext ctx() { return ToolContext{art, brush, pxScale, smooth}; }
     void drag(Tool& tool, Point from, Point to, bool shift = false, bool alt = false)
     {
-        ToolContext ctx{drawing, brush, pxScale};
+        ToolContext c = ctx();
         const PointerInfo info = withMods(shift, alt);
-        tool.pointerDown(ctx, from, info);
-        tool.pointerMove(ctx, to, info);
-        tool.pointerUp(ctx, to, info);
+        tool.pointerDown(c, from, info);
+        tool.pointerMove(c, to, info);
+        tool.pointerUp(c, to, info);
     }
+    const Bitmap& bitmap() const { return art.bitmap(); }
 };
+
+// The pixels of the hard-edged line from `a` to `b` (document points) with a 1 pixel stamp.
+std::set<std::pair<int, int>> bresenhamSet(Point a, Point b)
+{
+    std::set<std::pair<int, int>> s;
+    raster::bresenham(static_cast<int>(std::floor(a.x)), static_cast<int>(std::floor(a.y)), static_cast<int>(std::floor(b.x)),
+                      static_cast<int>(std::floor(b.y)), [&](int x, int y) { s.insert({x, y}); });
+    return s;
+}
 } // namespace
 
 // ---- geometry ----
@@ -137,115 +173,206 @@ TEST_CASE("shape::ellipsePoints lies on the ellipse and closes exactly", "[shape
 
 // ---- tools ----
 
-TEST_CASE("LineTool makes one 2-point stroke from press to release", "[shapes]")
+// ---- the tools ----
+
+TEST_CASE("LineTool draws a one pixel line exactly as Bresenham, as one undo step", "[shapes][line]")
 {
     ShapeRig r;
     r.brush.color = Rgba8{200, 0, 0, 255};
-    r.brush.width = 6.0f;
     LineTool line;
-    r.drag(line, Point{10, 10}, Point{60, 40});
-    REQUIRE(r.drawing.strokes().size() == 1);
-    const Stroke& s = r.drawing.strokes()[0];
-    REQUIRE(s.pts.size() == 2);
-    REQUIRE(s.pts[0].x == 10.0f);
-    REQUIRE(s.pts[0].y == 10.0f);
-    REQUIRE(s.pts[1].x == 60.0f);
-    REQUIRE(s.pts[1].y == 40.0f);
-    REQUIRE(s.color == Rgba8{200, 0, 0, 255});
-    REQUIRE(s.width == 6.0f);
-    REQUIRE_FALSE(r.drawing.strokeOpen());
+    r.drag(line, Point{10.5f, 10.5f}, Point{60.5f, 40.5f});
+    REQUIRE(inkSet(r.bitmap()) == bresenhamSet(Point{10.5f, 10.5f}, Point{60.5f, 40.5f}));
+    REQUIRE(r.bitmap().at(10, 10) == Rgba8{200, 0, 0, 255});
+    REQUIRE(r.bitmap().at(60, 40) == Rgba8{200, 0, 0, 255});
+    REQUIRE(r.art.history().undoSteps() == 1);
+    REQUIRE_FALSE(r.art.editOpen());
+    REQUIRE(r.art.undo());
+    REQUIRE(isBlank(r.bitmap()));
 }
 
-TEST_CASE("LineTool Shift snaps the end, Alt draws from the center", "[shapes]")
+TEST_CASE("LineTool with a wide brush has hard edges: only the color and the page", "[shapes][line]")
+{
+    ShapeRig r;
+    r.brush.color = Rgba8{0, 0, 0, 255};
+    r.brush.width = 7.0f;
+    LineTool line;
+    r.drag(line, Point{20.5f, 20.5f}, Point{120.5f, 70.5f});
+    for (int y = 0; y < 300; ++y)
+        for (int x = 0; x < 300; ++x)
+        {
+            const Rgba8 c = r.bitmap().at(x, y);
+            REQUIRE((c == kPageColor || c == Rgba8{0, 0, 0, 255}));
+        }
+    REQUIRE(inkedPixels(r.bitmap()) > 7 * 100);
+}
+
+TEST_CASE("LineTool with smoothing on has soft edges", "[shapes][line]")
+{
+    ShapeRig r;
+    r.smooth = true;
+    r.brush.color = Rgba8{0, 0, 0, 255};
+    r.brush.width = 7.0f;
+    LineTool line;
+    r.drag(line, Point{20.5f, 20.5f}, Point{120.5f, 70.5f});
+    bool soft = false;
+    for (int y = 0; y < 300; ++y)
+        for (int x = 0; x < 300; ++x)
+            soft = soft || (r.bitmap().at(x, y).r > 0 && r.bitmap().at(x, y).r < 255);
+    REQUIRE(soft);
+}
+
+TEST_CASE("LineTool Shift snaps the end, Alt draws from the center", "[shapes][line]")
 {
     ShapeRig r;
     LineTool line;
-    r.drag(line, Point{0, 0}, Point{50, 3}, true, false);
-    const Stroke& a = r.drawing.strokes()[0];
-    REQUIRE(a.pts[1].y == 0.0f);
-    REQUIRE(a.pts[1].x > 49.0f);
+    r.drag(line, Point{10.5f, 10.5f}, Point{60.5f, 13.5f}, true, false);
+    const IRect a = inkBox(r.bitmap());
+    REQUIRE(a.height() == 1); // snapped to horizontal
+    REQUIRE(a.y0 == 10);
+    REQUIRE(a.x0 == 10);
+    REQUIRE(a.x1 > 58);
 
-    r.drag(line, Point{100, 100}, Point{130, 100}, false, true);
-    const Stroke& b = r.drawing.strokes()[1];
-    REQUIRE(b.pts[0].x == 70.0f); // mirrored around the press point
-    REQUIRE(b.pts[0].y == 100.0f);
-    REQUIRE(b.pts[1].x == 130.0f);
+    ShapeRig c;
+    c.drag(line, Point{100.5f, 100.5f}, Point{130.5f, 100.5f}, false, true);
+    const IRect b = inkBox(c.bitmap());
+    REQUIRE(b.x0 == 70); // mirrored around the press point
+    REQUIRE(b.x1 == 131);
+    REQUIRE(b.y0 == 100);
 }
 
 TEST_CASE("Shape tools: the release event's modifiers decide the final shape", "[shapes]")
 {
     ShapeRig r;
     RectTool rect;
-    ToolContext ctx{r.drawing, r.brush, 1.0f};
-    rect.pointerDown(ctx, Point{0, 0}, withMods(false, false));
-    rect.pointerMove(ctx, Point{40, 10}, withMods(true, false)); // Shift held while dragging
-    rect.pointerUp(ctx, Point{40, 10}, withMods(false, false));  // released without it
-    const Stroke& s = r.drawing.strokes()[0];
-    REQUIRE(s.pts[2].x == 40.0f);
-    REQUIRE(s.pts[2].y == 10.0f); // not a square
+    ToolContext ctx = r.ctx();
+    rect.pointerDown(ctx, Point{50.5f, 50.5f}, withMods(false, false));
+    rect.pointerMove(ctx, Point{90.5f, 60.5f}, withMods(true, false)); // Shift held while dragging: a square
+    rect.pointerUp(ctx, Point{90.5f, 60.5f}, withMods(false, false));  // released without it
+    REQUIRE(inkBox(r.bitmap()) == IRect{50, 50, 91, 61}); // not a square
 }
 
-TEST_CASE("RectTool makes one closed 5-point stroke", "[shapes]")
+TEST_CASE("RectTool draws a hollow one pixel outline, whichever way it is dragged", "[shapes][rect]")
 {
     ShapeRig r;
     RectTool rect;
-    r.drag(rect, Point{50, 50}, Point{10, 20}); // dragged up and left
-    REQUIRE(r.drawing.strokes().size() == 1);
-    const Stroke& s = r.drawing.strokes()[0];
-    REQUIRE(s.pts.size() == 5);
-    REQUIRE(s.pts[0].x == 10.0f);
-    REQUIRE(s.pts[0].y == 20.0f);
-    REQUIRE(s.pts[2].x == 50.0f);
-    REQUIRE(s.pts[2].y == 50.0f);
+    r.drag(rect, Point{50.5f, 50.5f}, Point{10.5f, 20.5f}); // dragged up and left
+    REQUIRE(inkBox(r.bitmap()) == IRect{10, 20, 51, 51});
+    REQUIRE(inkedPixels(r.bitmap()) == 2 * 41 + 2 * 31 - 4);
+    REQUIRE_FALSE(r.bitmap().at(30, 35) == Rgba8{20, 20, 20, 255}); // the inside is empty
+    REQUIRE(r.bitmap().at(10, 20) == Rgba8{20, 20, 20, 255});       // a corner
+    REQUIRE(r.bitmap().at(50, 50) == Rgba8{20, 20, 20, 255});
+    REQUIRE(r.art.history().undoSteps() == 1);
 }
 
-TEST_CASE("RectTool Shift makes a square and Alt grows from the center", "[shapes]")
+TEST_CASE("RectTool with a wide brush has square outer corners and the brush as its thickness", "[shapes][rect]")
+{
+    ShapeRig r;
+    r.brush.width = 5.0f;
+    r.brush.color = Rgba8{0, 0, 0, 255};
+    RectTool rect;
+    r.drag(rect, Point{50.5f, 50.5f}, Point{150.5f, 120.5f});
+    // The outline runs through the edge pixels; the round stamp is 5 across (2 each side).
+    REQUIRE(inkBox(r.bitmap()) == IRect{48, 48, 153, 123});
+    REQUIRE_FALSE(r.bitmap().at(100, 85) == Rgba8{0, 0, 0, 255}); // hollow
+    REQUIRE(r.bitmap().at(100, 50) == Rgba8{0, 0, 0, 255});
+    REQUIRE(r.bitmap().at(100, 52) == Rgba8{0, 0, 0, 255});
+    REQUIRE_FALSE(r.bitmap().at(100, 54) == Rgba8{0, 0, 0, 255});
+}
+
+TEST_CASE("RectTool Shift makes a square and Alt grows from the center", "[shapes][rect]")
 {
     ShapeRig r;
     RectTool rect;
-    r.drag(rect, Point{0, 0}, Point{30, 10}, true, false);
-    const Stroke& sq = r.drawing.strokes()[0];
-    REQUIRE(sq.pts[2].x == 30.0f);
-    REQUIRE(sq.pts[2].y == 30.0f);
+    r.drag(rect, Point{50.5f, 50.5f}, Point{80.5f, 60.5f}, true, false);
+    REQUIRE(inkBox(r.bitmap()) == IRect{50, 50, 81, 81}); // the longer side, 30
 
-    r.drag(rect, Point{100, 100}, Point{110, 105}, false, true);
-    const Stroke& c = r.drawing.strokes()[1];
-    REQUIRE(c.pts[0].x == 90.0f);
-    REQUIRE(c.pts[0].y == 95.0f);
-    REQUIRE(c.pts[2].x == 110.0f);
-    REQUIRE(c.pts[2].y == 105.0f);
+    ShapeRig c;
+    c.drag(rect, Point{100.5f, 100.5f}, Point{110.5f, 105.5f}, false, true);
+    REQUIRE(inkBox(c.bitmap()) == IRect{90, 95, 111, 106});
 }
 
-TEST_CASE("EllipseTool makes one closed stroke; Shift makes a circle", "[shapes]")
+TEST_CASE("RectTool with smoothing on draws a soft outline through the corners", "[shapes][rect]")
+{
+    ShapeRig r;
+    r.smooth = true;
+    r.brush.color = Rgba8{0, 0, 0, 255};
+    r.brush.width = 3.0f;
+    RectTool rect;
+    r.drag(rect, Point{50.0f, 50.0f}, Point{150.0f, 120.0f});
+    bool soft = false;
+    for (int y = 0; y < 300; ++y)
+        for (int x = 0; x < 300; ++x)
+            soft = soft || (r.bitmap().at(x, y).r > 0 && r.bitmap().at(x, y).r < 255);
+    REQUIRE(soft);
+    REQUIRE(r.bitmap().at(100, 50).r < 128);   // on the top edge
+    REQUIRE(r.bitmap().at(100, 85) == kPageColor); // hollow
+    REQUIRE(r.bitmap().at(50, 85).r < 128);
+}
+
+TEST_CASE("EllipseTool draws the closed one pixel ring of the box; Shift makes a circle", "[shapes][ellipse]")
 {
     ShapeRig r;
     EllipseTool ellipse;
-    r.drag(ellipse, Point{0, 0}, Point{40, 20});
-    REQUIRE(r.drawing.strokes()[0].pts.size() == static_cast<size_t>(shape::kEllipseSegments) + 1);
+    r.drag(ellipse, Point{10.5f, 20.5f}, Point{70.5f, 60.5f});
+    const IRect box{10, 20, 71, 61};
+    REQUIRE(inkBox(r.bitmap()) == box);
+    struct Collect
+    {
+        std::set<std::pair<int, int>> px;
+        void plot(int x, int y, std::uint8_t) { px.insert({x, y}); }
+    } expect;
+    raster::outlineEllipse(expect, raster::Stamp::round(1), box, IRect{0, 0, 300, 300});
+    REQUIRE(inkSet(r.bitmap()) == expect.px);
+    REQUIRE_FALSE(r.bitmap().at(40, 40) == Rgba8{20, 20, 20, 255}); // hollow
 
-    r.drag(ellipse, Point{0, 0}, Point{40, 20}, true, false);
-    const Stroke& c = r.drawing.strokes()[1];
-    // A circle: the rightmost and bottom points are the same distance from the center.
-    const Point right = c.pts[0], bottom = c.pts[shape::kEllipseSegments / 4];
-    const float cx = (right.x + c.pts[shape::kEllipseSegments / 2].x) / 2;
-    const float cy = bottom.y - (right.x - cx);
-    REQUIRE(near(bottom.x, cx));
-    REQUIRE(near(right.y, cy));
+    ShapeRig c;
+    c.drag(ellipse, Point{10.5f, 20.5f}, Point{70.5f, 40.5f}, true, false);
+    const IRect cb = inkBox(c.bitmap());
+    REQUIRE(cb.width() == cb.height()); // a circle
+    REQUIRE(cb.width() == 61);
 }
 
-TEST_CASE("Shape tools: a click or a tiny drag draws nothing", "[shapes]")
+TEST_CASE("EllipseTool with smoothing on draws through the box", "[shapes][ellipse]")
+{
+    ShapeRig r;
+    r.smooth = true;
+    r.brush.color = Rgba8{0, 0, 0, 255};
+    r.brush.width = 3.0f;
+    EllipseTool ellipse;
+    r.drag(ellipse, Point{50.0f, 50.0f}, Point{150.0f, 110.0f});
+    REQUIRE(r.bitmap().at(100, 50).r < 128);
+    REQUIRE(r.bitmap().at(150, 80).r < 128);
+    REQUIRE(r.bitmap().at(100, 80) == kPageColor);
+    REQUIRE(r.bitmap().at(52, 52) == kPageColor); // the corner of the box is outside the ellipse
+}
+
+TEST_CASE("Shape tools: a click or a tiny drag draws nothing and is not an edit", "[shapes]")
 {
     ShapeRig r;
     LineTool line;
     RectTool rect;
     EllipseTool ellipse;
+    const unsigned rev = r.art.revision();
     for (Tool* t : {static_cast<Tool*>(&line), static_cast<Tool*>(&rect), static_cast<Tool*>(&ellipse)})
     {
         r.drag(*t, Point{20, 20}, Point{20, 20}); // plain click
         r.drag(*t, Point{20, 20}, Point{22, 22}); // 2 px: under kShapeMinDrag
     }
-    REQUIRE(r.drawing.strokes().empty());
-    REQUIRE_FALSE(r.drawing.canUndo());
+    REQUIRE(isBlank(r.bitmap()));
+    REQUIRE_FALSE(r.art.canUndo());
+    REQUIRE(r.art.revision() == rev); // the document is not dirty
+    REQUIRE_FALSE(r.art.editOpen());
+}
+
+TEST_CASE("Shape tools: a click does not lose the redo steps", "[shapes]")
+{
+    ShapeRig r;
+    drawDot(r.art, 100, 100);
+    r.art.undo();
+    REQUIRE(r.art.canRedo());
+    RectTool rect;
+    r.drag(rect, Point{20, 20}, Point{20, 20});
+    REQUIRE(r.art.canRedo());
 }
 
 TEST_CASE("Shape tools: the minimum drag is in screen units", "[shapes]")
@@ -253,8 +380,8 @@ TEST_CASE("Shape tools: the minimum drag is in screen units", "[shapes]")
     ShapeRig r;
     r.pxScale = 4.0f; // zoomed in: 1 document unit is 4 screen px
     LineTool line;
-    r.drag(line, Point{0, 0}, Point{1, 0});
-    REQUIRE(r.drawing.strokes().size() == 1);
+    r.drag(line, Point{20.5f, 20.5f}, Point{21.5f, 20.5f});
+    REQUIRE_FALSE(isBlank(r.bitmap()));
 }
 
 TEST_CASE("Rect and ellipse need both sides, a flat drag draws nothing", "[shapes]")
@@ -262,72 +389,101 @@ TEST_CASE("Rect and ellipse need both sides, a flat drag draws nothing", "[shape
     ShapeRig r;
     RectTool rect;
     EllipseTool ellipse;
-    r.drag(rect, Point{0, 0}, Point{80, 0});
-    r.drag(ellipse, Point{0, 0}, Point{0, 80});
-    REQUIRE(r.drawing.strokes().empty());
+    r.drag(rect, Point{10, 10}, Point{90, 10});
+    r.drag(ellipse, Point{10, 10}, Point{10, 90});
+    REQUIRE(isBlank(r.bitmap()));
+    REQUIRE_FALSE(r.art.canUndo());
 }
 
-TEST_CASE("ShapeTool preview follows the drag and is gone after release", "[shapes]")
+TEST_CASE("ShapeTool paints on the picture while dragging, with no ghost of where it was", "[shapes]")
 {
-    Drawing drawing;
-    Brush brush;
-    brush.width = 9.0f;
-    ToolContext ctx{drawing, brush, 1.0f};
-    RectTool rect;
-    const PointerInfo info;
-    REQUIRE(rect.preview() == nullptr);
+    // Drag around, then compare the picture with one made by dragging straight to the last
+    // point: they must be the same, for every kind of shape, smooth or hard.
+    for (bool smooth : {false, true})
+        for (ToolId id : {ToolId::Line, ToolId::Rect, ToolId::Ellipse})
+        {
+            ShapeRig live;
+            live.smooth = smooth;
+            live.brush.width = 4.0f;
+            ToolSet tools;
+            Tool& tool = tools.get(id);
+            ToolContext ctx = live.ctx();
+            const PointerInfo info;
+            tool.pointerDown(ctx, Point{100.5f, 100.5f}, info);
+            for (Point p : {Point{250.5f, 20.5f}, Point{30.5f, 280.5f}, Point{200.5f, 200.5f}, Point{140.5f, 90.5f}})
+            {
+                tool.pointerMove(ctx, p, info);
+                REQUIRE(live.art.editOpen());
+                REQUIRE_FALSE(isBlank(live.bitmap())); // the shape is on the picture
+            }
+            tool.pointerUp(ctx, Point{140.5f, 90.5f}, info);
 
-    rect.pointerDown(ctx, Point{0, 0}, info);
-    REQUIRE(rect.preview() == nullptr); // nothing yet: no drag
-    const unsigned r0 = rect.previewRevision();
-    rect.pointerMove(ctx, Point{30, 20}, info);
-    REQUIRE(rect.preview() != nullptr);
-    REQUIRE(rect.preview()->pts.size() == 5);
-    REQUIRE(rect.preview()->width == 9.0f);
-    REQUIRE(rect.previewRevision() != r0);
-    REQUIRE(drawing.strokes().empty()); // the document is untouched while dragging
-
-    const unsigned r1 = rect.previewRevision();
-    rect.pointerMove(ctx, Point{50, 40}, info);
-    REQUIRE(rect.previewRevision() != r1);
-    REQUIRE(rect.preview()->pts[2].x == 50.0f);
-
-    const unsigned r2 = rect.previewRevision();
-    rect.pointerUp(ctx, Point{50, 40}, info);
-    REQUIRE(rect.preview() == nullptr);
-    REQUIRE(rect.previewRevision() != r2);
-    REQUIRE(drawing.strokes().size() == 1);
+            ShapeRig direct;
+            direct.smooth = smooth;
+            direct.brush.width = 4.0f;
+            ToolSet tools2;
+            direct.drag(tools2.get(id), Point{100.5f, 100.5f}, Point{140.5f, 90.5f});
+            REQUIRE(live.bitmap() == direct.bitmap());
+            REQUIRE(live.art.history().undoSteps() == 1);
+        }
 }
 
-TEST_CASE("ShapeTool moves that stay too small do not bump the preview revision", "[shapes]")
+TEST_CASE("ShapeTool restores what was under the shape, exactly, as it moves", "[shapes]")
 {
-    Drawing drawing;
-    Brush brush;
-    ToolContext ctx{drawing, brush, 1.0f};
-    LineTool line;
-    const PointerInfo info;
-    line.pointerDown(ctx, Point{0, 0}, info);
-    const unsigned r = line.previewRevision();
-    line.pointerMove(ctx, Point{1, 0}, info);
-    REQUIRE(line.previewRevision() == r);
-}
+    ShapeRig r;
+    r.brush.width = 3.0f;
+    r.brush.opacity = 0.5f;
+    // Something to draw over.
+    r.art.beginEdit();
+    paintRect(r.art, IRect{0, 100, 300, 130}, Rgba8{255, 0, 0, 255});
+    r.art.commitEdit();
+    const Bitmap under = r.art.bitmap();
 
-TEST_CASE("ShapeTool cancel adds nothing and clears the preview", "[shapes]")
-{
-    Drawing drawing;
-    Brush brush;
-    ToolContext ctx{drawing, brush, 1.0f};
     EllipseTool ellipse;
+    ToolContext ctx = r.ctx();
     const PointerInfo info;
-    ellipse.pointerDown(ctx, Point{0, 0}, info);
-    ellipse.pointerMove(ctx, Point{40, 40}, info);
-    REQUIRE(ellipse.preview() != nullptr);
-    const unsigned r = ellipse.previewRevision();
+    ellipse.pointerDown(ctx, Point{20.5f, 20.5f}, info);
+    ellipse.pointerMove(ctx, Point{280.5f, 280.5f}, info); // over the red band, translucent
+    REQUIRE_FALSE(r.bitmap() == under);
+    ellipse.pointerMove(ctx, Point{22.5f, 22.5f}, info); // under kShapeMinDrag: no shape at all
+    REQUIRE(r.bitmap() == under);
     ellipse.cancel(ctx);
-    REQUIRE(ellipse.preview() == nullptr);
-    REQUIRE(ellipse.previewRevision() != r);
-    REQUIRE(drawing.strokes().empty());
-    REQUIRE_FALSE(drawing.strokeOpen());
+    REQUIRE(r.bitmap() == under);
+}
+
+TEST_CASE("ShapeTool cancel puts every pixel back and records nothing", "[shapes]")
+{
+    ShapeRig r;
+    drawDot(r.art, 150, 150, 40);
+    const Bitmap before = r.bitmap();
+    const unsigned rev = r.art.revision();
+    RectTool rect;
+    ToolContext ctx = r.ctx();
+    const PointerInfo info;
+    rect.pointerDown(ctx, Point{10.5f, 10.5f}, info);
+    rect.pointerMove(ctx, Point{290.5f, 290.5f}, info);
+    REQUIRE_FALSE(r.bitmap() == before);
+    rect.cancel(ctx);
+    REQUIRE(r.bitmap() == before);
+    REQUIRE_FALSE(r.art.editOpen());
+    REQUIRE(r.art.revision() == rev);
+    REQUIRE(r.art.history().undoSteps() == 1);
+}
+
+TEST_CASE("ShapeTool: a translucent outline is one coat, corners and all", "[shapes]")
+{
+    ShapeRig r;
+    r.brush.color = Rgba8{0, 0, 0, 255};
+    r.brush.width = 6.0f;
+    r.brush.opacity = 0.5f;
+    RectTool rect;
+    r.drag(rect, Point{50.5f, 50.5f}, Point{150.5f, 120.5f});
+    const Rgba8 coat = raster::over(kPageColor, Rgba8{0, 0, 0, 128});
+    REQUIRE(r.bitmap().at(100, 50) == coat);
+    REQUIRE(r.bitmap().at(50, 50) == coat); // the corner is where two sides overlap
+    REQUIRE(r.bitmap().at(150, 120) == coat);
+    for (const auto& [x, y] : inkSet(r.bitmap()))
+        REQUIRE(r.bitmap().at(x, y) == coat);
 }
 
 TEST_CASE("ShapeTool uses the brush as it was at press time", "[shapes]")
@@ -335,56 +491,92 @@ TEST_CASE("ShapeTool uses the brush as it was at press time", "[shapes]")
     ShapeRig r;
     r.brush.width = 3.0f;
     LineTool line;
-    ToolContext ctx{r.drawing, r.brush, 1.0f};
+    ToolContext ctx = r.ctx();
     const PointerInfo info;
-    line.pointerDown(ctx, Point{0, 0}, info);
+    line.pointerDown(ctx, Point{50.5f, 50.5f}, info);
     r.brush.width = 30.0f;
-    line.pointerMove(ctx, Point{50, 0}, info);
-    line.pointerUp(ctx, Point{50, 0}, info);
-    REQUIRE(r.drawing.strokes()[0].width == 3.0f);
+    line.pointerMove(ctx, Point{150.5f, 50.5f}, info);
+    line.pointerUp(ctx, Point{150.5f, 50.5f}, info);
+    REQUIRE(inkBox(r.bitmap()).height() == 3);
 }
 
 TEST_CASE("A shape is one undo step", "[shapes]")
 {
     ShapeRig r;
     RectTool rect;
-    r.drag(rect, Point{0, 0}, Point{30, 30});
-    r.drag(rect, Point{5, 5}, Point{50, 50});
-    REQUIRE(r.drawing.strokes().size() == 2);
-    REQUIRE(r.drawing.undo());
-    REQUIRE(r.drawing.strokes().size() == 1);
-    REQUIRE(r.drawing.redo());
-    REQUIRE(r.drawing.strokes().size() == 2);
+    r.drag(rect, Point{20.5f, 20.5f}, Point{60.5f, 60.5f});
+    const Bitmap one = r.bitmap();
+    r.drag(rect, Point{25.5f, 25.5f}, Point{90.5f, 90.5f});
+    const Bitmap two = r.bitmap();
+    REQUIRE(r.art.history().undoSteps() == 2);
+    REQUIRE(r.art.undo());
+    REQUIRE(r.bitmap() == one);
+    REQUIRE(r.art.redo());
+    REQUIRE(r.bitmap() == two);
 }
 
 TEST_CASE("ShapeTool events without a press are ignored", "[shapes]")
 {
-    Drawing drawing;
+    Artwork art(100, 100);
     Brush brush;
-    ToolContext ctx{drawing, brush, 1.0f};
+    ToolContext ctx{art, brush, 1.0f};
     LineTool line;
     const PointerInfo info;
     line.pointerMove(ctx, Point{50, 50}, info);
     line.pointerUp(ctx, Point{50, 50}, info);
     line.cancel(ctx);
-    REQUIRE(drawing.strokes().empty());
-    REQUIRE(line.preview() == nullptr);
+    REQUIRE(isBlank(art.bitmap()));
+    REQUIRE_FALSE(art.canUndo());
 }
 
-TEST_CASE("ToolSet has a tool for every id and sums the preview revisions", "[shapes][app]")
+TEST_CASE("ShapeTool draws nothing after Clear in the middle of a drag", "[shapes]")
+{
+    ShapeRig r;
+    RectTool rect;
+    ToolContext ctx = r.ctx();
+    const PointerInfo info;
+    rect.pointerDown(ctx, Point{20.5f, 20.5f}, info);
+    rect.pointerMove(ctx, Point{100.5f, 100.5f}, info);
+    r.art.clear(); // closes the edit with the shape in it, then clears
+    rect.pointerMove(ctx, Point{200.5f, 200.5f}, info);
+    rect.pointerUp(ctx, Point{200.5f, 200.5f}, info);
+    REQUIRE(isBlank(r.bitmap()));
+    REQUIRE_FALSE(r.art.editOpen());
+}
+
+TEST_CASE("ShapeTool: a shape off the page, or hanging over its edge, is clipped", "[shapes]")
+{
+    ShapeRig r;
+    RectTool rect;
+    r.drag(rect, Point{-500.5f, -500.5f}, Point{-200.5f, -100.5f}); // entirely off the page
+    REQUIRE(isBlank(r.bitmap()));
+    REQUIRE_FALSE(r.art.canUndo());
+    r.drag(rect, Point{-50.5f, 100.5f}, Point{100.5f, 200.5f}); // over the left edge
+    REQUIRE(inkBox(r.bitmap()) == IRect{0, 100, 101, 201});
+}
+
+TEST_CASE("ShapeTool survives drags thousands of pixels off the page", "[shapes]")
+{
+    ShapeRig r;
+    r.brush.width = 20.0f;
+    LineTool line;
+    RectTool rect;
+    EllipseTool ellipse;
+    for (Tool* t : {static_cast<Tool*>(&line), static_cast<Tool*>(&rect), static_cast<Tool*>(&ellipse)})
+    {
+        r.drag(*t, Point{-1.0e7f, -1.0e7f}, Point{1.0e7f, 1.0e7f});
+        r.drag(*t, Point{150.5f, 150.5f}, Point{1.0e9f, -1.0e9f});
+        r.smooth = true;
+        r.drag(*t, Point{-90000.5f, 50.5f}, Point{90000.5f, 250.5f});
+        r.smooth = false;
+    }
+    REQUIRE_FALSE(r.art.editOpen());
+}
+
+TEST_CASE("ToolSet has a tool for every id", "[shapes][app]")
 {
     ToolSet set;
     REQUIRE(&set.get(ToolId::Line) != &set.get(ToolId::Rect));
     REQUIRE(&set.get(ToolId::Rect) != &set.get(ToolId::Ellipse));
     REQUIRE(&set.get(ToolId::Pen) != &set.get(ToolId::Line));
-
-    Drawing drawing;
-    Brush brush;
-    ToolContext ctx{drawing, brush, 1.0f};
-    const PointerInfo info;
-    const unsigned before = set.previewRevision();
-    set.get(ToolId::Rect).pointerDown(ctx, Point{0, 0}, info);
-    set.get(ToolId::Rect).pointerMove(ctx, Point{30, 30}, info);
-    REQUIRE(set.previewRevision() != before);
-    set.get(ToolId::Rect).cancel(ctx);
 }

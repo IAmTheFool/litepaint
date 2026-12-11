@@ -5,7 +5,7 @@ namespace
 {
 void addDot(DocumentSession& d, float x = 0)
 {
-    d.drawing.addStroke(Stroke{{Point{x, 0}}, Rgba8{}, 1.0f});
+    drawDot(d.artwork, x + 5.5f, 5.5f, 3.0f);
 }
 std::string stateTempFile(const char* name)
 {
@@ -30,7 +30,7 @@ TEST_CASE("DocumentSession is dirty after an edit until markSaved", "[state][dir
     REQUIRE(d.dirty());
     d.markSaved();
     REQUIRE_FALSE(d.dirty());
-    d.drawing.clear();
+    d.artwork.clear();
     REQUIRE(d.dirty());
 }
 
@@ -38,13 +38,13 @@ TEST_CASE("DocumentSession resetDocument gives a clean, nameless page of the siz
 {
     DocumentSession d;
     addDot(d);
-    d.title = "x.litepaint";
-    d.currentPath = "/somewhere/x.litepaint";
+    d.title = "x.png";
+    d.currentPath = "/somewhere/x.png";
     d.resetDocument(300, 200);
-    REQUIRE(d.drawing.strokes().empty());
-    REQUIRE(d.drawing.width() == 300);
-    REQUIRE(d.drawing.height() == 200);
-    REQUIRE_FALSE(d.drawing.canUndo());
+    REQUIRE(isBlank(d.artwork.bitmap()));
+    REQUIRE(d.artwork.width() == 300);
+    REQUIRE(d.artwork.height() == 200);
+    REQUIRE_FALSE(d.artwork.canUndo());
     REQUIRE(d.title == "Untitled");
     REQUIRE(d.currentPath.empty());
     REQUIRE_FALSE(d.dirty());
@@ -52,25 +52,26 @@ TEST_CASE("DocumentSession resetDocument gives a clean, nameless page of the siz
 
 TEST_CASE("DocumentSession saveTo and loadFrom round trip, and name the document", "[state][path]")
 {
-    const std::string path = stateTempFile("paint_test_session_roundtrip.litepaint");
+    const std::string path = stateTempFile("paint_test_session_roundtrip.png");
     DocumentSession a;
+    a.artwork.reset(250, 150);
     addDot(a, 4);
-    a.drawing.setSize(250, 150);
-    REQUIRE(a.saveTo(path));
+    std::string error;
+    REQUIRE(a.saveTo(path, testCodec(), error));
     REQUIRE(a.currentPath == path);
-    REQUIRE(a.title == "paint_test_session_roundtrip.litepaint");
+    REQUIRE(a.title == "paint_test_session_roundtrip.png");
     REQUIRE_FALSE(a.dirty());
 
     DocumentSession b;
     addDot(b, 99);
-    REQUIRE(b.loadFrom(path));
-    REQUIRE(b.drawing.strokes().size() == 1);
-    REQUIRE(b.drawing.strokes()[0].pts[0].x == 4.0f);
-    REQUIRE(b.drawing.width() == 250);
+    REQUIRE(b.loadFrom(path, testCodec(), error));
+    REQUIRE(dotCount(b.artwork.bitmap()) == 1);
+    REQUIRE(b.artwork.bitmap() == a.artwork.bitmap());
+    REQUIRE(b.artwork.width() == 250);
     REQUIRE(b.currentPath == path);
     REQUIRE(b.title == a.title);
     REQUIRE_FALSE(b.dirty());
-    REQUIRE_FALSE(b.drawing.canUndo()); // a loaded document starts a fresh history
+    REQUIRE_FALSE(b.artwork.canUndo()); // a loaded document starts a fresh history
     std::filesystem::remove(path);
 }
 
@@ -78,16 +79,19 @@ TEST_CASE("DocumentSession: a failed load or save changes nothing", "[state][pat
 {
     DocumentSession d;
     addDot(d, 7);
-    d.title = "keep.litepaint";
-    d.currentPath = "/keep/keep.litepaint";
+    d.title = "keep.png";
+    d.currentPath = "/keep/keep.png";
     const unsigned saved = d.savedRevision;
 
-    REQUIRE_FALSE(d.loadFrom(stateTempFile("paint_test_session_missing_file.litepaint")));
-    REQUIRE_FALSE(d.saveTo((std::filesystem::temp_directory_path() / "paint_no_such_dir_xyz" / "f.litepaint").string()));
+    std::string error;
+    REQUIRE_FALSE(d.loadFrom(stateTempFile("paint_test_session_missing_file.png"), testCodec(), error));
+    REQUIRE(error == "The file cannot be read");
+    REQUIRE_FALSE(d.saveTo((std::filesystem::temp_directory_path() / "paint_no_such_dir_xyz" / "f.png").string(), testCodec(), error));
+    REQUIRE(error == "The file cannot be written");
 
-    REQUIRE(d.drawing.strokes().size() == 1);
-    REQUIRE(d.title == "keep.litepaint");
-    REQUIRE(d.currentPath == "/keep/keep.litepaint");
+    REQUIRE(dotCount(d.artwork.bitmap()) == 1);
+    REQUIRE(d.title == "keep.png");
+    REQUIRE(d.currentPath == "/keep/keep.png");
     REQUIRE(d.savedRevision == saved);
     REQUIRE(d.dirty());
 }
@@ -208,30 +212,44 @@ TEST_CASE("AppState is the document, tool and ui parts side by side", "[state]")
 
     // The parts do not know AppState: they build and work without it (see above).
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     DocumentSession& doc = s;
     UiState& ui = s;
     addDot(doc);
     ui.setHover(1, 1);
     REQUIRE(s.dirty());
     REQUIRE(s.hoverValid());
-    REQUIRE(&s.drawing == &doc.drawing);
+    REQUIRE(&s.artwork == &doc.artwork);
 }
 
 TEST_CASE("AppState file operations tell the user and re-fit the view, the session does not", "[state][app]")
 {
-    const std::string path = stateTempFile("paint_test_state_compose.litepaint");
+    const std::string path = stateTempFile("paint_test_state_compose.png");
     AppState a;
-    a.drawing.setSize(400, 300);
+    a.ports.useImageCodec(&testCodec());
+    a.artwork.reset(400, 300);
     REQUIRE(a.saveFile(path));
-    REQUIRE(a.notice.current() == "Saved paint_test_state_compose.litepaint");
+    REQUIRE(a.notice.current() == "Saved paint_test_state_compose.png");
 
     AppState b;
+    b.ports.useImageCodec(&testCodec());
     REQUIRE(b.openFile(path));
     REQUIRE(b.viewport.docW() == 400.0f); // the view follows the loaded page
-    REQUIRE(b.notice.current() == "Opened paint_test_state_compose.litepaint");
+    REQUIRE(b.notice.current() == "Opened paint_test_state_compose.png");
 
     DocumentSession plain;                // the session alone: no view, no notice to set
-    REQUIRE(plain.loadFrom(path));
-    REQUIRE(plain.drawing.width() == 400);
+    std::string error;
+    REQUIRE(plain.loadFrom(path, testCodec(), error));
+    REQUIRE(plain.artwork.width() == 400);
     std::filesystem::remove(path);
+}
+
+TEST_CASE("Notice shows text until it expires", "[notice]")
+{
+    Notice n;
+    REQUIRE(n.current().empty());
+    n.set("hello", std::chrono::seconds(60));
+    REQUIRE(n.current() == "hello");
+    n.set("gone", std::chrono::seconds(0));
+    REQUIRE(n.current().empty());
 }

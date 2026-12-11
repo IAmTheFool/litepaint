@@ -179,7 +179,7 @@ private:
             if (seenOpenings_ != state_.overlays().openings(Overlay::NewDialog))
             {
                 seenOpenings_ = state_.overlays().openings(Overlay::NewDialog);
-                setSize(state_.drawing.width(), state_.drawing.height());
+                setSize(state_.artwork.width(), state_.artwork.height());
                 widthState_->requestFocus = true;
             }
             return false;

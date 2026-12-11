@@ -7,12 +7,12 @@
 #include <utility>
 #include <vector>
 #include "io/file_name.hpp"
-#include "io/litepaint_file.hpp"
+#include "io/image_file.hpp"
 #include "state/app_state.hpp"
 #include "state/background_state.hpp"
 
 // The file operations of AppState with the slow part on a worker thread: writing
-// a document out, parsing one in. They give the same results as
+// a picture out, decoding one in. They give the same results as
 // AppState::saveFile and openFile (the same notices, the same dirty tracking),
 // and with no pool installed (the unit tests) they run to the end before
 // returning, so they are checked against those.
@@ -26,7 +26,7 @@
 //   - One job at a time. A second request is refused: false, a notice, and
 //     `onDone` is not called.
 //   - Save writes a snapshot, so the user can keep drawing. What they draw stays
-//     unsaved: the saved revision is the snapshot's, not the drawing's now.
+//     unsaved: the saved revision is the snapshot's, not the picture's now.
 //   - Open replaces the document only if the user neither drew nor started a
 //     New one while the file loaded; otherwise it is dropped (Discarded).
 //   - `onDone(result)` runs on the UI thread, after the document was updated, and
@@ -44,21 +44,42 @@ inline bool refuseWhileBusy(AppState& s)
 }
 } // namespace filejobs
 
+// What the worker of a save hands back.
+struct SaveOutcome
+{
+    bool ok = false;
+    std::string error;
+};
+
+// What the worker of an open hands back: the picture, or why not.
+struct OpenOutcome
+{
+    std::optional<Bitmap> bitmap;
+    std::string error;
+};
+
 inline bool saveFileAsync(AppState& s, const std::string& path, JobDone onDone = {})
 {
     if (filejobs::refuseWhileBusy(s))
         return false;
-    DrawingSnapshot snap = s.drawing.snapshot();
+    ArtworkSnapshot snap = s.artwork.snapshot();
     const unsigned revision = snap.revision;
     const unsigned gen = s.generation();
+    ImageCodec* codec = &s.ports.imageCodec();
     s.notice.set("Saving " + baseName(path) + "...");
     s.background.run(
-        BackgroundState::Job::Saving, [snap = std::move(snap), path] { return litepaint::save(snap, path); },
-        [&s, path, revision, gen, onDone = std::move(onDone)](workers::Outcome<bool> r)
+        BackgroundState::Job::Saving,
+        [snap = std::move(snap), path, codec]
         {
-            const bool ok = r.value_or(false);
+            std::string error;
+            const bool ok = imagefile::save(snap.bitmap, path, *codec, error);
+            return SaveOutcome{ok, std::move(error)};
+        },
+        [&s, path, revision, gen, onDone = std::move(onDone)](workers::Outcome<SaveOutcome> r)
+        {
+            const bool ok = r && r->ok;
             if (!ok)
-                s.notice.set("Could not save " + baseName(path));
+                s.notice.set(AppState::couldNot("save", path, r ? r->error : std::string()));
             else if (gen != s.generation())
                 s.notice.set("Saved " + baseName(path)); // written, but the document is another one now: leave it be
             else
@@ -85,25 +106,32 @@ inline bool openFileAsync(AppState& s, const std::string& path, JobDone onDone =
 {
     if (filejobs::refuseWhileBusy(s))
         return false;
-    const unsigned revision = s.drawing.revision();
+    const unsigned revision = s.artwork.revision();
     const unsigned gen = s.generation();
+    ImageCodec* codec = &s.ports.imageCodec();
     s.notice.set("Opening " + baseName(path) + "...");
     s.background.run(
-        BackgroundState::Job::Opening, [path] { return litepaint::loadFile(path); },
-        [&s, path, revision, gen, onDone = std::move(onDone)](workers::Outcome<std::optional<litepaint::Loaded>> r)
+        BackgroundState::Job::Opening,
+        [path, codec]
+        {
+            OpenOutcome out;
+            out.bitmap = imagefile::open(path, *codec, out.error);
+            return out;
+        },
+        [&s, path, revision, gen, onDone = std::move(onDone)](workers::Outcome<OpenOutcome> r)
         {
             JobResult result = JobResult::Failed;
-            if (!r || !*r)
-                s.notice.set("Could not open " + baseName(path));
-            else if (gen != s.generation() || s.drawing.revision() != revision)
+            if (!r || !r->bitmap)
+                s.notice.set(AppState::couldNot("open", path, r ? r->error : std::string()));
+            else if (gen != s.generation() || s.artwork.revision() != revision)
             {
                 s.notice.set("Did not open " + baseName(path) + ": the document changed while it loaded");
                 result = JobResult::Discarded;
             }
             else
             {
-                s.adoptLoaded(std::move(**r), path);
-                s.syncViewportToDrawing();
+                s.adoptLoaded(std::move(*r->bitmap), path);
+                s.syncViewportToArtwork();
                 s.notice.set("Opened " + s.title);
                 result = JobResult::Ok;
             }
@@ -136,7 +164,7 @@ inline void openDroppedAsync(AppState& s, std::vector<std::string> paths)
 {
     if (paths.empty())
     {
-        s.notice.set("Drop a .litepaint file, not text");
+        s.notice.set("Drop a picture file, not text");
         return;
     }
     filejobs::openDroppedFrom(s, std::make_shared<const std::vector<std::string>>(std::move(paths)), 0);

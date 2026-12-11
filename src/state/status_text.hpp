@@ -23,12 +23,10 @@ inline std::string cursorText(const AppState& state)
     return std::to_string(static_cast<long>(std::floor(p.x))) + ", " + std::to_string(static_cast<long>(std::floor(p.y)));
 }
 
-// One line about the document: "* title  -  816 x 1056 px  -  75%  -  12 strokes".
+// One line about the document: "* title  -  816 x 1056 px  -  75%".
 // (The star means unsaved changes.)
 inline std::string statusText(const AppState& state)
 {
-    const size_t n = state.drawing.strokes().size();
-    return std::string(state.dirty() ? "* " : "") + state.title + "  -  " + std::to_string(state.drawing.width()) +
-           " x " + std::to_string(state.drawing.height()) + " px  -  " + zoomText(state.viewport) + "  -  " +
-           std::to_string(n) + (n == 1 ? " stroke" : " strokes");
+    return std::string(state.dirty() ? "* " : "") + state.title + "  -  " + std::to_string(state.artwork.width()) + " x " +
+           std::to_string(state.artwork.height()) + " px  -  " + zoomText(state.viewport);
 }

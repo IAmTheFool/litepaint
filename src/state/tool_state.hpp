@@ -11,6 +11,9 @@ struct ToolState
     ToolId activeTool = ToolId::Pen;
     ToolSet tools;
     RecentColors recentColors; // colors drawn with, newest first
+    // Anti-alias the eraser and the shapes (Decision D3). Off by default: hard pixels,
+    // like classic Paint. The pen always smooths. Toggled in the Tool menu.
+    bool smoothEdges = false;
 
     Tool& currentTool() { return tools.get(activeTool); }
 };

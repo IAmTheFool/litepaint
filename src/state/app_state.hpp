@@ -8,6 +8,7 @@
 #include "state/document_session.hpp"
 #include "state/overlays.hpp"
 #include "state/pending_action.hpp"
+#include "state/ports.hpp"
 #include "state/tool_state.hpp"
 #include "state/ui_state.hpp"
 #include "core/viewport/viewport.hpp"
@@ -19,14 +20,16 @@
 // AND tell the user). The parts do not know about each other or about AppState,
 // so each is testable alone and a function that needs only one can take it:
 //
-//   DocumentSession  the drawing, its name and path, unsaved changes
+//   DocumentSession  the artwork, its name and path, unsaved changes
 //   ToolState        brush, tools, active tool, recent colors
 //   UiState          the notice, dialogs that are open, the hover position
 //   PendingAction    an action waiting for the "Save changes?" answer
 //   BackgroundState  the file job running on a worker thread, if any (a member,
 //                    `background`, not a base: its few names are not the state's)
+//   Ports            the image codec and the clipboard, as interfaces App fills in
+//                    (a member, `ports`, like `background`)
 //
-// AppState derives from the first three so `state.drawing`, `state.brush`,
+// AppState derives from the first three so `state.artwork`, `state.brush`,
 // `state.notice` and so on stay as they are; PendingAction is a private member
 // reached through guard() and friends. What the user is told about the state
 // (status bar text) is in state/status_text.hpp, not here.
@@ -34,31 +37,32 @@ struct AppState : DocumentSession, ToolState, UiState
 {
     Viewport viewport{kPageW, kPageH};
     BackgroundState background;
+    Ports ports;
 
     // The document point under the pointer (meaningful only if hoverValid()).
     Point hoverDoc() const { return viewport.toDoc(hoverX(), hoverY()); }
 
-    // The view always shows the drawing's page: call after anything that can
+    // The view always shows the artwork's page: call after anything that can
     // change the page size.
-    void syncViewportToDrawing()
+    void syncViewportToArtwork()
     {
-        viewport.setDocSize(static_cast<float>(drawing.width()), static_cast<float>(drawing.height()));
+        viewport.setDocSize(static_cast<float>(artwork.width()), static_cast<float>(artwork.height()));
     }
 
     // Undo and redo. They can change the page size (a Resize step), so the
-    // viewport follows. The UI calls these, never drawing.undo() directly.
+    // viewport follows. The UI calls these, never artwork.undo() directly.
     bool undo()
     {
-        const bool done = drawing.undo();
+        const bool done = artwork.undo();
         if (done)
-            syncViewportToDrawing();
+            syncViewportToArtwork();
         return done;
     }
     bool redo()
     {
-        const bool done = drawing.redo();
+        const bool done = artwork.redo();
         if (done)
-            syncViewportToDrawing();
+            syncViewportToArtwork();
         return done;
     }
 
@@ -104,36 +108,49 @@ struct AppState : DocumentSession, ToolState, UiState
     // (same results, the slow part on a worker); these stay for code that wants
     // the answer at once, and they are what the background ones are checked against.
 
-    // A new empty page. Callers go through guard() first when it may discard work.
-    void newDocument(int width, int height)
+    // A new white page. Callers go through guard() first when it may discard work.
+    // False (and a notice) when there is not enough memory for it.
+    bool newDocument(int width, int height)
     {
-        resetDocument(width, height);
-        syncViewportToDrawing();
-        notice.set("New " + std::to_string(drawing.width()) + " x " + std::to_string(drawing.height()) +
-                   " document");
+        if (!resetDocument(width, height))
+        {
+            notice.set("Not enough memory for a picture that size");
+            return false;
+        }
+        syncViewportToArtwork();
+        notice.set("New " + std::to_string(artwork.width()) + " x " + std::to_string(artwork.height()) + " document");
+        return true;
     }
 
     bool openFile(const std::string& path)
     {
-        if (loadFrom(path))
+        std::string error;
+        if (loadFrom(path, ports.imageCodec(), error))
         {
-            syncViewportToDrawing();
+            syncViewportToArtwork();
             notice.set("Opened " + title);
             return true;
         }
-        notice.set("Could not open " + baseName(path));
+        notice.set(couldNot("open", path, error));
         return false;
     }
 
     bool saveFile(const std::string& path)
     {
-        if (saveTo(path))
+        std::string error;
+        if (saveTo(path, ports.imageCodec(), error))
         {
             notice.set("Saved " + title);
             return true;
         }
-        notice.set("Could not save " + baseName(path));
+        notice.set(couldNot("save", path, error));
         return false;
+    }
+
+    // "Could not open pic.png: Not a valid LitePaint file" (the reason when there is one).
+    static std::string couldNot(const std::string& verb, const std::string& path, const std::string& reason)
+    {
+        return "Could not " + verb + " " + baseName(path) + (reason.empty() ? "" : ": " + reason);
     }
 
     // Ctrl+S: saves to the path of the last save or open. False, and nothing
@@ -151,7 +168,7 @@ struct AppState : DocumentSession, ToolState, UiState
     {
         if (paths.empty())
         {
-            notice.set("Drop a .litepaint file, not text");
+            notice.set("Drop a picture file, not text");
             return;
         }
         for (const std::string& p : paths)

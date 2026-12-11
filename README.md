@@ -12,16 +12,16 @@
 
 ## What it does today
 
-- **Six tools:** pen, eraser, line, rectangle, ellipse and hand. Shapes show a live preview; hold **Shift** to constrain (45-degree lines, squares, circles) and **Alt** to draw from the center.
+- **Six tools:** pen, eraser, line, rectangle, ellipse and hand. Shapes are drawn on the picture as you drag; hold **Shift** to constrain (45-degree lines, squares, circles) and **Alt** to draw from the center.
 - **Color:** a picker popup (saturation/value square, hue bar, hex field), ten swatches, and the last ten colors you drew with.
-- **Brush:** size from 1 to 100 and opacity from 5% to 100%, with a live preview of the brush at the current zoom. Strokes are drawn smoothed.
-- **Any page size** from 1 x 1 to 8192 x 8192, with presets (Letter, A4, 1920 x 1080, square).
+- **Brush:** size from 1 to 100 and opacity from 5% to 100%, with a live preview of the brush at the current zoom. The pen draws smoothed, anti-aliased lines; the eraser and shapes have hard pixels like classic Paint (**Tool, Smooth Edges** turns on anti-aliasing for them).
+- **Any picture size** from 1 x 1 to 8192 x 8192 pixels, with presets (Letter, A4, 1920 x 1080, square).
 - **View:** wheel zoom about the pointer, middle or right drag to pan, scrollbars, Fit and 100%, and a status bar with the cursor position in document units.
-- **Partial repaint:** the canvas keeps its pixels and, while you draw a stroke or drag a shape, redraws only the box that changed; zoom, pan, undo and the like repaint everything.
-- **Undo and redo**, one step per stroke, shape, Clear or page-size change.
-- **Files:** save and open `.litepaint` (a small text format, see [docs/file-format.md](docs/file-format.md)). Saving is atomic, so a failed save never damages your file. Drop a file on the window to open it. The app asks "Save changes?" before anything that would discard your work, including closing the window.
+- **A real bitmap:** the picture is pixels, drawn on the GPU as textures. Zoomed in you see hard pixels; zoomed out it is filtered. While you draw only the box that changed is copied and repainted.
+- **Undo and redo**, one step per stroke, shape or Clear: at most 50 steps and 256 MB of history, and only the 128 x 128 squares you touched are kept.
+- **Files:** open and save **PNG** and **JPEG** (by the file name; the default is PNG). Old `.litepaint` files still open, as pictures ([docs/file-format.md](docs/file-format.md)). Saving is atomic, so a failed save never damages your file. Drop a picture on the window to open it. The app asks "Save changes?" before anything that would discard your work, including closing the window.
 
-It is a vector-style sketch pad for now: strokes are stored as point lists. There is no fill, text, selection, layers or PNG/JPEG export yet; those come with the raster engine described in the [roadmap](docs/roadmap.md).
+The picture is opaque (like classic Paint): the eraser paints white and there is no transparency yet. There is no fill, text, selection or layers yet.
 
 ## Keys and mouse
 
@@ -68,7 +68,7 @@ cmake --build --preset gcc-debug
 
 Use `msvc-release` or `gcc-release` for an optimized build. On Linux, `cpack --config build/release/CPackConfig.cmake -G DEB` after a release build makes a `.deb`.
 
-So far the app has been built and run on Windows; the Linux build is a target but has not been checked yet (see the [roadmap](docs/roadmap.md), Phase 0).
+So far the app has been built and run on Windows; the Linux build is a target but has not been checked yet (see the [plan](docs/plan.md), Phase 0).
 
 ## Tests
 
@@ -101,10 +101,12 @@ docs/        the documentation below
 | [docs/architecture.md](docs/architecture.md) | how the code fits together and the rules that keep it that way |
 | [docs/headers.md](docs/headers.md) | one entry for every source file: constants, types, functions |
 | [docs/testing.md](docs/testing.md) | running the tests, and what each case checks |
-| [docs/file-format.md](docs/file-format.md) | the `.litepaint` format |
-| [docs/roadmap.md](docs/roadmap.md) | the plan from here to a full paint program |
+| [docs/file-format.md](docs/file-format.md) | the old `.litepaint` format (opened, no longer written) |
+| [docs/plan.md](docs/plan.md) | the plan from here to MS Paint parity|
+| [docs/decisions.md](docs/decisions.md) | the design decisions the plan depends on, and what was built |
+| [docs/manual-tests.md](docs/manual-tests.md) | the checks that need a window, a GPU or your eyes |
 | [docs/known-issues.md](docs/known-issues.md) | known gaps |
 
 ## Status
 
-Phase 1 of the [roadmap](docs/roadmap.md) is built: tools, color picker, brush size and opacity, smoothing, new document and page size, safe saving. Next is the raster engine (Phase 2), which brings a real eraser, fill, soft brushes and PNG/JPEG support, followed by layers.
+Phase 1 of the [plan](docs/plan.md), the raster engine, is built: the picture is a bitmap, drawn with a pixel engine (hard and anti-aliased lines, rectangles and ellipses), undone through rectangle deltas, shown through tiled GPU textures, and saved as PNG or JPEG. **It has been built and tested on Linux without a window**: the engine and all 471 unit tests are checked, but the display (texture upload, tile seams, frame times) needs the checks in [docs/manual-tests.md](docs/manual-tests.md) on a real machine. Next is Phase 2, the two-color model, tool API v2 and the ribbon.

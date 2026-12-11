@@ -1,10 +1,12 @@
-// The .litepaint reader against damaged, hostile and unusual input, and the
-// writer and reader against other locales. The promise under test:
-//   * a file is either refused, with the drawing left exactly as it was, or it is
-//     read into a drawing that is sound (finite numbers, valid sizes and modes)
-//     and that writes and reads back unchanged;
+// The .litepaint reader (io/litepaint_import.hpp) against damaged, hostile and unusual
+// input. LitePaint no longer writes this format (Decision D4), so the samples are text
+// that older versions wrote, plus rbWrite below, a writer that exists only in these tests
+// to make well-formed files of any shape. The promise under test:
+//   * a file is either refused, or it is read into a picture that is sound (finite
+//     numbers, valid sizes and modes) and that rbWrite writes and the reader reads back
+//     unchanged;
 //   * a file that stops short anywhere is refused;
-//   * what is written can always be read back, on any machine.
+//   * the reader gives the same result under any locale.
 
 namespace
 {
@@ -20,39 +22,72 @@ struct RbGrouping : std::numpunct<char>
 
 // The same version of the same small picture, as each version of the format
 // wrote it: two strokes of two and one points.
+// NOLINTNEXTLINE(bugprone-throwing-static-initialization): test data; a failed allocation would end the run anyway
 const std::string kRbV1 = "LITEPAINT1\n2\n1 2 3 255 4 2\n1.5 2\n3 4.25\n10 20 30 128 6.5 1\n7 8\n";
+// NOLINTNEXTLINE(bugprone-throwing-static-initialization): same
 const std::string kRbV2 = "LITEPAINT2\n640 480\n2\n1 2 3 255 4 2\n1.5 2\n3 4.25\n10 20 30 128 6.5 1\n7 8\n";
 
-Drawing rbPicture()
+litepaint::Loaded rbPicture()
 {
-    Drawing d;
-    d.setSize(640, 480);
-    d.addStroke(Stroke{{Point{1.5f, 2.0f}, Point{3.0f, 4.25f}}, Rgba8{1, 2, 3, 255}, 4.0f, StrokeMode::Normal});
-    d.addStroke(Stroke{{Point{-0.0f, 1e-7f}, Point{3.4e10f, 0.1f}, Point{7.0f, 8.0f}}, kPageColor, 12.5f, StrokeMode::Erase});
-    d.addStroke(Stroke{{Point{9.0f, 9.0f}}, Rgba8{10, 20, 30, 128}, 0.7f, StrokeMode::Normal});
+    litepaint::Loaded d;
+    d.width = 640;
+    d.height = 480;
+    d.strokes.push_back(litepaint::Stroke{{Point{1.5f, 2.0f}, Point{3.0f, 4.25f}}, Rgba8{1, 2, 3, 255}, 4.0f, litepaint::StrokeMode::Normal});
+    d.strokes.push_back(litepaint::Stroke{{Point{-0.0f, 1e-7f}, Point{3.4e10f, 0.1f}, Point{7.0f, 8.0f}}, kPageColor, 12.5f, litepaint::StrokeMode::Erase});
+    d.strokes.push_back(litepaint::Stroke{{Point{9.0f, 9.0f}}, Rgba8{10, 20, 30, 128}, 0.7f, litepaint::StrokeMode::Normal});
     return d;
 }
 
-std::string rbWrite(const Drawing& d)
+// The writer of LitePaint 1.x, kept only here, to make files for the reader to read.
+// Numbers in the shortest form that reads back as exactly the same float.
+std::string rbWrite(const litepaint::Loaded& d)
 {
     std::ostringstream out;
-    litepaint::write(out, d);
+    out << "LITEPAINT3\n";
+    textnum::putInt(out, d.width);
+    out.put(' ');
+    textnum::putInt(out, d.height);
+    out.put('\n');
+    textnum::putSize(out, d.strokes.size());
+    out.put('\n');
+    for (const litepaint::Stroke& s : d.strokes)
+    {
+        textnum::putInt(out, static_cast<int>(s.mode));
+        for (const int channel : {s.color.r, s.color.g, s.color.b, s.color.a})
+        {
+            out.put(' ');
+            textnum::putInt(out, channel);
+        }
+        out.put(' ');
+        textnum::putFloat(out, s.width);
+        out.put(' ');
+        textnum::putSize(out, s.pts.size());
+        out.put('\n');
+        for (const Point& p : s.pts)
+        {
+            textnum::putFloat(out, p.x);
+            out.put(' ');
+            textnum::putFloat(out, p.y);
+            out.put('\n');
+        }
+    }
     return out.str();
 }
 
+// NOLINTNEXTLINE(bugprone-throwing-static-initialization): same
 const std::string kRbV3 = rbWrite(rbPicture());
 
 uint32_t rbBits(float f) { return std::bit_cast<uint32_t>(f); }
 
-// Bit for bit the same drawing: page, strokes, modes, colors, widths, points.
-bool rbSame(const Drawing& a, const Drawing& b)
+// Bit for bit the same picture: page, strokes, modes, colors, widths, points.
+bool rbSame(const litepaint::Loaded& a, const litepaint::Loaded& b)
 {
-    if (a.width() != b.width() || a.height() != b.height() || a.strokes().size() != b.strokes().size())
+    if (a.width != b.width || a.height != b.height || a.strokes.size() != b.strokes.size())
         return false;
-    for (size_t i = 0; i < a.strokes().size(); ++i)
+    for (size_t i = 0; i < a.strokes.size(); ++i)
     {
-        const Stroke& x = a.strokes()[i];
-        const Stroke& y = b.strokes()[i];
+        const litepaint::Stroke& x = a.strokes[i];
+        const litepaint::Stroke& y = b.strokes[i];
         if (x.mode != y.mode || !(x.color == y.color) || rbBits(x.width) != rbBits(y.width) || x.pts.size() != y.pts.size())
             return false;
         for (size_t j = 0; j < x.pts.size(); ++j)
@@ -62,15 +97,25 @@ bool rbSame(const Drawing& a, const Drawing& b)
     return true;
 }
 
-// What every drawing that was read from a file must satisfy, and that it
-// survives being written and read again.
-bool rbSound(const Drawing& d)
+bool rbRead(const std::string& text, litepaint::Loaded& out)
 {
-    if (d.width() < kMinPageSize || d.width() > kMaxPageSize || d.height() < kMinPageSize || d.height() > kMaxPageSize)
+    std::istringstream in(text);
+    std::optional<litepaint::Loaded> r = litepaint::parse(in);
+    if (!r)
         return false;
-    for (const Stroke& s : d.strokes())
+    out = std::move(*r);
+    return true;
+}
+
+// What every picture that was read from a file must satisfy, and that it survives being
+// written and read again.
+bool rbSound(const litepaint::Loaded& d)
+{
+    if (d.width < kMinPageSize || d.width > kMaxPageSize || d.height < kMinPageSize || d.height > kMaxPageSize)
+        return false;
+    for (const litepaint::Stroke& s : d.strokes)
     {
-        if (s.mode != StrokeMode::Normal && s.mode != StrokeMode::Erase)
+        if (s.mode != litepaint::StrokeMode::Normal && s.mode != litepaint::StrokeMode::Erase)
             return false;
         if (!std::isfinite(s.width))
             return false;
@@ -78,30 +123,16 @@ bool rbSound(const Drawing& d)
             if (!std::isfinite(p.x) || !std::isfinite(p.y))
                 return false;
     }
-    std::istringstream again(rbWrite(d));
-    Drawing e;
-    return litepaint::read(again, e) && rbSame(d, e) && rbWrite(e) == rbWrite(d);
+    litepaint::Loaded again;
+    return rbRead(rbWrite(d), again) && rbSame(d, again) && rbWrite(again) == rbWrite(d);
 }
 
-bool rbRead(const std::string& text, Drawing& d)
-{
-    std::istringstream in(text);
-    return litepaint::read(in, d);
-}
-
-// Reads `text` into a picture that is already open. Refused: it must be exactly
-// as it was. Accepted: the result must be sound. Returns whether it was accepted.
+// Reads `text`. Refused: false. Accepted: the result must be sound; true.
 bool rbReadChecked(const std::string& text)
 {
-    Drawing d = rbPicture();
-    const Drawing before = rbPicture();
-    const unsigned rev = d.revision();
+    litepaint::Loaded d;
     if (!rbRead(text, d))
-    {
-        REQUIRE(rbSame(d, before));
-        REQUIRE(d.revision() == rev);
         return false;
-    }
     REQUIRE(rbSound(d));
     return true;
 }
@@ -131,25 +162,25 @@ TEST_CASE("litepaint reads each version it ever wrote", "[io][robust]")
 {
     for (const std::string& text : {kRbV1, kRbV2})
     {
-        Drawing d;
+        litepaint::Loaded d;
         REQUIRE(rbRead(text, d));
-        REQUIRE(d.strokes().size() == 2);
-        REQUIRE(d.strokes()[0].pts.size() == 2);
-        REQUIRE(d.strokes()[0].pts[1].y == 4.25f);
-        REQUIRE(d.strokes()[1].color == Rgba8{10, 20, 30, 128});
-        REQUIRE(d.strokes()[1].width == 6.5f);
-        REQUIRE(d.strokes()[0].mode == StrokeMode::Normal);
-        REQUIRE(d.strokes()[1].mode == StrokeMode::Normal);
+        REQUIRE(d.strokes.size() == 2);
+        REQUIRE(d.strokes[0].pts.size() == 2);
+        REQUIRE(d.strokes[0].pts[1].y == 4.25f);
+        REQUIRE(d.strokes[1].color == Rgba8{10, 20, 30, 128});
+        REQUIRE(d.strokes[1].width == 6.5f);
+        REQUIRE(d.strokes[0].mode == litepaint::StrokeMode::Normal);
+        REQUIRE(d.strokes[1].mode == litepaint::StrokeMode::Normal);
     }
-    Drawing v1, v2;
+    litepaint::Loaded v1, v2;
     REQUIRE(rbRead(kRbV1, v1));
     REQUIRE(rbRead(kRbV2, v2));
-    REQUIRE(v1.width() == static_cast<int>(kPageW)); // version 1 has no size: the default page
-    REQUIRE(v1.height() == static_cast<int>(kPageH));
-    REQUIRE(v2.width() == 640);
-    REQUIRE(v2.height() == 480);
+    REQUIRE(v1.width == static_cast<int>(kPageW)); // version 1 has no size: the default page
+    REQUIRE(v1.height == static_cast<int>(kPageH));
+    REQUIRE(v2.width == 640);
+    REQUIRE(v2.height == 480);
 
-    Drawing v3;
+    litepaint::Loaded v3;
     REQUIRE(rbRead(kRbV3, v3));
     REQUIRE(rbSame(v3, rbPicture()));
     REQUIRE(kRbV3.rfind("LITEPAINT3\n", 0) == 0);
@@ -159,7 +190,7 @@ TEST_CASE("litepaint: what each version has is fixed for good", "[io][robust]")
 {
     using litepaint::detail::featuresOf;
     REQUIRE(litepaint::kOldestVersion == 1);
-    REQUIRE(litepaint::kCurrentVersion == 3);
+    REQUIRE(litepaint::kNewestVersion == 3);
     REQUIRE_FALSE(featuresOf(1).pageSize);
     REQUIRE_FALSE(featuresOf(1).strokeMode);
     REQUIRE(featuresOf(2).pageSize);
@@ -292,9 +323,9 @@ TEST_CASE("litepaint refuses numbers that are not finite, or that no float can h
 
 TEST_CASE("litepaint clamps colors that are out of range but refuses nothing else about them", "[io][robust]")
 {
-    Drawing d;
+    litepaint::Loaded d;
     REQUIRE(rbRead("LITEPAINT3\n100 100\n1\n0 -5 300 128 1000 4 1\n5 5\n", d));
-    REQUIRE(d.strokes()[0].color == Rgba8{0, 255, 128, 255});
+    REQUIRE(d.strokes[0].color == Rgba8{0, 255, 128, 255});
 }
 
 // ---- hostile sizes ----
@@ -321,14 +352,16 @@ TEST_CASE("litepaint refuses one endless word", "[io][robust]")
 
 TEST_CASE("litepaint reads a large drawing", "[io][robust]")
 {
-    Drawing big;
+    litepaint::Loaded big;
+    big.width = 816;
+    big.height = 1056;
     std::vector<Point> pts;
     for (int i = 0; i < 200'000; ++i)
         pts.push_back(Point{static_cast<float>(i) * 0.37f, static_cast<float>(i % 977) / 3.0f});
-    big.addStroke(Stroke{pts, Rgba8{1, 2, 3, 255}, 3.0f, StrokeMode::Normal});
+    big.strokes.push_back(litepaint::Stroke{pts, Rgba8{1, 2, 3, 255}, 3.0f, litepaint::StrokeMode::Normal});
     for (int i = 0; i < 2000; ++i)
-        big.addStroke(Stroke{{Point{static_cast<float>(i), 1.0f}}, Rgba8{}, 1.0f, StrokeMode::Erase});
-    Drawing back;
+        big.strokes.push_back(litepaint::Stroke{{Point{static_cast<float>(i), 1.0f}}, Rgba8{}, 1.0f, litepaint::StrokeMode::Erase});
+    litepaint::Loaded back;
     REQUIRE(rbRead(rbWrite(big), back));
     REQUIRE(rbSame(big, back));
 }
@@ -357,7 +390,7 @@ TEST_CASE("litepaint accepts any ASCII whitespace between numbers and reads the 
     }
     for (const std::string& text : {tabbed, crlf, spaced})
     {
-        Drawing d;
+        litepaint::Loaded d;
         REQUIRE(rbRead(text, d));
         REQUIRE(rbSame(d, rbPicture()));
     }
@@ -440,26 +473,6 @@ TEST_CASE("litepaint survives a few thousand random byte mutations of a real fil
 
 // ---- locale ----
 
-TEST_CASE("litepaint writes the same bytes under any locale", "[io][robust]")
-{
-    // Under a locale that groups digits the old writer wrote "1.056", and the
-    // file could not be read again.
-    Drawing d;
-    d.setSize(1056, 2048);
-    for (int i = 0; i < 1234; ++i)
-        d.addStroke(Stroke{{Point{static_cast<float>(i) + 0.5f, 1234.5f}}, Rgba8{255, 200, 100, 255}, 2.5f});
-    const std::string classic = rbWrite(d);
-    for (const std::locale& loc : {std::locale(std::locale::classic(), new RbGrouping),
-                                   std::locale(std::locale::classic(), new RbCommaDecimal)})
-    {
-        std::ostringstream out;
-        out.imbue(loc);
-        litepaint::write(out, d);
-        REQUIRE(out.str() == classic);
-    }
-    REQUIRE(classic.find("\n1056 2048\n1234\n") != std::string::npos);
-}
-
 TEST_CASE("litepaint reads the same bytes under any locale", "[io][robust]")
 {
     for (const std::locale& loc : {std::locale(std::locale::classic(), new RbGrouping),
@@ -467,37 +480,15 @@ TEST_CASE("litepaint reads the same bytes under any locale", "[io][robust]")
     {
         std::istringstream in(kRbV3);
         in.imbue(loc);
-        Drawing d;
-        REQUIRE(litepaint::read(in, d));
-        REQUIRE(rbSame(d, rbPicture()));
+        const std::optional<litepaint::Loaded> d = litepaint::parse(in);
+        REQUIRE(d.has_value());
+        REQUIRE(rbSame(must(d), rbPicture()));
     }
-}
-
-TEST_CASE("litepaint save and load work while the program's own locale is not the classic one", "[io][robust]")
-{
-    const std::locale before = std::locale::global(std::locale(std::locale::classic(), new RbGrouping));
-    const std::string path = (std::filesystem::temp_directory_path() / "paint_test_locale_roundtrip.litepaint").string();
-    const Drawing d = rbPicture();
-    Drawing d1000;
-    d1000.setSize(2000, 3000);
-    REQUIRE(litepaint::save(d, path));
-    Drawing back;
-    const bool ok = litepaint::load(back, path);
-    REQUIRE(litepaint::save(d1000, path));
-    Drawing back1000;
-    const bool ok1000 = litepaint::load(back1000, path);
-    std::locale::global(before);
-    std::filesystem::remove(path);
-    REQUIRE(ok);
-    REQUIRE(rbSame(back, d));
-    REQUIRE(ok1000);
-    REQUIRE(back1000.width() == 2000);
-    REQUIRE(back1000.height() == 3000);
 }
 
 // ---- what is written reads back ----
 
-TEST_CASE("litepaint: any drawing that is written is read back bit for bit", "[io][robust]")
+TEST_CASE("litepaint: the reader reads any float the writer can write, bit for bit", "[io][robust]")
 {
     std::mt19937 rng(77);
     const std::vector<float> awkward{0.0f, -0.0f, 0.1f, 1.0f / 3.0f, 1e-40f, std::numeric_limits<float>::denorm_min(),
@@ -509,37 +500,36 @@ TEST_CASE("litepaint: any drawing that is written is read back bit for bit", "[i
     };
     for (int round = 0; round < 300; ++round)
     {
-        Drawing d;
-        d.setSize(1 + static_cast<int>(rng() % 8192), 1 + static_cast<int>(rng() % 8192));
+        litepaint::Loaded d;
+        d.width = 1 + static_cast<int>(rng() % 8192);
+        d.height = 1 + static_cast<int>(rng() % 8192);
         const int strokes = static_cast<int>(rng() % 6);
         for (int i = 0; i < strokes; ++i)
         {
-            Stroke s;
-            s.mode = rng() % 2 ? StrokeMode::Erase : StrokeMode::Normal;
+            litepaint::Stroke s;
+            s.mode = rng() % 2 ? litepaint::StrokeMode::Erase : litepaint::StrokeMode::Normal;
             s.color = Rgba8{static_cast<uint8_t>(rng()), static_cast<uint8_t>(rng()), static_cast<uint8_t>(rng()),
                             static_cast<uint8_t>(rng())};
             s.width = randomFloat();
             for (int j = static_cast<int>(rng() % 9); j > 0; --j)
                 s.pts.push_back(Point{randomFloat(), randomFloat()});
-            d.addStroke(std::move(s));
+            d.strokes.push_back(std::move(s));
         }
         const std::string text = rbWrite(d);
-        Drawing back;
+        litepaint::Loaded back;
         REQUIRE(rbRead(text, back));
         REQUIRE(rbSame(d, back));
         REQUIRE(rbWrite(back) == text);
     }
 }
 
-TEST_CASE("litepaint refuses a file, leaves the open picture alone, and the next good file still opens", "[io][robust]")
+TEST_CASE("litepaint: a refused file does not affect reading the next one", "[io][robust]")
 {
-    Drawing d = rbPicture();
-    const unsigned rev = d.revision();
-    REQUIRE_FALSE(rbRead(kRbV3.substr(0, kRbV3.size() - 5), d));
-    REQUIRE(d.revision() == rev);
-    REQUIRE(rbSame(d, rbPicture()));
-    Drawing other;
-    REQUIRE(rbRead(kRbV2, other));
-    REQUIRE(rbRead(kRbV2, d)); // after a refusal the reader is not left in any state
-    REQUIRE(rbSame(d, other));
+    REQUIRE_FALSE(rbReadChecked(kRbV3.substr(0, kRbV3.size() - 5)));
+    litepaint::Loaded a, b;
+    REQUIRE(rbRead(kRbV2, a));
+    REQUIRE_FALSE(rbRead(kRbV3.substr(0, kRbV3.size() - 5), a)); // a failed read leaves `a` as it was
+    REQUIRE(a.strokes.size() == 2);
+    REQUIRE(rbRead(kRbV2, b));
+    REQUIRE(rbSame(a, b));
 }

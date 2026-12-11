@@ -1,5 +1,5 @@
-// Variable page size: core/document/page_size.hpp, Drawing size, Viewport
-// re-fit, file format v2, and New document in AppState.
+// Variable page size: core/document/page_size.hpp, the Artwork's size, Viewport
+// re-fit, and New document in AppState.
 
 // ---- parsePageSize and presets ----
 
@@ -31,69 +31,34 @@ TEST_CASE("The page presets are in range and Letter is the default page", "[page
     REQUIRE(kPagePresets[0].height == static_cast<int>(kPageH));
 }
 
-// ---- Drawing size ----
+// ---- the Artwork's size ----
 
-TEST_CASE("Drawing starts with the default page", "[page]")
+TEST_CASE("The new picture is the default page, white", "[page]")
 {
-    const Drawing d;
-    REQUIRE(d.width() == 816);
-    REQUIRE(d.height() == 1056);
+    const Artwork a;
+    REQUIRE(a.width() == 816);
+    REQUIRE(a.height() == 1056);
+    REQUIRE(isBlank(a.bitmap()));
 }
 
-TEST_CASE("Drawing setSize changes the page, keeps the strokes and bumps the revision", "[page]")
+TEST_CASE("Artwork reset sets the size, clamped to 1..8192", "[page]")
 {
-    Drawing d;
-    d.addStroke(Stroke{{Point{900, 1200}, Point{950, 1250}}, Rgba8{}, 3.0f}); // outside a smaller page
-    const unsigned rev = d.revision();
-    d.setSize(400, 300);
-    REQUIRE(d.width() == 400);
-    REQUIRE(d.height() == 300);
-    REQUIRE(d.strokes().size() == 1);
-    REQUIRE(d.strokes()[0].pts[0].x == 900.0f); // not clipped or moved
-    REQUIRE(d.revision() != rev);
+    Artwork a;
+    a.reset(1920, 1080);
+    REQUIRE(a.width() == 1920);
+    REQUIRE(a.height() == 1080);
+    a.reset(0, -4);
+    REQUIRE(a.width() == 1);
+    REQUIRE(a.height() == 1);
+    a.reset(100000, 9000);
+    REQUIRE(a.width() == 8192);
+    REQUIRE(a.height() == 8192);
 }
 
-TEST_CASE("Drawing setSize to the same size does nothing", "[page]")
+TEST_CASE("The biggest picture is 8192 x 8192, 268 MB of pixels", "[page]")
 {
-    Drawing d;
-    const unsigned rev = d.revision();
-    d.setSize(816, 1056);
-    REQUIRE(d.revision() == rev);
-}
-
-TEST_CASE("Drawing clamps the page size to 1..8192", "[page]")
-{
-    Drawing d;
-    d.setSize(0, -4);
-    REQUIRE(d.width() == 1);
-    REQUIRE(d.height() == 1);
-    d.setSize(100000, 9000);
-    REQUIRE(d.width() == 8192);
-    REQUIRE(d.height() == 8192);
-}
-
-TEST_CASE("Drawing reset gives an empty page of the new size with no history", "[page]")
-{
-    Drawing d;
-    d.addStroke(Stroke{{Point{1, 1}, Point{5, 5}}, Rgba8{}, 3.0f});
-    d.undo(); // leaves redo history
-    d.addStroke(Stroke{{Point{2, 2}, Point{6, 6}}, Rgba8{}, 3.0f});
-    d.reset(1920, 1080);
-    REQUIRE(d.strokes().empty());
-    REQUIRE_FALSE(d.canUndo());
-    REQUIRE_FALSE(d.canRedo());
-    REQUIRE(d.width() == 1920);
-    REQUIRE(d.height() == 1080);
-    REQUIRE_FALSE(d.strokeOpen());
-}
-
-TEST_CASE("Drawing setDocument replaces strokes and size together", "[page]")
-{
-    Drawing d;
-    d.setDocument({Stroke{{Point{1, 1}}, Rgba8{}, 2.0f}}, 500, 400);
-    REQUIRE(d.strokes().size() == 1);
-    REQUIRE(d.width() == 500);
-    REQUIRE(d.height() == 400);
+    REQUIRE(kMaxPageSize == 8192);
+    REQUIRE(static_cast<std::size_t>(kMaxPageSize) * kMaxPageSize * sizeof(Rgba8) == 268'435'456u);
 }
 
 // ---- Viewport ----
@@ -153,100 +118,19 @@ TEST_CASE("Viewport maps the page corner to document 0,0 for a non-default page"
     REQUIRE(near(q.y, 1080.0f, 0.01f));
 }
 
-// ---- file format v2 ----
-
-TEST_CASE("litepaint writes the current version with the page size", "[page][io]")
-{
-    Drawing d;
-    d.setSize(1920, 1080);
-    std::stringstream ss;
-    litepaint::write(ss, d);
-    std::string magic;
-    int w = 0, h = 0;
-    ss >> magic >> w >> h;
-    REQUIRE(magic == "LITEPAINT3");
-    REQUIRE(w == 1920);
-    REQUIRE(h == 1080);
-}
-
-TEST_CASE("litepaint v2 round trip keeps the page size and the strokes", "[page][io]")
-{
-    Drawing a;
-    a.setSize(1920, 1080);
-    a.addStroke(Stroke{{Point{10, 10}, Point{1900, 1000}}, Rgba8{1, 2, 3, 100}, 5.0f});
-    std::stringstream ss;
-    litepaint::write(ss, a);
-    Drawing b;
-    REQUIRE(litepaint::read(ss, b));
-    REQUIRE(b.width() == 1920);
-    REQUIRE(b.height() == 1080);
-    REQUIRE(b.strokes().size() == 1);
-    REQUIRE(b.strokes()[0].pts[1].x == 1900.0f);
-    REQUIRE(b.strokes()[0].color == Rgba8{1, 2, 3, 100});
-}
-
-TEST_CASE("litepaint still reads version 1 files as the default page", "[page][io]")
-{
-    std::istringstream v1("LITEPAINT1\n1\n10 20 30 255 4 2\n1 2\n3 4\n");
-    Drawing d;
-    d.setSize(2000, 2000); // whatever was open before must not leak into the loaded file
-    REQUIRE(litepaint::read(v1, d));
-    REQUIRE(d.width() == 816);
-    REQUIRE(d.height() == 1056);
-    REQUIRE(d.strokes().size() == 1);
-    REQUIRE(d.strokes()[0].color == Rgba8{10, 20, 30, 255});
-}
-
-TEST_CASE("litepaint v2 rejects a bad page size and leaves the drawing alone", "[page][io]")
-{
-    Drawing d;
-    d.addStroke(Stroke{{Point{1, 1}, Point{2, 2}}, Rgba8{}, 1.0f});
-    const unsigned rev = d.revision();
-    for (const char* bad : {"LITEPAINT2\n0 100\n0\n", "LITEPAINT2\n100 0\n0\n", "LITEPAINT2\n8193 100\n0\n",
-                            "LITEPAINT2\n-5 100\n0\n", "LITEPAINT2\nabc 100\n0\n", "LITEPAINT2\n100\n", "LITEPAINT2\n"})
-    {
-        std::istringstream in(bad);
-        REQUIRE_FALSE(litepaint::read(in, d));
-    }
-    REQUIRE(d.revision() == rev);
-    REQUIRE(d.strokes().size() == 1);
-    REQUIRE(d.width() == 816);
-}
-
-TEST_CASE("litepaint v2 rejects a truncated stroke list", "[page][io]")
-{
-    Drawing d;
-    std::istringstream in("LITEPAINT2\n640 480\n1\n1 2 3 255 4 3\n1 1\n");
-    REQUIRE_FALSE(litepaint::read(in, d));
-    REQUIRE(d.width() == 816); // untouched
-}
-
-TEST_CASE("litepaint file on disk keeps the page size", "[page][io]")
-{
-    const auto path = (std::filesystem::temp_directory_path() / "paint_test_page_size.litepaint").string();
-    Drawing a;
-    a.reset(1024, 768);
-    a.addStroke(Stroke{{Point{5, 5}, Point{50, 60}}, Rgba8{}, 2.0f});
-    REQUIRE(litepaint::save(a, path));
-    Drawing b;
-    REQUIRE(litepaint::load(b, path));
-    REQUIRE(b.width() == 1024);
-    REQUIRE(b.height() == 768);
-    std::filesystem::remove(path);
-}
-
 // ---- AppState ----
 
 TEST_CASE("AppState newDocument makes an empty clean page of the chosen size", "[page][app]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     drawOneStroke(s);
     REQUIRE(s.dirty());
     s.newDocument(1920, 1080);
-    REQUIRE(s.drawing.strokes().empty());
-    REQUIRE_FALSE(s.drawing.canUndo());
-    REQUIRE(s.drawing.width() == 1920);
-    REQUIRE(s.drawing.height() == 1080);
+    REQUIRE(isBlank(s.artwork.bitmap()));
+    REQUIRE_FALSE(s.artwork.canUndo());
+    REQUIRE(s.artwork.width() == 1920);
+    REQUIRE(s.artwork.height() == 1080);
     REQUIRE_FALSE(s.dirty());
     REQUIRE(s.title == "Untitled");
     REQUIRE(s.viewport.docW() == 1920.0f);
@@ -256,6 +140,7 @@ TEST_CASE("AppState newDocument makes an empty clean page of the chosen size", "
 TEST_CASE("AppState newDocument re-fits the view to the new page", "[page][app]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     s.viewport.setViewSize(1000, 700);
     const float letterZoom = s.viewport.zoom();
     s.newDocument(300, 200);
@@ -266,16 +151,22 @@ TEST_CASE("AppState newDocument re-fits the view to the new page", "[page][app]"
 
 TEST_CASE("AppState open updates the page size and the view", "[page][app]")
 {
-    const auto path = (std::filesystem::temp_directory_path() / "paint_test_open_size.litepaint").string();
+    const std::string path = tempPath("paint_test_open_size.png");
+    FakeCodec codec;
     AppState w;
+    w.ports.useImageCodec(&testCodec());
+    w.ports.useImageCodec(&codec);
     w.newDocument(640, 480);
     drawOneStroke(w);
     REQUIRE(w.saveFile(path));
 
     AppState s;
+
+    s.ports.useImageCodec(&testCodec());
+    s.ports.useImageCodec(&codec);
     REQUIRE(s.openFile(path));
-    REQUIRE(s.drawing.width() == 640);
-    REQUIRE(s.drawing.height() == 480);
+    REQUIRE(s.artwork.width() == 640);
+    REQUIRE(s.artwork.height() == 480);
     REQUIRE(s.viewport.docW() == 640.0f);
     REQUIRE(s.viewport.docH() == 480.0f);
     REQUIRE_FALSE(s.dirty());
@@ -285,15 +176,17 @@ TEST_CASE("AppState open updates the page size and the view", "[page][app]")
 TEST_CASE("AppState a failed open leaves the page size alone", "[page][app]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     s.newDocument(640, 480);
-    REQUIRE_FALSE(s.openFile("/definitely/not/here/x.litepaint"));
-    REQUIRE(s.drawing.width() == 640);
+    REQUIRE_FALSE(s.openFile("/definitely/not/here/x.png"));
+    REQUIRE(s.artwork.width() == 640);
     REQUIRE(s.viewport.docW() == 640.0f);
 }
 
 TEST_CASE("AppState New goes through the unsaved-changes question first", "[page][app]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     drawOneStroke(s);
     s.guard([&s] { s.openOverlay(Overlay::NewDialog); }); // what the New... button does
     REQUIRE(s.askingToSave());
@@ -306,6 +199,8 @@ TEST_CASE("AppState New goes through the unsaved-changes question first", "[page
     REQUIRE(s.overlays().isOpen(Overlay::NewDialog));
 
     AppState clean;
+
+    clean.ports.useImageCodec(&testCodec());
     clean.guard([&clean] { clean.openOverlay(Overlay::NewDialog); });
     REQUIRE(clean.overlays().isOpen(Overlay::NewDialog)); // nothing to lose: straight to the size dialog
 }
@@ -313,6 +208,7 @@ TEST_CASE("AppState New goes through the unsaved-changes question first", "[page
 TEST_CASE("AppState opens and closes the New dialog and counts the openings", "[page][app]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     REQUIRE_FALSE(s.overlays().isOpen(Overlay::NewDialog));
     const unsigned n = s.overlays().openings(Overlay::NewDialog);
     s.openOverlay(Overlay::NewDialog);
@@ -320,21 +216,4 @@ TEST_CASE("AppState opens and closes the New dialog and counts the openings", "[
     REQUIRE(s.overlays().openings(Overlay::NewDialog) != n);
     s.closeOverlay(Overlay::NewDialog);
     REQUIRE_FALSE(s.overlays().isOpen(Overlay::NewDialog));
-}
-
-TEST_CASE("Strokes drawn on one page size survive a resize and stay saveable", "[page][app]")
-{
-    const auto path = (std::filesystem::temp_directory_path() / "paint_test_resize.litepaint").string();
-    AppState s;
-    drawOneStroke(s);
-    s.drawing.setSize(100, 100);
-    s.syncViewportToDrawing();
-    REQUIRE(s.drawing.strokes().size() == 1);
-    REQUIRE(s.dirty()); // the size change is a change
-    REQUIRE(s.saveFile(path));
-    AppState t;
-    REQUIRE(t.openFile(path));
-    REQUIRE(t.drawing.width() == 100);
-    REQUIRE(t.drawing.strokes().size() == 1);
-    std::filesystem::remove(path);
 }

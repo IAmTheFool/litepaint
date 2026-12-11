@@ -2,100 +2,47 @@
 #include <cstddef>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
-#include "core/document/stroke.hpp"
+#include "core/geometry/irect.hpp"
+#include "core/raster/bitmap.hpp"
 
-// The part of a document that edits change: the strokes and the page size.
+// The part of a document that edits change: the picture. (Phase 9's layers will
+// grow this struct.)
 struct Page
 {
-    std::vector<Stroke> strokes;
-    int width = 0;
-    int height = 0;
+    Bitmap bitmap;
 };
 
-// One undoable edit. apply() does it, revert() takes it back; both must leave
-// the page exactly as it was before the matching call. A command owns whatever
-// it removed from the page, so a stroke is moved, never copied.
+// One undoable edit. apply() does it, revert() takes it back; both must leave the
+// page exactly as it was before the matching call, and both return the box of
+// pixels they changed (a box that is too big is fine, one that is too small is a
+// bug: the canvas repaints only that). bytes() is the memory the command holds,
+// which the history counts against its budget.
 class Command
 {
 public:
     virtual ~Command() = default;
-    virtual void apply(Page& page) = 0;
-    virtual void revert(Page& page) = 0;
+    virtual IRect apply(Page& page) = 0;
+    virtual IRect revert(Page& page) = 0;
+    virtual std::size_t bytes() const { return 0; }
 };
 
-// Puts one stroke at the top of the page. Built with a stroke (addStroke), or
-// empty when the stroke was already drawn live and is only being recorded.
-class AddStrokeCommand final : public Command
-{
-public:
-    AddStrokeCommand() = default;
-    explicit AddStrokeCommand(Stroke stroke) : held_{std::move(stroke)} {}
-
-    void apply(Page& page) override
-    {
-        page.strokes.push_back(std::move(held_.back()));
-        held_.pop_back();
-    }
-    void revert(Page& page) override
-    {
-        held_.push_back(std::move(page.strokes.back()));
-        page.strokes.pop_back();
-    }
-
-private:
-    // Holds the stroke while the command is not applied. Empty while it is.
-    std::vector<Stroke> held_;
-};
-
-// Removes every stroke. Reverting puts them back, in order.
-class ClearCommand final : public Command
-{
-public:
-    void apply(Page& page) override
-    {
-        held_ = std::move(page.strokes);
-        page.strokes.clear();
-    }
-    void revert(Page& page) override
-    {
-        page.strokes = std::move(held_);
-        held_.clear();
-    }
-
-private:
-    std::vector<Stroke> held_;
-};
-
-// Changes the page size. The strokes are untouched, so reverting only needs
-// the old size.
-class ResizeCommand final : public Command
-{
-public:
-    ResizeCommand(int oldW, int oldH, int newW, int newH) : oldW_(oldW), oldH_(oldH), newW_(newW), newH_(newH) {}
-
-    void apply(Page& page) override
-    {
-        page.width = newW_;
-        page.height = newH_;
-    }
-    void revert(Page& page) override
-    {
-        page.width = oldW_;
-        page.height = oldH_;
-    }
-
-private:
-    int oldW_, oldH_, newW_, newH_;
-};
-
-// The undo and redo stacks. It does not know what a Drawing is: it applies
+// The undo and redo stacks. It does not know what an Artwork is: it applies
 // commands to a Page it is handed.
+//
+// It keeps at most kMaxSteps undo steps AND at most `budget` bytes of them (the
+// default is 256 MiB), dropping the OLDEST first. The newest step is never dropped
+// to meet the budget, even when it alone is bigger: the last thing the user did
+// can always be undone. Redo steps are not counted: they hold what undo steps held.
 class History
 {
 public:
-    History() = default;
+    static constexpr std::size_t kMaxSteps = 50; // what classic Paint keeps
+    static constexpr std::size_t kDefaultByteBudget = std::size_t{256} << 20;
+
+    explicit History(std::size_t byteBudget = kDefaultByteBudget) : budget_(byteBudget) {}
     // Commands are owned, so a History moves but is never copied. Spelled out
     // because std::deque<unique_ptr> still reports itself copyable to
     // std::is_copy_constructible: the error would only show where it is used.
@@ -104,63 +51,79 @@ public:
     History(History&&) noexcept = default;
     History& operator=(History&&) noexcept = default;
 
-    // The most undo steps kept. The oldest is dropped past this, which is safe
-    // because a command only needs the page as the step after it left it.
-    static constexpr std::size_t kMaxSteps = 1000;
-
     bool canUndo() const { return !undo_.empty(); }
     bool canRedo() const { return !redo_.empty(); }
+    std::size_t undoSteps() const { return undo_.size(); }
+    std::size_t redoSteps() const { return redo_.size(); }
+    std::size_t undoBytes() const { return undoBytes_; }
+    std::size_t byteBudget() const { return budget_; }
 
-    // Applies `cmd` to the page and records it. Discards the redo steps.
-    void execute(Page& page, std::unique_ptr<Command> cmd)
+    // Applies `cmd` to the page and records it. Discards the redo steps. Returns
+    // what apply() changed.
+    IRect execute(Page& page, std::unique_ptr<Command> cmd)
     {
-        cmd->apply(page);
+        const IRect box = cmd->apply(page);
         record(std::move(cmd));
+        return box;
     }
 
     // Records an edit that is already on the page. Discards the redo steps.
     void record(std::unique_ptr<Command> cmd)
     {
         redo_.clear();
-        undo_.push_back(std::move(cmd));
-        if (undo_.size() > kMaxSteps)
+        const std::size_t bytes = cmd->bytes();
+        undo_.push_back(Entry{std::move(cmd), bytes});
+        undoBytes_ += bytes;
+        while (undo_.size() > kMaxSteps || (undoBytes_ > budget_ && undo_.size() > 1))
+        {
+            undoBytes_ -= undo_.front().bytes;
             undo_.pop_front();
+        }
     }
 
     void discardRedo() { redo_.clear(); }
 
-    bool undo(Page& page)
+    // Takes back the newest step; the box of changed pixels, or nothing when there is none.
+    std::optional<IRect> undo(Page& page)
     {
         if (undo_.empty())
-            return false;
-        std::unique_ptr<Command> cmd = std::move(undo_.back());
+            return std::nullopt;
+        Entry e = std::move(undo_.back());
         undo_.pop_back();
-        cmd->revert(page);
-        redo_.push_back(std::move(cmd));
-        return true;
+        undoBytes_ -= e.bytes;
+        const IRect box = e.cmd->revert(page);
+        redo_.push_back(std::move(e));
+        return box;
     }
 
-    bool redo(Page& page)
+    std::optional<IRect> redo(Page& page)
     {
         if (redo_.empty())
-            return false;
-        std::unique_ptr<Command> cmd = std::move(redo_.back());
+            return std::nullopt;
+        Entry e = std::move(redo_.back());
         redo_.pop_back();
-        cmd->apply(page);
-        undo_.push_back(std::move(cmd));
-        return true;
+        const IRect box = e.cmd->apply(page);
+        undoBytes_ += e.bytes;
+        undo_.push_back(std::move(e));
+        return box;
     }
 
     void reset()
     {
         undo_.clear();
         redo_.clear();
+        undoBytes_ = 0;
     }
 
-    std::size_t undoSteps() const { return undo_.size(); }
-    std::size_t redoSteps() const { return redo_.size(); }
-
 private:
-    std::deque<std::unique_ptr<Command>> undo_;
-    std::vector<std::unique_ptr<Command>> redo_;
+    struct Entry
+    {
+        std::unique_ptr<Command> cmd;
+        std::size_t bytes = 0;
+    };
+
+    std::deque<Entry> undo_;
+    std::vector<Entry> redo_;
+    std::size_t undoBytes_ = 0;
+    std::size_t budget_;
 };

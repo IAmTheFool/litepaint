@@ -52,6 +52,13 @@
       "cacheVariables": { "LITEPAINT_SANITIZE": "ON" }
     },
     {
+      "name": "msvc-debug-tidy",
+      "displayName": "MSVC Debug + clang-tidy",
+      "inherits": "msvc-debug",
+      "binaryDir": "${sourceDir}/build/debug-tidy",
+      "cacheVariables": { "LITEPAINT_CLANG_TIDY": "ON" }
+    },
+    {
       "name": "linux-base",
       "hidden": true,
       "generator": "Ninja",
@@ -106,6 +113,13 @@
       "inherits": "gcc-debug",
       "binaryDir": "${sourceDir}/build/debug-asan",
       "cacheVariables": { "LITEPAINT_SANITIZE": "ON" }
+    },
+    {
+      "name": "gcc-debug-tidy",
+      "displayName": "GCC Debug + clang-tidy",
+      "inherits": "gcc-debug",
+      "binaryDir": "${sourceDir}/build/debug-tidy",
+      "cacheVariables": { "LITEPAINT_CLANG_TIDY": "ON" }
     }
   ],
   "buildPresets": [
@@ -114,12 +128,14 @@
     { "name": "msvc-debug-profile", "configurePreset": "msvc-debug-profile" },
     { "name": "msvc-release-profile", "configurePreset": "msvc-release-profile" },
     { "name": "msvc-debug-asan", "configurePreset": "msvc-debug-asan" },
+    { "name": "msvc-debug-tidy", "configurePreset": "msvc-debug-tidy" },
     { "name": "gcc-debug", "configurePreset": "gcc-debug" },
     { "name": "gcc-release", "configurePreset": "gcc-release" },
     { "name": "gcc-debug-profile", "configurePreset": "gcc-debug-profile" },
     { "name": "gcc-release-profile", "configurePreset": "gcc-release-profile" },
     { "name": "gcc-release-strict", "configurePreset": "gcc-release-strict" },
-    { "name": "gcc-debug-asan", "configurePreset": "gcc-debug-asan" }
+    { "name": "gcc-debug-asan", "configurePreset": "gcc-debug-asan" },
+    { "name": "gcc-debug-tidy", "configurePreset": "gcc-debug-tidy" }
   ],
   "testPresets": [
     {

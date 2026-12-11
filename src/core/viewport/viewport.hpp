@@ -15,6 +15,11 @@
 // The scrollable content is the page plus kViewMargin on every side. An axis on
 // which the content fits is centered and its scroll stays 0. The arithmetic that
 // needs no state (where the bars are, how long a thumb is) is in view_geometry.hpp.
+//
+// The class is declared here with its small inline accessors; the rest is split
+// by responsibility into two .cpp files:
+//   viewport.cpp        zoom, fit, the canvas's reports (view size, dpr)
+//   viewport_drag.cpp   scrollbars, thumb drags and panning
 
 inline constexpr float kMinZoom = 0.05f;
 inline constexpr float kMaxZoom = 32.0f;
@@ -60,107 +65,40 @@ public:
                 (y + scrollY_ - g.offY - kViewMargin) / k};
     }
 
-    // ---- Zoom ---------------------------------------------------------------
+    // ---- Zoom (viewport.cpp) ---------------------------------------------------
 
     // Changes the zoom so that the document point under the canvas-local
     // position (ax, ay) stays under it.
-    void zoomAbout(float newZoom, float ax, float ay)
-    {
-        const ViewGeometry a = geometry();
-        // Keep the anchor inside the visible area, so a pointer over a
-        // scrollbar or the edge still behaves sensibly.
-        ax = std::clamp(ax, 0.0f, a.availW);
-        ay = std::clamp(ay, 0.0f, a.availH);
-        // Document point under the anchor. offX is 0 on an overflowing axis and
-        // scroll is 0 on a fitting one, so one formula covers both. It may lie
-        // outside the page when the pointer is over the margin.
-        const float dx = (scrollX_ + ax - a.offX - kViewMargin) / pxScale();
-        const float dy = (scrollY_ + ay - a.offY - kViewMargin) / pxScale();
-
-        zoom_ = std::clamp(newZoom, kMinZoom, kMaxZoom);
-
-        const ViewGeometry b = geometry();
-        scrollX_ = dx * pxScale() + kViewMargin - (ax - b.offX);
-        scrollY_ = dy * pxScale() + kViewMargin - (ay - b.offY);
-        clampScroll();
-        touch();
-    }
+    void zoomAbout(float newZoom, float ax, float ay);
 
     // Zooms about the middle of the visible area (buttons and shortcuts).
-    void zoomAboutCenter(float newZoom)
-    {
-        const ViewGeometry g = geometry();
-        zoomAbout(newZoom, g.availW / 2.0f, g.availH / 2.0f);
-    }
+    void zoomAboutCenter(float newZoom);
 
     // A notched wheel steps by kWheelZoomStep per event; a trackpad (precise)
     // zooms continuously in proportion to the pixel delta. +dy = wheel down =
     // zoom out. (x, y) is the canvas-local pointer position.
-    void zoomWithWheel(float dy, bool precise, float x, float y)
-    {
-        if (dy == 0.0f)
-            return;
-        const float factor = precise ? std::pow(kWheelZoomStep, -dy / 40.0f)
-                                     : (dy < 0 ? kWheelZoomStep : 1.0f / kWheelZoomStep);
-        zoomAbout(zoom_ * factor, x, y);
-    }
+    void zoomWithWheel(float dy, bool precise, float x, float y);
 
     // Shrinks the page to fit the view (never enlarges past 100%). If the view
     // size is not known yet the fit stays pending and runs on setViewSize().
-    void requestFit()
-    {
-        needFit_ = true;
-        fit();
-    }
+    void requestFit();
 
     // The page changed size (New, Open): the view fits the new page, like Fit.
     // Does nothing when the size is the same, so the user's zoom is kept.
-    void setDocSize(float w, float h)
-    {
-        if (w == docW_ && h == docH_)
-            return;
-        docW_ = w;
-        docH_ = h;
-        requestFit();
-    }
+    void setDocSize(float w, float h);
 
-    // ---- Canvas reports -------------------------------------------------------
+    // ---- Canvas reports (viewport.cpp) -------------------------------------------
 
     // Call from the canvas's layout callback with its final size.
-    void setViewSize(float w, float h)
-    {
-        const bool resized = w != viewW_ || h != viewH_;
-        viewW_ = w;
-        viewH_ = h;
-        if (needFit_)
-            fit();
-        else if (resized)
-        {
-            clampScroll();
-            touch();
-        }
-    }
+    void setViewSize(float w, float h);
 
     // Call from the canvas's paint callback. The display scale is only known
     // there, so on the first paint, or after the window moves to a monitor with
     // another scale, adapt: keep the same document point scrolled into view and
     // run a pending fit now that the view's size in device pixels is known.
-    void setDpr(float dpr)
-    {
-        if (dpr <= 0.0f || (dprKnown_ && dpr == dpr_))
-            return;
-        const float r = dpr_ / dpr; // logical size of the page scales by this
-        scrollX_ *= r;
-        scrollY_ *= r;
-        dpr_ = dpr;
-        dprKnown_ = true;
-        if (needFit_)
-            fit();
-        clampScroll();
-        touch();
-    }
+    void setDpr(float dpr);
 
-    // ---- Scrollbars and panning ---------------------------------------------
+    // ---- Scrollbars and panning (viewport_drag.cpp) ------------------------------
 
     Thumb verticalThumb(const ViewGeometry& g) const
     {
@@ -173,115 +111,16 @@ public:
 
     // A press on a scrollbar starts a thumb drag, or pages on the track.
     // Returns true if the press landed on a scrollbar and was consumed.
-    bool pressScrollbar(float x, float y)
-    {
-        const ViewGeometry g = geometry();
-        if (g.vbar && x >= viewW_ - kScrollbarSize && y < g.availH)
-        {
-            const Thumb t = verticalThumb(g);
-            if (y >= t.pos && y <= t.pos + t.len)
-            {
-                drag_ = ViewDrag::VThumb;
-                dragY_ = y;
-                dragScrollY_ = scrollY_;
-            }
-            else // click on the track: one page up/down
-            {
-                scrollY_ += (y < t.pos ? -g.availH : g.availH);
-                clampScroll();
-                touch();
-            }
-            return true;
-        }
-        if (g.hbar && y >= viewH_ - kScrollbarSize && x < g.availW)
-        {
-            const Thumb t = horizontalThumb(g);
-            if (x >= t.pos && x <= t.pos + t.len)
-            {
-                drag_ = ViewDrag::HThumb;
-                dragX_ = x;
-                dragScrollX_ = scrollX_;
-            }
-            else
-            {
-                scrollX_ += (x < t.pos ? -g.availW : g.availW);
-                clampScroll();
-                touch();
-            }
-            return true;
-        }
-        return false;
-    }
+    bool pressScrollbar(float x, float y);
 
-    void beginPan(float x, float y)
-    {
-        drag_ = ViewDrag::Pan;
-        dragX_ = x;
-        dragY_ = y;
-        dragScrollX_ = scrollX_;
-        dragScrollY_ = scrollY_;
-    }
-
-    void dragTo(float x, float y)
-    {
-        if (drag_ == ViewDrag::None)
-            return;
-        const ViewGeometry g = geometry();
-        switch (drag_)
-        {
-        case ViewDrag::Pan:
-            scrollX_ = dragScrollX_ - (x - dragX_);
-            scrollY_ = dragScrollY_ - (y - dragY_);
-            break;
-        case ViewDrag::VThumb:
-        {
-            const Thumb t = verticalThumb(g);
-            const float range = g.availH - t.len;
-            if (range > 0)
-                scrollY_ = dragScrollY_ + (y - dragY_) / range * g.maxY;
-            break;
-        }
-        case ViewDrag::HThumb:
-        {
-            const Thumb t = horizontalThumb(g);
-            const float range = g.availW - t.len;
-            if (range > 0)
-                scrollX_ = dragScrollX_ + (x - dragX_) / range * g.maxX;
-            break;
-        }
-        default:
-            break;
-        }
-        clampScroll();
-        touch();
-    }
-
+    void beginPan(float x, float y);
+    void dragTo(float x, float y);
     void endDrag() { drag_ = ViewDrag::None; }
 
 private:
     void touch() { ++revision_; }
-
-    void clampScroll()
-    {
-        const ViewGeometry g = geometry();
-        scrollX_ = std::clamp(scrollX_, 0.0f, g.maxX);
-        scrollY_ = std::clamp(scrollY_, 0.0f, g.maxY);
-    }
-
-    void fit()
-    {
-        if (viewW_ <= 0 || viewH_ <= 0)
-            return;
-        // The view is viewW x viewH logical units = viewW*dpr x viewH*dpr device
-        // pixels, and zoom is in device pixels.
-        const float f = std::min({1.0f,
-                                  (viewW_ - 2.0f * kViewMargin) * dpr_ / docW_,
-                                  (viewH_ - 2.0f * kViewMargin) * dpr_ / docH_});
-        zoom_ = std::max(kMinZoom, f);
-        scrollX_ = scrollY_ = 0;
-        needFit_ = false;
-        touch();
-    }
+    void clampScroll();
+    void fit();
 
     float docW_, docH_;
     float zoom_ = 1.0f;

@@ -53,27 +53,63 @@ jobs:
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
 
-  # clang-tidy on litepaint's own code (checks and what they leave out: .clang-tidy).
+  # clang-tidy on litepaint's own code (checks and what they leave out: .clang-tidy),
+  # on Linux (GCC command line) and on Windows (MSVC cl.exe command line), since
+  # each compiles code the other does not.
   # A separate job, so a new clang-tidy release cannot block the builds above.
+  #
+  # The version is pinned on purpose (20): the default clang-tidy on Ubuntu 24.04
+  # (18) cannot parse std::expected from GCC 14's libstdc++, and an unpinned one
+  # would change what it reports whenever a runner image moves. Raise it
+  # deliberately, in both install steps, not by accident.
   lint:
-    name: clang-tidy
-    runs-on: ubuntu-latest
+    name: clang-tidy (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Linux GCC",    os: ubuntu-24.04,   preset: gcc-debug-tidy }
+          - { name: "Windows MSVC", os: windows-latest, preset: msvc-debug-tidy }
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install dependencies and clang-tidy (Linux)
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            ninja-build pkg-config g++-14 gcc-14 clang-tidy \
+            ninja-build pkg-config g++-14 gcc-14 clang-tidy-20 \
             libwayland-dev libcairo2-dev libpango1.0-dev \
             libegl1-mesa-dev libgles2-mesa-dev libxkbcommon-dev \
             libpng-dev libjpeg-dev
           sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-14 100
           sudo update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-14 100
+          # The full path, so the runner image's own (older) clang-tidy is never picked.
+          echo "LITEPAINT_CLANG_TIDY_EXE=/usr/bin/clang-tidy-20" >> "$GITHUB_ENV"
+          clang-tidy-20 --version
+
+      # clang-tidy from PyPI (the LLVM build, as a wheel): a fixed version that does
+      # not depend on what the runner image has installed. It must be Clang 22 or newer:
+      # the runner's MSVC STL (14.52+) refuses to compile under anything older.
+      - name: Install clang-tidy (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m pip install clang-tidy==23.1.6
+          $scripts = python -c "import sysconfig; print(sysconfig.get_path('scripts'))"
+          $exe = (Join-Path $scripts 'clang-tidy.exe') -replace '\\', '/'
+          "LITEPAINT_CLANG_TIDY_EXE=$exe" >> $env:GITHUB_ENV
+          & $exe --version
 
       - name: Configure
-        run: cmake --preset gcc-debug -DLITEPAINT_CLANG_TIDY=ON
+        run: cmake --preset ${{ matrix.preset }} "-DLITEPAINT_CLANG_TIDY_EXE=${{ env.LITEPAINT_CLANG_TIDY_EXE }}"
 
-      - name: Build (clang-tidy runs on every litepaint source)
-        run: cmake --build --preset gcc-debug
+      # clang-tidy runs on every litepaint source as it is built. -k 0 keeps going
+      # after the first finding, so one run lists all of them.
+      - name: Build (clang-tidy)
+        run: cmake --build --preset ${{ matrix.preset }} -- -k 0

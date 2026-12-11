@@ -7,15 +7,40 @@
 #                                         one flags a uint8_t going into a float
 #   bugprone-incorrect-roundings          static_cast<int>(x + 0.5f) on a value that
 #                                         is never negative is correct rounding
-# Run it: cmake --preset gcc-debug -DLITEPAINT_CLANG_TIDY=ON && cmake --build --preset gcc-debug
+#   bugprone-random-generator-seed        (the CERT security check) fires on every
+#                                         std::mt19937 rng(21) in the tests, where a
+#                                         fixed seed is the point: the same random
+#                                         files and edits on every run. Nothing in the
+#                                         app uses a random generator for security
+#   bugprone-signed-bitwise               (clang-tidy 23+) fires on `1u << 0` because
+#                                         the literal 0 is an int, and on
+#                                         std::ios::binary | std::ios::trunc, which
+#                                         is a signed type in MSVC's library
+#   bugprone-exception-escape             is kept, but bad_alloc and
+#                                         bad_array_new_length are ignored (see
+#                                         CheckOptions): out of memory is fatal here,
+#                                         and MSVC's unordered_map/deque moves and
+#                                         std::string copies allocate, so every noexcept
+#                                         move and lambda capturing a string was flagged
+# Run it (clang-tidy 19 or newer; CI uses 20 on Linux and 23 on Windows, because
+# the Windows runner's MSVC STL needs Clang 22+):
+#   Linux:    cmake --preset gcc-debug-tidy  && cmake --build --preset gcc-debug-tidy  -- -k 0
+#   Windows:  cmake --preset msvc-debug-tidy && cmake --build --preset msvc-debug-tidy -- -k 0
+# (Windows: from a Visual Studio developer prompt, with clang-tidy on PATH or given as
+#  -DLITEPAINT_CLANG_TIDY_EXE=<path>.)
 Checks: >
   -*,
   bugprone-*,
   -bugprone-easily-swappable-parameters,
   -bugprone-narrowing-conversions,
   -bugprone-incorrect-roundings,
+  -bugprone-random-generator-seed,
+  -bugprone-signed-bitwise,
   clang-analyzer-*,
   concurrency-*
 WarningsAsErrors: '*'
+CheckOptions:
+  bugprone-exception-escape.IgnoredExceptions: 'bad_alloc,bad_array_new_length'
 # Only litepaint's own headers: not liteui, not Catch2, not the standard library.
-HeaderFilterRegex: '.*/(src|tests)/.*'
+# Both slash kinds, because Windows paths may contain backslashes.
+HeaderFilterRegex: '.*[/\\](src|tests)[/\\].*'

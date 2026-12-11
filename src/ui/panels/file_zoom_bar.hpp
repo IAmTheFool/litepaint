@@ -18,7 +18,7 @@ public:
         bar_.addChild(makeButton("Open...", blue, blueHover, [&state] { openCommand(state); }));
         bar_.addChild(makeButton("Save", blue, blueHover, [&state] { saveCommand(state); }));
         bar_.addChild(makeButton("Save As...", grey, greyHover, [&state] { saveAsCommand(state); }));
-        bar_.addChild(makeButton("Clear", grey, greyHover, [&state] { state.drawing.clear(); }));
+        bar_.addChild(makeButton("Clear", grey, greyHover, [&state] { state.artwork.clear(); }));
         bar_.addChild(makeButton("Undo", grey, greyHover, [&state] { state.undo(); }));
         bar_.addChild(makeButton("Redo", grey, greyHover, [&state] { state.redo(); }));
         bar_.addChild(makeButton("Zoom -", grey, greyHover, [&state]

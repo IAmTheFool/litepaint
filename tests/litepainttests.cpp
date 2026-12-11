@@ -16,9 +16,12 @@
 #include <locale>
 #include <map>
 #include <memory>
+#include <optional>
 #include <random>
 #include <set>
+#include <span>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -30,19 +33,31 @@
 #include "state/document_session.hpp"
 #include "state/overlays.hpp"
 #include "state/pending_action.hpp"
+#include "state/ports.hpp"
 #include "state/status_text.hpp"
 #include "state/tool_state.hpp"
 #include "state/ui_state.hpp"
 #include "core/brush/brush.hpp"
 #include "core/color/color_picker.hpp"
+#include "core/clipboard/clipboard_port.hpp"
 #include "core/color/hsv.hpp"
 #include "core/color/recent_colors.hpp"
 #include "core/document/changed_region.hpp"
-#include "core/document/drawing.hpp"
+#include "core/geometry/irect.hpp"
+#include "core/raster/bitmap.hpp"
+#include "core/raster/blend.hpp"
+#include "core/raster/lines.hpp"
+#include "core/raster/shape_raster.hpp"
+#include "core/raster/stamp.hpp"
+#include "core/document/artwork.hpp"
 #include "core/document/history.hpp"
-#include "core/document/stroke.hpp"
+#include "core/document/painter.hpp"
+#include "core/document/paint_surface.hpp"
+#include "core/document/pixel_delta.hpp"
 #include "core/document/page_size.hpp"
 #include "core/geometry/smoothing.hpp"
+#include "core/image/image_codec.hpp"
+#include "core/image/raster_image.hpp"
 #include "core/notice/notice.hpp"
 #include "core/tools/ellipse_tool.hpp"
 #include "core/tools/eraser_tool.hpp"
@@ -58,7 +73,9 @@
 #include "core/viewport/view_geometry.hpp"
 #include "core/viewport/viewport.hpp"
 #include "io/file_name.hpp"
-#include "io/litepaint_file.hpp"
+#include "io/atomic_file.hpp"
+#include "io/image_file.hpp"
+#include "io/litepaint_import.hpp"
 #include "io/text_numbers.hpp"
 #include "workers/worker_pool.hpp"
 
@@ -67,12 +84,16 @@ namespace
 bool near(float a, float b, float eps = 0.01f) { return std::fabs(a - b) <= eps; }
 } // namespace
 
-#include "cases/drawing.inc"
+#include "cases/helpers.inc"
+#include "cases/raster.inc"
+#include "cases/artwork.inc"
+#include "cases/golden.inc"
 #include "cases/history.inc"
 #include "cases/viewport.inc"
 #include "cases/view_geometry.inc"
 #include "cases/text_numbers.inc"
-#include "cases/litepaint_file.inc"
+#include "cases/litepaint_import.inc"
+#include "cases/image_file.inc"
 #include "cases/litepaint_robust.inc"
 #include "cases/app_state.inc"
 #include "cases/state.inc"
@@ -86,3 +107,4 @@ bool near(float a, float b, float eps = 0.01f) { return std::fabs(a - b) <= eps;
 #include "cases/page.inc"
 #include "cases/workers.inc"
 #include "cases/file_jobs.inc"
+#include "cases/ports.inc"

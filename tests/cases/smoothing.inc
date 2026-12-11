@@ -1,4 +1,4 @@
-// Stroke smoothing: core/geometry/smoothing.hpp.
+// Path smoothing: core/geometry/smoothing.hpp.
 
 namespace
 {
@@ -180,4 +180,99 @@ TEST_CASE("smoothPath does not change the stroke it reads", "[smoothing]")
         REQUIRE(pts[i].x == copy[i].x);
         REQUIRE(pts[i].y == copy[i].y);
     }
+}
+
+// ---- PathSmoother: the same path, one point at a time ----
+
+namespace
+{
+bool sameStep(const PathLog::Step& a, const PathLog::Step& b)
+{
+    return a.op == b.op && a.to.x == b.to.x && a.to.y == b.to.y &&
+           (a.op != PathLog::Op::Quad || (a.control.x == b.control.x && a.control.y == b.control.y));
+}
+} // namespace
+
+TEST_CASE("PathSmoother gives exactly the steps smoothPath gives for the whole list", "[smoothing]")
+{
+    std::mt19937 rng(9);
+    auto coord = [&] { return std::uniform_real_distribution<float>(-50.0f, 150.0f)(rng); };
+    for (int n = 0; n < 300; ++n)
+    {
+        std::vector<Point> pts;
+        const int count = std::uniform_int_distribution<int>(0, 25)(rng);
+        for (int i = 0; i < count; ++i)
+        {
+            // Some repeated points and some sharp turns, as a pointer makes.
+            if (i > 0 && rng() % 6 == 0)
+                pts.push_back(pts.back());
+            else
+                pts.push_back(Point{coord(), coord()});
+        }
+        PathLog batch, inc;
+        smoothPath(pts, batch);
+        PathSmoother smoother;
+        for (const Point& p : pts)
+            smoother.add(p, inc);
+        smoother.finish(inc);
+        REQUIRE(inc.steps.size() == batch.steps.size());
+        for (std::size_t i = 0; i < batch.steps.size(); ++i)
+            REQUIRE(sameStep(inc.steps[i], batch.steps[i]));
+    }
+}
+
+TEST_CASE("PathSmoother emits nothing for a single point, and a path only once there are two", "[smoothing]")
+{
+    PathLog log;
+    PathSmoother s;
+    s.add(Point{1, 1}, log);
+    s.finish(log);
+    REQUIRE(log.steps.empty());
+
+    s.add(Point{1, 1}, log);
+    REQUIRE(log.steps.empty());
+    s.add(Point{5, 5}, log);
+    REQUIRE(log.steps.size() == 1); // the move to the start
+    REQUIRE(log.count(PathLog::Op::Move) == 1);
+    s.finish(log);
+    REQUIRE(log.steps.size() == 2);
+    REQUIRE(log.steps.back().op == PathLog::Op::Line);
+    REQUIRE(log.steps.back().to.x == 5.0f);
+}
+
+TEST_CASE("PathSmoother runs one step behind the pointer until finish", "[smoothing]")
+{
+    PathLog log;
+    PathSmoother s;
+    s.add(Point{0, 0}, log);
+    s.add(Point{10, 0}, log);
+    const std::size_t afterTwo = log.steps.size();
+    s.add(Point{20, 5}, log); // now the vertex at (10, 0) has both neighbors: it is drawn
+    REQUIRE(log.steps.size() == afterTwo + 1);
+    REQUIRE(log.steps.back().op == PathLog::Op::Quad);
+    REQUIRE(log.steps.back().to.x == 15.0f); // the midpoint of the last two points
+    s.finish(log);
+    REQUIRE(log.steps.back().op == PathLog::Op::Line);
+    REQUIRE(log.steps.back().to.x == 20.0f);
+}
+
+TEST_CASE("PathSmoother can be reused after finish or reset", "[smoothing]")
+{
+    PathLog a, b;
+    PathSmoother s;
+    for (Point p : {Point{0, 0}, Point{10, 0}, Point{20, 10}})
+        s.add(p, a);
+    s.finish(a);
+    for (Point p : {Point{0, 0}, Point{10, 0}, Point{20, 10}})
+        s.add(p, b);
+    s.finish(b);
+    REQUIRE(a.steps.size() == b.steps.size());
+
+    PathLog c;
+    s.add(Point{3, 3}, c);
+    s.reset();
+    REQUIRE(s.count() == 0);
+    s.add(Point{3, 3}, c);
+    s.finish(c);
+    REQUIRE(c.steps.empty());
 }

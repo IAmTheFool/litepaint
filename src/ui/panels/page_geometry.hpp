@@ -1,6 +1,6 @@
 #pragma once
 #include <cmath>
-#include "core/document/drawing.hpp"
+#include "core/document/artwork.hpp"
 #include "core/viewport/viewport.hpp"
 
 // Where the page sits on the canvas, in logical units: its top-left corner, the
@@ -15,7 +15,7 @@ struct PageGeometry
     float pw = 0, ph = 0; // page size on the canvas
 };
 
-inline PageGeometry pageGeometry(const Viewport& vp, const Drawing& drawing)
+inline PageGeometry pageGeometry(const Viewport& vp, const Artwork& artwork)
 {
     PageGeometry p;
     p.view = vp.geometry();
@@ -26,7 +26,7 @@ inline PageGeometry pageGeometry(const Viewport& vp, const Drawing& drawing)
     const float d = vp.dpr();
     p.ox = (std::floor(p.view.offX * d) - std::round(vp.scrollX() * d)) / d + kViewMargin;
     p.oy = (std::floor(p.view.offY * d) - std::round(vp.scrollY() * d)) / d + kViewMargin;
-    p.pw = static_cast<float>(drawing.width()) * p.k;
-    p.ph = static_cast<float>(drawing.height()) * p.k;
+    p.pw = static_cast<float>(artwork.width()) * p.k;
+    p.ph = static_cast<float>(artwork.height()) * p.k;
     return p;
 }

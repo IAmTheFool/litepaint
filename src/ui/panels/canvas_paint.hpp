@@ -1,13 +1,12 @@
 #pragma once
 #include <cmath>
-#include <optional>
 #include "liteui.hpp"
-#include "core/document/changed_region.hpp"
-#include "core/document/drawing.hpp"
+#include "core/document/artwork.hpp"
+#include "core/geometry/irect.hpp"
 #include "core/viewport/viewport.hpp"
-#include "core/geometry/smoothing.hpp"
 #include "ui/color_convert.hpp"
 #include "ui/panels/page_geometry.hpp"
+#include "ui/panels/page_texture.hpp"
 
 // Drawing code for the canvas panel: everything that calls CanvasContext.
 static_assert(kScrollbarSize == kScrollbarThickness,
@@ -27,68 +26,6 @@ inline void drawDropOverlay(CanvasContext& ctx)
     ctx.setTextAlign(TextAlign::Center);
     ctx.setTextBaseline(TextBaseline::Middle);
     ctx.fillText("Drop to open", w / 2, h / 2);
-}
-
-// The colour a stroke is painted with. This is the one place that decides how
-// StrokeMode::Erase looks: it paints the page colour. liteui can composite with
-// CompositeOp::DestinationOut, but the page and its backdrop share one surface
-// (so it would cut through to the backdrop) and the Windows backend only has
-// SourceOver, Copy and Lighter. Real transparency needs the strokes drawn into
-// their own layer first; change it here when that exists.
-inline Color paintColor(const Stroke& st)
-{
-    return toColor(st.mode == StrokeMode::Erase ? kPageColor : st.color);
-}
-
-// One stroke in document units; the caller has already set up the
-// translate/scale that maps them onto the page.
-inline void drawStroke(CanvasContext& ctx, const Stroke& st)
-{
-    if (st.pts.empty())
-        return;
-    if (st.pts.size() == 1)
-    {
-        ctx.beginPath();
-        ctx.arc(st.pts[0].x, st.pts[0].y, st.width / 2.0f, 0, 6.2831853f);
-        ctx.setFillColor(paintColor(st));
-        ctx.fill();
-        return;
-    }
-    // The stored points are replayed as a smooth path (see core/geometry/smoothing.hpp).
-    struct CtxSink
-    {
-        CanvasContext& c;
-        void moveTo(Point p) { c.moveTo(p.x, p.y); }
-        void lineTo(Point p) { c.lineTo(p.x, p.y); }
-        void quadTo(Point control, Point to) { c.quadraticCurveTo(control.x, control.y, to.x, to.y); }
-    };
-    ctx.beginPath();
-    CtxSink sink{ctx};
-    smoothPath(st.pts, sink);
-    ctx.setStrokeColor(paintColor(st));
-    ctx.setLineWidth(st.width);
-    ctx.setLineCap(LineCap::Round);
-    ctx.setLineJoin(LineJoin::Round);
-    ctx.stroke();
-}
-
-// True when `st` cannot touch `area` (document units). The stroke's box is
-// grown by half its width (caps and joins) plus `aa`, the antialiasing fringe.
-inline bool strokeOutside(const Stroke& st, const Bounds& area, float aa)
-{
-    const auto b = pointsBounds(st.pts, 0, st.width / 2.0f + aa);
-    return !b || b->x1 < area.x0 || b->x0 > area.x1 || b->y1 < area.y0 || b->y0 > area.y1;
-}
-
-// Replays every stroke, oldest first. With `only` set (a partial repaint of a
-// retained canvas) strokes that cannot reach that region (document units) are
-// skipped: the clip would hide them anyway, so this saves building their paths.
-inline void drawStrokes(CanvasContext& ctx, const Drawing& drawing, const std::optional<Bounds>& only = {},
-                        float aa = 0.0f)
-{
-    for (const Stroke& st : drawing.strokes())
-        if (!only || !strokeOutside(st, *only, aa))
-            drawStroke(ctx, st);
 }
 
 inline void drawScrollbars(CanvasContext& ctx, const Viewport& vp, const ViewGeometry& g)
@@ -123,26 +60,32 @@ inline void drawScrollbars(CanvasContext& ctx, const Viewport& vp, const ViewGeo
     }
 }
 
-// Backdrop, page, strokes, the tool's live preview (may be null), scrollbars.
-inline void paintCanvas(CanvasContext& ctx, const Viewport& vp, const Drawing& drawing,
-                        const Stroke* preview, bool dropHover)
+// The whole pixels of the picture that a canvas region (logical units) shows, one
+// pixel more on every side for the filtered edge when zoomed out.
+inline IRect pixelsUnder(const PageGeometry& pg, const DirtyRect& r)
+{
+    const IRect all{0, 0, static_cast<int>(std::lround(pg.pw / pg.k)), static_cast<int>(std::lround(pg.ph / pg.k))};
+    // Kept in float and clamped before the int: a huge zoom must not overflow it.
+    auto toPx = [&](float v, float origin) { return std::clamp((v - origin) / pg.k, -1.0f, 1.0e6f); };
+    return all.intersect(IRect{static_cast<int>(std::floor(toPx(r.x, pg.ox))) - 1, static_cast<int>(std::floor(toPx(r.y, pg.oy))) - 1,
+                               static_cast<int>(std::ceil(toPx(r.right(), pg.ox))) + 1, static_cast<int>(std::ceil(toPx(r.bottom(), pg.oy))) + 1});
+}
+
+// Backdrop, page, the picture's texture, scrollbars.
+inline void paintCanvas(CanvasContext& ctx, const Viewport& vp, const Artwork& artwork, const PageTexture& texture,
+                        bool dropHover)
 {
     const float w = ctx.width(), h = ctx.height();
     ctx.setFillColor(Color{30, 30, 30});
     ctx.fillRect(0, 0, w, h);
 
-    const PageGeometry pg = pageGeometry(vp, drawing);
+    const PageGeometry pg = pageGeometry(vp, artwork);
     const ViewGeometry& g = pg.view;
     const float k = pg.k, ox = pg.ox, oy = pg.oy, pw = pg.pw, ph = pg.ph;
 
-    // A partial repaint (retained canvas) only has to show ctx.damage(): in
-    // document units, that is all the strokes have to reach.
-    std::optional<Bounds> only;
-    if (!ctx.isFullRepaint())
-    {
-        const DirtyRect r = ctx.damage();
-        only = Bounds{(r.x - ox) / k, (r.y - oy) / k, (r.right() - ox) / k, (r.bottom() - oy) / k};
-    }
+    // A partial repaint (retained canvas) only has to show ctx.damage(); the visible
+    // area of the page is all there is to reach otherwise.
+    const DirtyRect area = ctx.isFullRepaint() ? DirtyRect{0, 0, g.availW, g.availH} : ctx.damage();
 
     // Everything is clipped to the visible area, so the page never draws over
     // the scrollbars.
@@ -153,18 +96,16 @@ inline void paintCanvas(CanvasContext& ctx, const Viewport& vp, const Drawing& d
 
     ctx.setFillColor(Color{0, 0, 0, 90}); // drop shadow
     ctx.fillRect(ox + 3, oy + 3, pw, ph);
-    ctx.setFillColor(toColor(kPageColor));
+    ctx.setFillColor(toColor(kPageColor)); // what shows if a texture could not be made
     ctx.fillRect(ox, oy, pw, ph);
 
-    ctx.save(); // strokes, clipped to the page
+    ctx.save(); // the picture, clipped to the page
     ctx.beginPath();
     ctx.rect(ox, oy, pw, ph);
     ctx.clip();
     ctx.translate(ox, oy);
     ctx.scale(k, k);
-    drawStrokes(ctx, drawing, only, 1.0f / k);
-    if (preview)
-        drawStroke(ctx, *preview);
+    texture.draw(ctx, pixelsUnder(pg, area));
     ctx.restore();
 
     ctx.setStrokeColor(Color{90, 90, 95});

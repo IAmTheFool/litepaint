@@ -2,7 +2,7 @@
 #include <array>
 #include <optional>
 #include <string_view>
-#include "core/document/drawing.hpp"
+#include "core/document/artwork.hpp"
 
 // The page sizes the New dialog offers, in document units.
 struct PagePreset

@@ -49,5 +49,9 @@ inline View makeColorButton(AppState& state, DamagePoller& damage)
     v.canvasDamage = damage.watch([&state, lastPainted, painted]
                                   { return !*painted || !(*lastPainted == state.brush.color); });
     v.onClick = [&state] { state.openOverlay(Overlay::ColorPicker); };
+    // clang-analyzer-core.StackAddressEscape is a false positive here: MSVC's std::function
+    // keeps a pointer to its own inline buffer, which the analyzer reads as the address of
+    // the local `v` leaving the function. The View is moved out whole.
+    // NOLINTNEXTLINE(clang-analyzer-core.StackAddressEscape)
     return v;
 }

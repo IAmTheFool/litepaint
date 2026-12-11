@@ -103,7 +103,7 @@ TEST_CASE("WorkerPool turns an exception into an error result and keeps working"
 
     pool.submit([]() -> int { throw std::runtime_error("disk on fire"); },
                 [&message](workers::Outcome<int> out) { message = out.has_value() ? "no error" : out.error(); });
-    pool.submit([]() -> int { throw 7; }, [&unknownFailed](workers::Outcome<int> out) { unknownFailed = !out.has_value(); });
+    pool.submit([]() -> int { throw 7; /* NOLINT(bugprone-std-exception-baseclass) */ }, [&unknownFailed](workers::Outcome<int> out) { unknownFailed = !out.has_value(); });
     pool.submit([] { return 5; }, [&after](workers::Outcome<int> out) { after = out.value_or(0); });
     REQUIRE(drainUntilIdle(pool));
 

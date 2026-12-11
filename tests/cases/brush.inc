@@ -155,63 +155,65 @@ TEST_CASE("The opacity slider round-trips every whole percent from 5 to 100", "[
     REQUIRE(opacityToSlider(2.0f) == 1.0f);
 }
 
-TEST_CASE("PenTool writes the brush opacity into the stroke alpha", "[brush][tools]")
+TEST_CASE("PenTool paints with the brush opacity", "[brush][tools]")
 {
-    Drawing drawing;
+    Artwork art(100, 100);
     Brush brush;
     brush.color = Rgba8{200, 10, 10, 255};
     brush.setOpacity(0.5f);
-    ToolContext ctx{drawing, brush, 1.0f};
+    ToolContext ctx{art, brush, 1.0f};
     PenTool pen;
     const PointerInfo info;
-    pen.pointerDown(ctx, Point{0, 0}, info);
-    pen.pointerMove(ctx, Point{20, 0}, info);
-    pen.pointerUp(ctx, Point{20, 0}, info);
-    REQUIRE(drawing.strokes()[0].color == Rgba8{200, 10, 10, 128});
+    pen.pointerDown(ctx, Point{20.5f, 50.5f}, info);
+    pen.pointerMove(ctx, Point{80.5f, 50.5f}, info);
+    pen.pointerUp(ctx, Point{80.5f, 50.5f}, info);
+    REQUIRE(art.bitmap().at(50, 50) == raster::over(kPageColor, Rgba8{200, 10, 10, 128}));
 }
 
 TEST_CASE("Opacity is read at press time, like the color and width", "[brush][tools]")
 {
-    Drawing drawing;
+    Artwork art(100, 100);
     Brush brush;
     brush.setOpacity(0.8f);
-    ToolContext ctx{drawing, brush, 1.0f};
+    ToolContext ctx{art, brush, 1.0f};
     PenTool pen;
     const PointerInfo info;
-    pen.pointerDown(ctx, Point{0, 0}, info);
+    pen.pointerDown(ctx, Point{20.5f, 50.5f}, info);
     brush.setOpacity(0.1f);
-    pen.pointerMove(ctx, Point{20, 0}, info);
-    pen.pointerUp(ctx, Point{20, 0}, info);
-    REQUIRE(drawing.strokes()[0].color.a == 204); // 0.8 * 255
+    pen.pointerMove(ctx, Point{80.5f, 50.5f}, info);
+    pen.pointerUp(ctx, Point{80.5f, 50.5f}, info);
+    REQUIRE(art.bitmap().at(50, 50) == raster::over(kPageColor, Rgba8{20, 20, 20, 204})); // 0.8 * 255
 }
 
-TEST_CASE("Shape tools use the brush opacity, in the preview and in the stroke", "[brush][shapes]")
+TEST_CASE("Shape tools use the brush opacity", "[brush][shapes]")
 {
-    Drawing drawing;
+    Artwork art(100, 100);
     Brush brush;
+    brush.color = Rgba8{0, 0, 0, 255};
     brush.setOpacity(0.25f);
-    ToolContext ctx{drawing, brush, 1.0f};
+    ToolContext ctx{art, brush, 1.0f};
     RectTool rect;
     const PointerInfo info;
-    rect.pointerDown(ctx, Point{0, 0}, info);
-    rect.pointerMove(ctx, Point{30, 30}, info);
-    REQUIRE(rect.preview() != nullptr);
-    REQUIRE(rect.preview()->color.a == 64); // 63.75
-    rect.pointerUp(ctx, Point{30, 30}, info);
-    REQUIRE(drawing.strokes()[0].color.a == 64);
+    rect.pointerDown(ctx, Point{10.5f, 10.5f}, info);
+    rect.pointerMove(ctx, Point{60.5f, 60.5f}, info);
+    REQUIRE(art.bitmap().at(30, 10) == raster::over(kPageColor, Rgba8{0, 0, 0, 64})); // while dragging: 63.75
+    rect.pointerUp(ctx, Point{60.5f, 60.5f}, info);
+    REQUIRE(art.bitmap().at(30, 10) == raster::over(kPageColor, Rgba8{0, 0, 0, 64}));
 }
 
 TEST_CASE("EraserTool ignores the opacity and stays fully opaque", "[brush][tools]")
 {
-    Drawing drawing;
+    Artwork art(100, 100);
+    art.setBitmap(Bitmap(100, 100, Rgba8{0, 0, 0, 255}));
     Brush brush;
     brush.setOpacity(0.2f);
-    ToolContext ctx{drawing, brush, 1.0f};
+    brush.width = 5.0f;
+    ToolContext ctx{art, brush, 1.0f};
     EraserTool eraser;
     const PointerInfo info;
-    eraser.pointerDown(ctx, Point{0, 0}, info);
-    eraser.pointerUp(ctx, Point{0, 0}, info);
-    REQUIRE(drawing.strokes()[0].color == kPageColor);
+    eraser.pointerDown(ctx, Point{50.5f, 50.5f}, info);
+    eraser.pointerUp(ctx, Point{50.5f, 50.5f}, info);
+    REQUIRE(art.bitmap().at(50, 50) == kPageColor);
 }
 
 TEST_CASE("Recent colors record the picked color, not the translucent stroke color", "[brush][app]")
@@ -221,4 +223,15 @@ TEST_CASE("Recent colors record the picked color, not the translucent stroke col
     state.brush.setOpacity(0.3f);
     state.recentColors.use(state.brush.color); // what the canvas does at press time
     REQUIRE(state.recentColors.colors()[0] == Rgba8{1, 2, 3, 255});
+}
+
+TEST_CASE("Brush defaults and presets", "[brush]")
+{
+    Brush b;
+    REQUIRE(b.width == 4.0f);
+    REQUIRE(kPalette.size() == 10);
+    bool hasDefaultSize = false;
+    for (const BrushSize& s : kBrushSizes)
+        hasDefaultSize = hasDefaultSize || s.width == b.width;
+    REQUIRE(hasDefaultSize); // the initially selected size has a button
 }

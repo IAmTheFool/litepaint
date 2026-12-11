@@ -2,6 +2,8 @@
 #include "liteui.hpp"
 #include "state/app_state.hpp"
 #include "ui/damage_poller.hpp"
+#include "ui/platform/liteui_clipboard.hpp"
+#include "ui/platform/liteui_image_codec.hpp"
 #include "ui/root_view.hpp"
 #include "ui/window_bindings.hpp"
 #include "workers/worker_pool.hpp"
@@ -18,6 +20,11 @@ public:
         ui_.setPollHandler([this] { damage_.poll(); });
         ui_.setRoot(rootView_.view());
         installWindowBindings(ui_, state_, rootView_.menus(), rootView_.menuState());
+
+        // The platform services core/ cannot reach itself: liteui's PNG/JPEG codecs
+        // and clipboard, behind the ports of core/image and core/clipboard.
+        state_.ports.useImageCodec(&imageCodec_);
+        state_.ports.useClipboard(&clipboard_);
 
         // Background jobs (file save and open). A worker thread finishes a job and
         // calls wake(), the one liteui call that is safe off the UI thread; the
@@ -44,7 +51,10 @@ private:
     // first, then the UI that refers to it, then the window that shows the UI,
     // and the worker pool LAST, so it is joined FIRST. liteui requires every
     // thread that can call wake() to be gone before the window is destroyed, and
-    // a running job (a save) is allowed to finish before the app exits.
+    // a running job (a save) is allowed to finish before the app exits. The two port
+    // implementations come first, so they outlive the state that points at them.
+    LiteuiImageCodec imageCodec_; // before state_: the state's ports point at these
+    LiteuiClipboard clipboard_;
     AppState state_;
     DamagePoller damage_; // before rootView_ and ui_: both use it, and it is destroyed after them
     RootView rootView_;

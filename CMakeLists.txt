@@ -48,10 +48,41 @@ get_target_property(_liteui_includes liteui INTERFACE_INCLUDE_DIRECTORIES)
 set_target_properties(liteui PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_liteui_includes}")
 
 # clang-tidy, for litepaint's own targets only (never liteui or Catch2).
+# To use a specific version: -DLITEPAINT_CLANG_TIDY_EXE=/usr/bin/clang-tidy-20
 if(LITEPAINT_CLANG_TIDY)
     find_program(LITEPAINT_CLANG_TIDY_EXE NAMES clang-tidy REQUIRED)
+
+    # Report which clang-tidy runs, and warn about one too old for the C++23
+    # standard library: clang-tidy < 19 does not see std::expected in libstdc++ 14
+    # (it reports __cpp_concepts < 202002), so every file using it fails to parse.
+    # With MSVC (cl.exe) CMake hands clang-tidy the cl command line, which it reads
+    # in clang-cl mode, so the same presets work on Windows.
+    execute_process(COMMAND ${LITEPAINT_CLANG_TIDY_EXE} --version
+                    OUTPUT_VARIABLE _litepaint_tidy_version
+                    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(_litepaint_tidy_version MATCHES "LLVM version ([0-9]+)\\.")
+        message(STATUS "litepaint: clang-tidy ${CMAKE_MATCH_1} (${LITEPAINT_CLANG_TIDY_EXE})")
+        if(CMAKE_MATCH_1 LESS 19)
+            message(WARNING "litepaint: clang-tidy ${CMAKE_MATCH_1} is too old for C++23 "
+                            "(std::expected); use clang-tidy 19 or newer.")
+        endif()
+    endif()
+
     # The compiler may be GCC: its warning options mean nothing to clang-tidy.
     set(LITEPAINT_CLANG_TIDY_COMMAND ${LITEPAINT_CLANG_TIDY_EXE} --extra-arg=-Wno-unknown-warning-option)
+    if(MSVC)
+        # For cl.exe, CMake adds --extra-arg-before=--driver-mode=cl, and with that
+        # clang-tidy drops the command line's own /EHsc: every try/throw would then
+        # fail with "exceptions disabled". Passing it again as an extra argument
+        # keeps exceptions on.
+        list(APPEND LITEPAINT_CLANG_TIDY_COMMAND --extra-arg=/EHsc)
+        # Newer cl.exe (19.52+) is given /std:c++23, which clang-cl does not know:
+        # clang-tidy then ignores it (the unknown-option warning is silenced above)
+        # and parses as an old C++ standard, so std::clamp, std::span, std::expected
+        # and the rest vanish. clang-cl does know /std:c++latest; as an extra
+        # argument it comes after the command line's own flag and wins.
+        list(APPEND LITEPAINT_CLANG_TIDY_COMMAND --extra-arg=/std:c++latest)
+    endif()
 endif()
 function(litepaint_enable_clang_tidy target)
     if(LITEPAINT_CLANG_TIDY)

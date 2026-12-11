@@ -71,11 +71,11 @@ inline std::vector<Menu> makeAppMenus(AppState& state)
 
     Menu edit{"Edit", {}};
     edit.items.emplace_back("Undo", Key::Z, ctrl, [&state] { state.undo(); },
-                            [&state, noDialog] { return noDialog() && state.drawing.canUndo(); });
+                            [&state, noDialog] { return noDialog() && state.artwork.canUndo(); });
     edit.items.emplace_back("Redo", Key::Y, ctrl, [&state] { state.redo(); },
-                            [&state, noDialog] { return noDialog() && state.drawing.canRedo(); });
+                            [&state, noDialog] { return noDialog() && state.artwork.canRedo(); });
     edit.items.push_back(MenuItem::sep());
-    edit.items.emplace_back("Clear Canvas", Key::Unknown, KeyModifiers{}, [&state] { state.drawing.clear(); },
+    edit.items.emplace_back("Clear Canvas", Key::Unknown, KeyModifiers{}, [&state] { state.artwork.clear(); },
                             noDialog);
 
     Menu view{"View", {}};
@@ -91,6 +91,9 @@ inline std::vector<Menu> makeAppMenus(AppState& state)
         tool.items.emplace_back(toolName(id), app_menus_detail::keyForLetter(toolKey(id)), KeyModifiers{},
                                 [&state, id] { state.activeTool = id; }, noOverlay,
                                 [&state, id] { return state.activeTool == id; });
+    tool.items.push_back(MenuItem::sep());
+    tool.items.emplace_back("Smooth Edges", Key::Unknown, KeyModifiers{}, [&state] { state.smoothEdges = !state.smoothEdges; },
+                            noOverlay, [&state] { return state.smoothEdges; });
 
     return {std::move(file), std::move(edit), std::move(view), std::move(tool)};
 }

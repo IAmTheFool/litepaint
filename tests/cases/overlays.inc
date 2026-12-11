@@ -7,7 +7,7 @@ namespace
 // An AppState with unsaved changes, so guard() has to ask.
 void makeDirty(AppState& s)
 {
-    s.drawing.addStroke(Stroke{{Point{1, 1}}, Rgba8{}, 1.0f});
+    drawDot(s.artwork, 1, 1);
 }
 } // namespace
 
@@ -21,6 +21,7 @@ TEST_CASE("Overlay order is the priority: later is shown over earlier", "[overla
 TEST_CASE("Overlays start with nothing open", "[overlays]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     REQUIRE_FALSE(s.overlays().any());
     REQUIRE_FALSE(s.overlays().dialogOpen());
     REQUIRE_FALSE(s.overlays().top().has_value());
@@ -81,6 +82,8 @@ TEST_CASE("Overlays: ConfirmSave cannot be opened or closed by hand", "[overlays
     REQUIRE_FALSE(u.overlays().any());
 
     AppState s;
+
+    s.ports.useImageCodec(&testCodec());
     makeDirty(s);
     s.guard([] {});
     REQUIRE(s.overlays().isOpen(Overlay::ConfirmSave));
@@ -94,6 +97,7 @@ TEST_CASE("Overlays: ConfirmSave cannot be opened or closed by hand", "[overlays
 TEST_CASE("AppState: a guarded action that has to ask opens ConfirmSave", "[overlays][dirty]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     makeDirty(s);
     int ran = 0;
     s.guard([&ran] { ++ran; });
@@ -108,6 +112,7 @@ TEST_CASE("AppState: a guarded action that has to ask opens ConfirmSave", "[over
 TEST_CASE("AppState: a guarded action with nothing to lose opens no overlay", "[overlays][dirty]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     int ran = 0;
     s.guard([&ran] { ++ran; });
     REQUIRE(ran == 1);
@@ -117,6 +122,7 @@ TEST_CASE("AppState: a guarded action with nothing to lose opens no overlay", "[
 TEST_CASE("AppState: proceed and cancelPending close ConfirmSave", "[overlays][dirty]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     makeDirty(s);
     int ran = 0;
     s.guard([&ran] { ++ran; });
@@ -135,6 +141,7 @@ TEST_CASE("AppState: proceed and cancelPending close ConfirmSave", "[overlays][d
 TEST_CASE("AppState: a newer question replaces the waiting one without reopening", "[overlays][dirty]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     makeDirty(s);
     int first = 0, second = 0;
     s.guard([&first] { ++first; });
@@ -149,6 +156,7 @@ TEST_CASE("AppState: a newer question replaces the waiting one without reopening
 TEST_CASE("AppState: an action that asks again keeps ConfirmSave open", "[overlays][dirty]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     makeDirty(s);
     s.guard([&s] { s.guard([] {}); }); // the answer leads to another question
     s.proceed();
@@ -161,6 +169,7 @@ TEST_CASE("AppState: an action that asks again keeps ConfirmSave open", "[overla
 TEST_CASE("AppState: ConfirmSave is open exactly when a question waits", "[overlays][dirty]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     const auto agrees = [&s] { return s.askingToSave() == s.overlays().isOpen(Overlay::ConfirmSave); };
     REQUIRE(agrees());
     makeDirty(s);
@@ -180,6 +189,7 @@ TEST_CASE("AppState: ConfirmSave is open exactly when a question waits", "[overl
 TEST_CASE("AppState: closing the window over the New dialog stacks the question on top", "[overlays][dirty]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     makeDirty(s);
     s.openOverlay(Overlay::NewDialog);
     int closed = 0;
@@ -198,12 +208,14 @@ TEST_CASE("AppState: closing the window over the New dialog stacks the question 
 TEST_CASE("dismissTopOverlay does nothing when no overlay is open", "[overlays]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     REQUIRE_FALSE(s.dismissTopOverlay());
 }
 
 TEST_CASE("dismissTopOverlay closes the color picker", "[overlays]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     s.openOverlay(Overlay::ColorPicker);
     REQUIRE(s.dismissTopOverlay());
     REQUIRE_FALSE(s.overlays().isOpen(Overlay::ColorPicker));
@@ -213,6 +225,7 @@ TEST_CASE("dismissTopOverlay closes the color picker", "[overlays]")
 TEST_CASE("dismissTopOverlay closes one overlay at a time, the top first", "[overlays]")
 {
     AppState s;
+    s.ports.useImageCodec(&testCodec());
     makeDirty(s);
     s.openOverlay(Overlay::ColorPicker);
     s.openOverlay(Overlay::NewDialog);
