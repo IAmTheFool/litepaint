@@ -71,11 +71,11 @@ inline std::vector<Menu> makeAppMenus(AppState& state)
 
     Menu edit{"Edit", {}};
     edit.items.emplace_back("Undo", Key::Z, ctrl, [&state] { state.undo(); },
-                            [&state, noDialog] { return noDialog() && state.artwork.canUndo(); });
+                            [&state, noDialog] { return noDialog() && state.canUndo(); });
     edit.items.emplace_back("Redo", Key::Y, ctrl, [&state] { state.redo(); },
-                            [&state, noDialog] { return noDialog() && state.artwork.canRedo(); });
+                            [&state, noDialog] { return noDialog() && state.canRedo(); });
     edit.items.push_back(MenuItem::sep());
-    edit.items.emplace_back("Clear Canvas", Key::Unknown, KeyModifiers{}, [&state] { state.artwork.clear(); },
+    edit.items.emplace_back("Clear Canvas", Key::Unknown, KeyModifiers{}, [&state] { state.clearCanvas(); },
                             noDialog);
 
     Menu view{"View", {}};

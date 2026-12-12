@@ -36,12 +36,18 @@ public:
         if (tool().usesColor())
             state_.recentColors.use(ctx.color);
         tool().pointerDown(ctx, state_.viewport.toDoc(e.x, e.y), toInfo(e));
+        state_.applyToolRequests();
     }
 
     // A move of the owning pointer. A move with the button that started the
     // gesture no longer held means a release was missed: the gesture ends there.
     void move(const PointerEvent& e)
     {
+        if (!active_)
+        {
+            hover(e); // no gesture: the pointer is just passing over the picture
+            return;
+        }
         if (!owns(e.pointerId))
             return;
         if (!e.held(button_)) // missed a release: end the gesture
@@ -67,6 +73,16 @@ public:
                 t.pointerMove(ctx, state_.viewport.toDoc(local.x, local.y), info);
             }
         }
+        state_.applyToolRequests();
+    }
+
+    // The pointer moves over the picture with no gesture running: the active tool may
+    // follow it (a polygon's rubber band).
+    void hover(const PointerEvent& e)
+    {
+        ToolContext ctx = context();
+        state_.currentTool().hover(ctx, state_.viewport.toDoc(e.x, e.y), toInfo(e));
+        state_.applyToolRequests();
     }
 
     // The button that started the gesture went up over the owning pointer.
@@ -155,6 +171,7 @@ private:
         ToolContext ctx = context();
         tool().pointerUp(ctx, state_.viewport.toDoc(e.x, e.y), toInfo(e));
         finish();
+        state_.applyToolRequests(); // after finish(): a tool may switch to another (Pick color)
     }
 
     void cancel()

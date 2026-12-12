@@ -62,6 +62,7 @@ inline bool saveFileAsync(AppState& s, const std::string& path, JobDone onDone =
 {
     if (filejobs::refuseWhileBusy(s))
         return false;
+    s.finishToolWork(); // the file holds a finished picture, not a shape being edited
     ArtworkSnapshot snap = s.artwork.snapshot();
     const unsigned revision = snap.revision;
     const unsigned gen = s.generation();
@@ -130,7 +131,7 @@ inline bool openFileAsync(AppState& s, const std::string& path, JobDone onDone =
             }
             else
             {
-                s.adoptLoaded(std::move(*r->bitmap), path);
+                s.adoptPicture(std::move(*r->bitmap), path);
                 s.syncViewportToArtwork();
                 s.notice.set("Opened " + s.title);
                 result = JobResult::Ok;

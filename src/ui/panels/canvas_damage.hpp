@@ -2,6 +2,7 @@
 #include "liteui.hpp"
 #include "core/document/changed_region.hpp"
 #include "state/app_state.hpp"
+#include "ui/panels/canvas_overlay.hpp"
 #include "ui/panels/page_geometry.hpp"
 #include "ui/panels/page_texture.hpp"
 
@@ -29,6 +30,15 @@ public:
     // bumps its revision, which must not cause another paint).
     void painted() { lastViewportRev_ = state_.viewport.revision(); }
 
+    // What the active tool wants drawn over the picture right now.
+    ToolOverlay currentOverlay() const
+    {
+        ToolOverlay overlay;
+        ToolContext ctx = state_.toolContext();
+        state_.currentTool().overlay(ctx, overlay);
+        return overlay;
+    }
+
     // UI thread.
     void report(CanvasDamage& damage)
     {
@@ -42,6 +52,17 @@ public:
         DirtyRect rect;
         if (!full && drawChanged)
             rect = onCanvas(pageGeometry(state_.viewport, state_.artwork), changed.bounds());
+
+        // The overlay (handles, dashed box) is not in the picture: when it changed, the
+        // part of the canvas it was in and the part it is in now are stale.
+        const ToolOverlay overlay = currentOverlay();
+        const bool overlayChanged = !(overlay == lastOverlay_);
+        if (!full && overlayChanged)
+        {
+            const PageGeometry pg = pageGeometry(state_.viewport, state_.artwork);
+            rect = rect.united(overlayDamage(pg, lastOverlay_)).united(overlayDamage(pg, overlay));
+        }
+        lastOverlay_ = overlay;
 
         lastArtworkRev_ = drawRev;
         lastViewportRev_ = viewRev;
@@ -68,4 +89,5 @@ private:
     bool full_ = true; // the first paint is a full one
     unsigned lastArtworkRev_ = ~0u;
     unsigned lastViewportRev_ = ~0u;
+    ToolOverlay lastOverlay_; // what was drawn over the picture last frame
 };

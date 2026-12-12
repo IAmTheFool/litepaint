@@ -4,21 +4,10 @@
 #include "core/document/painter.hpp"
 #include "core/raster/lines.hpp"
 #include "core/raster/stamp.hpp"
+#include "core/tools/shape_style.hpp"
 #include "core/tools/tool.hpp"
 
-// A drag shorter than this (screen units, so it does not depend on zoom) makes
-// no shape: a plain click draws nothing.
-inline constexpr float kShapeMinDrag = 3.0f;
-
-// How a shape is drawn: the brush as it was at the press, and the smoothing flag.
-struct ShapeStyle
-{
-    float width = 1.0f;
-    bool smooth = false;
-    raster::Stamp stamp; // the tip for hard-edged lines: round, `width` across
-};
-
-// Base of the line, rectangle and ellipse tools. The shape is painted on the
+// Base of the line and box-shape tools. The shape is painted on the
 // picture while the pointer is down, inside one edit: each move takes the shape
 // off again (Painter::restoreAll puts back the pixels it covered) and paints the
 // new one, so what is on screen is exactly what a release will keep, and nothing
@@ -42,7 +31,11 @@ public:
         start_ = docPos;
         artwork_ = &ctx.art;
         ctx.art.beginEdit();
+        // Two painters, one per color. The fill is painted first and the outline over
+        // it, so they are taken off again in the opposite order.
+        fill_.emplace(ctx.art, ctx.brush.strokeColor(ctx.altColor));
         painter_.emplace(ctx.art, ctx.brush.strokeColor(ctx.color));
+        style_.options = ctx.shapes;
         style_.width = ctx.brush.width;
         style_.smooth = ctx.smoothEdges;
         style_.stamp = raster::Stamp::round(static_cast<int>(std::lround(ctx.brush.width)));
@@ -63,7 +56,7 @@ public:
             show(ctx, docPos, info);
             artwork_->commitEdit();
         }
-        painter_.reset();
+        release();
     }
 
     // The gesture is abandoned: every pixel goes back, nothing is recorded.
@@ -75,15 +68,20 @@ protected:
     virtual bool paintShape(Painter& painter, const ShapeStyle& style, Point start, Point end,
                             const PointerMods& mods, float minDist) const = 0;
 
+    // Paints what goes UNDER the outline, in the other color. Nothing by default.
+    virtual void paintInside(Painter&, const ShapeStyle&, Point, Point, const PointerMods&, float) const {}
+
 private:
     bool live() const { return painter_ && painter_->alive(); }
 
     void show(const ToolContext& ctx, Point end, const PointerInfo& info)
     {
-        if (!painter_)
+        if (!painter_ || !fill_)
             return;
         Painter& painter = *painter_;
         painter.restoreAll();
+        fill_->restoreAll();
+        paintInside(*fill_, style_, start_, end, info.mods, kShapeMinDrag / ctx.pxScale);
         paintShape(painter, style_, start_, end, info.mods, kShapeMinDrag / ctx.pxScale);
     }
 
@@ -91,11 +89,18 @@ private:
     {
         if (painter_ && painter_->alive())
             artwork_->abortEdit();
+        release();
+    }
+
+    void release()
+    {
         painter_.reset();
+        fill_.reset();
     }
 
     Point start_;
     Artwork* artwork_ = nullptr;
-    std::optional<Painter> painter_;
+    std::optional<Painter> painter_; // the outline, in the pressing button's color
+    std::optional<Painter> fill_;    // the inside, in the other color
     ShapeStyle style_;
 };

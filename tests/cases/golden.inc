@@ -26,13 +26,15 @@ std::uint64_t goldenHash(const Bitmap& b)
 }
 
 // One scene: a fresh 200 x 150 picture, one tool, one drag through `pts`.
-Bitmap goldenScene(ToolId id, float width, bool smooth, std::initializer_list<Point> pts, float opacity = 1.0f)
+Bitmap goldenScene(ToolId id, float width, bool smooth, std::initializer_list<Point> pts, float opacity = 1.0f,
+                   ShapeKind kind = ShapeKind::Rectangle)
 {
     Artwork art(200, 150);
     Brush brush;
     brush.width = width;
     brush.opacity = opacity;
     ToolContext ctx{art, brush, 1.0f, smooth, Rgba8{0, 0, 0, 255}};
+    ctx.shapes.kind = kind;
     ToolSet tools;
     Tool& tool = tools.get(id);
     const PointerInfo info;
@@ -54,18 +56,18 @@ TEST_CASE("Golden: hard lines", "[golden]")
 
 TEST_CASE("Golden: hard rectangles and ellipses", "[golden]")
 {
-    REQUIRE(goldenHash(goldenScene(ToolId::Rect, 1, false, {{20.5f, 20.5f}, {170.5f, 120.5f}})) == 0xcf43dc1c1839c78dull);
-    REQUIRE(goldenHash(goldenScene(ToolId::Rect, 6, false, {{30.5f, 30.5f}, {150.5f, 100.5f}})) == 0x898130baf5f2056dull);
-    REQUIRE(goldenHash(goldenScene(ToolId::Ellipse, 1, false, {{20.5f, 20.5f}, {170.5f, 120.5f}})) == 0x47161fdd7a9e3b0dull);
-    REQUIRE(goldenHash(goldenScene(ToolId::Ellipse, 7, false, {{40.5f, 25.5f}, {160.5f, 125.5f}})) == 0xdb527fa1a45f05ddull);
+    REQUIRE(goldenHash(goldenScene(ToolId::Shape, 1, false, {{20.5f, 20.5f}, {170.5f, 120.5f}})) == 0xcf43dc1c1839c78dull);
+    REQUIRE(goldenHash(goldenScene(ToolId::Shape, 6, false, {{30.5f, 30.5f}, {150.5f, 100.5f}})) == 0x898130baf5f2056dull);
+    REQUIRE(goldenHash(goldenScene(ToolId::Shape, 1, false, {{20.5f, 20.5f}, {170.5f, 120.5f}}, 1.0f, ShapeKind::Oval)) == 0x47161fdd7a9e3b0dull);
+    REQUIRE(goldenHash(goldenScene(ToolId::Shape, 7, false, {{40.5f, 25.5f}, {160.5f, 125.5f}}, 1.0f, ShapeKind::Oval)) == 0xdb527fa1a45f05ddull);
 }
 
 TEST_CASE("Golden: smooth lines, rectangles and ellipses", "[golden]")
 {
     REQUIRE(goldenHash(goldenScene(ToolId::Line, 1, true, {{10.5f, 10.5f}, {180.5f, 120.5f}})) == 0x4eca43ca1fc4c26cull);
     REQUIRE(goldenHash(goldenScene(ToolId::Line, 9, true, {{20.5f, 130.5f}, {170.5f, 20.5f}})) == 0xece7029a04b26b4cull);
-    REQUIRE(goldenHash(goldenScene(ToolId::Rect, 4, true, {{30.5f, 30.5f}, {150.5f, 100.5f}})) == 0x6454758accfe5bbdull);
-    REQUIRE(goldenHash(goldenScene(ToolId::Ellipse, 4, true, {{40.5f, 25.5f}, {160.5f, 125.5f}})) == 0xbc7cf60e5376dbbdull);
+    REQUIRE(goldenHash(goldenScene(ToolId::Shape, 4, true, {{30.5f, 30.5f}, {150.5f, 100.5f}})) == 0x6454758accfe5bbdull);
+    REQUIRE(goldenHash(goldenScene(ToolId::Shape, 4, true, {{40.5f, 25.5f}, {160.5f, 125.5f}}, 1.0f, ShapeKind::Oval)) == 0xbc7cf60e5376dbbdull);
 }
 
 TEST_CASE("Golden: the pen, solid and translucent", "[golden]")

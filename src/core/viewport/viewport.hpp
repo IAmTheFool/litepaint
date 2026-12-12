@@ -65,6 +65,14 @@ public:
                 (y + scrollY_ - g.offY - kViewMargin) / k};
     }
 
+    // Document units -> canvas-local position: the inverse of toDoc.
+    Point toLocal(Point doc) const
+    {
+        const ViewGeometry g = geometry();
+        const float k = pxScale();
+        return {doc.x * k + kViewMargin + g.offX - scrollX_, doc.y * k + kViewMargin + g.offY - scrollY_};
+    }
+
     // ---- Zoom (viewport.cpp) ---------------------------------------------------
 
     // Changes the zoom so that the document point under the canvas-local

@@ -2,12 +2,17 @@
 #include <array>
 #include <cstddef>
 #include <memory>
-#include "core/tools/ellipse_tool.hpp"
+#include "core/tools/box_shape_tool.hpp"
+#include "core/tools/curve_tool.hpp"
 #include "core/tools/eraser_tool.hpp"
+#include "core/tools/fill_tool.hpp"
 #include "core/tools/hand_tool.hpp"
 #include "core/tools/line_tool.hpp"
+#include "core/tools/magnifier_tool.hpp"
+#include "core/tools/pencil_tool.hpp"
 #include "core/tools/pen_tool.hpp"
-#include "core/tools/rect_tool.hpp"
+#include "core/tools/picker_tool.hpp"
+#include "core/tools/polygon_tool.hpp"
 #include "core/tools/tool.hpp"
 
 // Everything the app knows about each tool, in one table. To add a tool: write
@@ -33,10 +38,15 @@ std::unique_ptr<Tool> makeTool()
 // One row per tool, in ToolId order (which is toolbox order).
 inline constexpr std::array<ToolInfo, kToolCount> kToolInfos{{
     {ToolId::Pen, "Pen", 'B', makeTool<PenTool>},
+    {ToolId::Pencil, "Pencil", 'P', makeTool<PencilTool>},
     {ToolId::Eraser, "Eraser", 'E', makeTool<EraserTool>},
+    {ToolId::Fill, "Fill with color", 'F', makeTool<FillTool>},
+    {ToolId::Picker, "Pick color", 'I', makeTool<PickerTool>},
+    {ToolId::Magnifier, "Magnifier", 'M', makeTool<MagnifierTool>},
     {ToolId::Line, "Line", 'L', makeTool<LineTool>},
-    {ToolId::Rect, "Rectangle", 'R', makeTool<RectTool>},
-    {ToolId::Ellipse, "Ellipse", 'O', makeTool<EllipseTool>},
+    {ToolId::Curve, "Curve", 'U', makeTool<CurveTool>},
+    {ToolId::Shape, "Shapes", 'R', makeTool<BoxShapeTool>},
+    {ToolId::Polygon, "Polygon", 'G', makeTool<PolygonTool>},
     {ToolId::Hand, "Hand", 'H', makeTool<HandTool>},
 }};
 

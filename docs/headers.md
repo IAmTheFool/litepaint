@@ -59,7 +59,8 @@ Every header sits under `src/`, which is the include root, so a header is always
 | `core/clipboard/` | `clipboard_port.hpp` |
 | `core/brush/` | `brush.hpp` |
 | `core/notice/` | `notice.hpp` |
-| `core/tools/` | `pointer.hpp`, `overlay.hpp`, `tool.hpp`, `freehand_tool.hpp`, `pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `shape_geometry.hpp`, `shape_tool.hpp`, `line_tool.hpp`, `rect_tool.hpp`, `ellipse_tool.hpp`, `tool_registry.hpp`, `tool_set.hpp` |
+| `core/shapes/` | `shape_kind.hpp`, `shape_paths.hpp`, `shape_catalog.hpp` |
+| `core/tools/` | `pointer.hpp`, `overlay.hpp`, `tool.hpp`, `freehand_tool.hpp`, `pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `shape_geometry.hpp`, `shape_tool.hpp`, `line_tool.hpp`, `box_shape_tool.hpp`, `box_shape_paint.hpp`, `box_handles.hpp`, `shape_style.hpp`, `staged_edit.hpp`, `curve_tool.hpp`, `polygon_tool.hpp`, `tool_registry.hpp`, `tool_set.hpp` |
 | `io/` | `file_name.hpp`, `text_numbers.hpp`, `atomic_file.hpp`, `image_file.hpp`, `litepaint_import.hpp` |
 | `ui/` | `color_convert.hpp`, `damage_poller.hpp`, `root_view.hpp`, `window_bindings.hpp`, `file_commands.hpp`, `save_flow.hpp`, `app_menus.hpp` |
 | `ui/platform/` | `liteui_image_codec.hpp`, `liteui_clipboard.hpp` |
@@ -239,6 +240,8 @@ What the user draws with.
 | `smoothEdges` | `bool` | `false` | anti-alias the eraser and the shapes (Decision D3); the pen always smooths. Passed to every tool in `ToolContext`; **Tool, Smooth Edges** toggles it |
 
 **Functions**
+
+**`void applyToolRequests()`**: carries out what the tool of the last event asked for (`ToolRequests`): a picked color is written to Color 1 or 2 and that slot becomes the active one; a zoom request becomes one `nextMagnifierZoom` step about the point (`Viewport::toLocal` then `zoomAbout`); `backToPreviousTool` selects `previousTool`. The canvas calls it after every event it hands to a tool; it does nothing when nothing was asked. `selectTool` records the tool it leaves in `ToolState::previousTool`. `toolContext()` points the context's `requests` at the state's own `ToolRequests`.
 
 **`Tool& currentTool()`**: `tools.get(activeTool)`. Select a tool through `AppState::selectTool`, not by assigning `activeTool`: it runs the lifecycle hooks.
 
@@ -506,6 +509,9 @@ Pixel arithmetic in integers. **The rounding rule, used by everything:** a resul
 
 `pixelOf(float)`: the pixel a document position is in (the floor, clamped, NaN is 0). **Depends on:** `core/geometry/irect.hpp`, `core/geometry/point.hpp`, `core/raster/stamp.hpp`, `<algorithm>`, `<cmath>`, `<cstdint>`, `<cstdlib>`. **Test:** `cases/raster.inc` (`[lines]`).
 
+### `core/raster/flood_fill.hpp`
+**`template <class Sink> std::size_t floodFill(const Bitmap&, int seedX, int seedY, Sink&)`**: scanline flood fill, no recursion (a big picture cannot overflow the stack). Grows the seed to the whole horizontal run of pixels with exactly the seed pixel's color, reports it with `sink.plot(x, y, 255)`, then seeds each separate matching run in the rows above and below. **4-connected** (a diagonal gap does not leak). Returns how many pixels it reported; 0 when the seed is outside. The sink may paint the bitmap being read: a one-bit-per-pixel mask of reported pixels means none is looked at twice. **Depends on:** `core/raster/bitmap.hpp`. No UI. **Test:** `cases/basic_tools.inc` (`[fill]`).
+
 ### `core/raster/shape_raster.hpp`
 Rectangles and ellipses as pixels, given as a half-open `IRect` of pixels. `limited(box)` moves a box into +-16384 so the ellipse arithmetic (four sizes multiplied, in 64 bits) cannot overflow; every function applies it. `fillRect(sink, box, clip)`; `outlineRect(sink, stamp, box, clip)` (four stamped lines through the edge pixels: square corners with a square stamp); `fillEllipse(sink, box, clip)`: every pixel whose center is inside the ellipse, by the exact integer test `(2i + 1 - w)^2 h^2 + (2j + 1 - h)^2 w^2 <= w^2 h^2`, so it is symmetric by construction; `outlineEllipse(sink, stamp, box, clip)`: the pixels of the filled ellipse that touch the outside (a thin closed ring), with the stamp pressed on each, walked in two passes (left sides, then right sides) so the `Stamper` stays cheap. **Depends on:** `core/geometry/irect.hpp`, `core/raster/lines.hpp`, `core/raster/stamp.hpp`. **Test:** `cases/raster.inc` (`[shape]`).
 
@@ -637,6 +643,9 @@ The arithmetic behind the scrollbars and the page's place in the view, with no s
 **`Thumb scrollbarThumb(float track, float content, float scroll, float maxScroll)`**
 - Inputs: the track length, the content length along it, the current scroll (0..`maxScroll`) and the largest scroll.
 - Returns: the thumb: `len` is `track^2 / content`, but never shorter than `kMinThumbLen` and never longer than the track; `pos` runs from 0 to `track - len` as the scroll goes from 0 to `maxScroll` (0 when `maxScroll` is 0, so there is nothing to scroll).
+
+### `core/viewport/zoom_steps.hpp`
+The zoom levels the Magnifier steps through, like Paint's: `kMagnifierSteps` (12.5% to 3200%, as `zoom`, 1.0 = 100%) and **`float nextMagnifierZoom(float zoom, bool zoomIn)`**: the smallest step clearly above `zoom` going in, the largest clearly below it going out ("clearly" is 0.5%, so a zoom that is a step to within rounding moves on), the end step at either end. Pure. **Depends on:** `core/viewport/viewport.hpp`. No UI. **Test:** `cases/basic_tools.inc` (`[magnifier]`).
 
 ### `core/viewport/wheel_mapping.hpp`
 `wheelAction(ctrl, shift, wheelZooms)` returns `WheelAction::Zoom`, `ScrollY` or `ScrollX`. Default: wheel scrolls, Shift sideways, Ctrl zooms; with `wheelZooms` Ctrl swaps the two. **Test:** `cases/wheel.inc`.
@@ -850,7 +859,7 @@ What a tool wants drawn over the picture without changing it, in document units:
 ### `core/tools/tool.hpp`
 The tool interface and the small types it speaks, with no liteui types.
 
-**Tool API v2** (all optional, Phase 2): `activate(ctx)`, `deactivate(ctx)` (commit or drop pending work; runs before the next tool's `activate`), `onKey(ctx, ToolKeyEvent)` (true when used), `onDoubleClick(ctx, pos, info)`, `cursor()` (`ToolCursor`: `Crosshair`, `Grab`, `Arrow`), `overlay(ctx, ToolOverlay&)`. `ToolContext` gained `color` and `altColor`: the colors of the button that started the gesture. Not done yet: a `ToolOptions` block (Phase 3/4, when outline and fill styles exist) and `deactivate` on New/Open.
+**Tool API v2** (all optional, Phase 2): `activate(ctx)`, `deactivate(ctx)` (commit or drop pending work; runs before the next tool's `activate`), `onKey(ctx, ToolKeyEvent)` (true when used), `onDoubleClick(ctx, pos, info)`, `cursor()` (`ToolCursor`: `Crosshair`, `Grab`, `Arrow`), `overlay(ctx, ToolOverlay&)`. `ToolContext` gained `color` and `altColor`: the colors of the button that started the gesture. **Phase 3:** `ToolId` now runs Pen, Pencil, Eraser, Fill, Picker, Magnifier, Line, Rect, Ellipse, Hand. A tool cannot change the colors, the zoom or the selected tool (they are not the document's), so `ToolContext::requests` (a `ToolRequests*`, null in a bare context) is where it leaves a request: `pickColor` (`ColorPick`: slot and color), `zoom` (`ZoomRequest`: document point and in/out) and `backToPreviousTool`. `AppState::applyToolRequests()` carries them out after each event. Not done yet: a `ToolOptions` block (Phase 3/4, when outline and fill styles exist) and `deactivate` on New/Open.
 
 **Depends on:** `core/brush/brush.hpp`, `core/tools/pointer.hpp`, `core/tools/overlay.hpp`, `core/document/artwork.hpp`, `core/geometry/point.hpp`, `<array>`, `<cstddef>`, `<cstdint>`. No UI. **Test:** `cases/tools.inc`.
 
@@ -906,9 +915,29 @@ Freehand drawing in the brush's `strokeColor()` (color with opacity), width and 
 **Types:** `class PenTool : public FreehandTool`.
 
 ### `core/tools/eraser_tool.hpp`
-Erases by painting the page color (`kPageColor`, always opaque: **the opacity setting is ignored**) with the brush's width and a round tip (Decision D5: the picture has no transparency, so erasing is painting white). Edges are hard pixels (a round `Stamp` pressed along a Bresenham line) unless `ctx.smoothEdges` is on, which uses anti-aliased capsules instead (Decision D3). `usesColor()` is false. **Depends on:** `core/raster/lines.hpp`, `core/raster/stamp.hpp`, `core/tools/freehand_tool.hpp`. No UI. **Test:** `cases/tools.inc` (`[eraser]`), `cases/brush.inc`, `cases/golden.inc`.
+Paint's eraser. The **left button paints Color 2** (always opaque: **the opacity setting is ignored**) with the brush's width and a round tip (Decision D5: the picture has no transparency, so erasing is painting). The **right button is the color eraser**: it replaces only the pixels that are exactly Color 1 with Color 2 and leaves every other pixel alone (always hard-edged, and a no-op when the two colors are equal). The press reads the button from `PointerInfo`; the context's colors are already the button's (`color`, `altColor`), so the tool never looks at `ColorState`. Edges are hard pixels (a round `Stamp` pressed along a Bresenham line) unless `ctx.smoothEdges` is on, which uses anti-aliased capsules instead (Decision D3). `usesColor()` is false. **Depends on:** `core/raster/lines.hpp`, `core/raster/stamp.hpp`, `core/tools/freehand_tool.hpp`. No UI. **Test:** `cases/tools.inc` (`[eraser]`), `cases/brush.inc`, `cases/golden.inc`.
 
-**Types:** `class EraserTool final : public FreehandTool`. Note: a hard eraser of exactly the width of a soft pen stroke leaves a faint rim (known-issues.md).
+**Types:** `class EraserTool final : public FreehandTool` (overrides `pointerDown` to pick its mode, then calls the base). Note: a hard eraser of exactly the width of a soft pen stroke leaves a faint rim (known-issues.md).
+
+### `core/tools/pencil_tool.hpp`
+Paint's Pencil: one pixel wide, hard-edged, fully opaque, in the color of the button that draws (Color 1 left, Color 2 right). Brush size, opacity and the smoothing flag do not apply: the line is exactly a Bresenham line (`raster::stampLine` with a 1 x 1 square stamp). **Shift held at the press** draws a straight line from the press point to the pointer, snapped to 45 degrees (`shape::constrainLine`) and redrawn on every move (`Painter::restoreAll`); otherwise the gesture is freehand. One gesture is one edit and one undo step; a click leaves one pixel; a cancel keeps what was drawn. **Depends on:** `core/raster/lines.hpp`, `core/raster/stamp.hpp`, `core/tools/shape_geometry.hpp`, `core/tools/tool.hpp`. No UI. **Test:** `cases/basic_tools.inc` (`[pencil]`).
+
+**Types:** `class PencilTool final : public Tool`.
+
+### `core/tools/fill_tool.hpp`
+Paint's "Fill with color": a click floods the contiguous (4-connected) region of exactly the clicked pixel's color with Color 1 (left) or Color 2 (right), fully opaque. A click outside the picture, or on a region that already has the fill color, is **no edit at all** (no undo step, the revision does not move, the redo steps are kept). The whole job happens at the press, in one edit (one undo step), on the UI thread; Phase 10 moves big fills to a worker. **Depends on:** `core/raster/flood_fill.hpp`, `core/document/painter.hpp`, `core/tools/tool.hpp`. No UI. **Test:** `cases/basic_tools.inc` (`[fill]`).
+
+**Types:** `class FillTool final : public Tool`.
+
+### `core/tools/picker_tool.hpp`
+Paint's "Pick color": while the button is down the pixel under the pointer is the new Color 1 (left) or Color 2 (right), and on release the tool used before comes back. It changes no pixels: it leaves `ToolRequests::pickColor` (live on press, move and release) and `backToPreviousTool` (release only) in the context. The middle button and a point outside the picture do nothing. `usesColor()` is false. **Depends on:** `core/tools/tool.hpp`, `core/raster/lines.hpp` (`pixelOf`). No UI. **Test:** `cases/basic_tools.inc` (`[picker]`).
+
+**Types:** `class PickerTool final : public Tool`.
+
+### `core/tools/magnifier_tool.hpp`
+Paint's Magnifier: a left click asks to zoom in one step about the point, a right click to zoom out (`ToolRequests::zoom`; the steps are `core/viewport/zoom_steps.hpp`). The zoom is the view's, so the tool only asks. `usesColor()` is false. **Depends on:** `core/tools/tool.hpp`. No UI. **Test:** `cases/basic_tools.inc` (`[magnifier]`).
+
+**Types:** `class MagnifierTool final : public Tool`.
 
 ### `core/tools/hand_tool.hpp`
 The Hand tool: a left-button drag pans the view. Panning changes the view, not the document, and the canvas already pans with the middle and right buttons, so the canvas does it. This tool only says so through `pansView()` (true) and does nothing if it is ever sent an event. `usesColor()` is false.
@@ -946,21 +975,28 @@ The base of the line, rectangle and ellipse tools. **The shape is painted on the
 **Types:** `struct ShapeStyle { float width; bool smooth; raster::Stamp stamp; }` (the brush at the press, and the round tip for hard lines). `class ShapeTool : public Tool`. Modifiers are read from **every** event (Shift constrains, Alt draws from the center); the release event's decide the final shape. Events without a press are ignored, and a shape does nothing once its edit was closed (Clear, New).
 - Protected, pure virtual: `bool paintShape(Painter&, const ShapeStyle&, Point start, Point end, const PointerMods&, float minDist) const`: paints the shape of a drag and returns true, or paints nothing and returns false when it is too small (`minDist` in document units, `kShapeMinDrag / pxScale`).
 
-### `core/tools/line_tool.hpp`, `core/tools/rect_tool.hpp`, `core/tools/ellipse_tool.hpp`
-**Depends on:** `core/raster/shape_raster.hpp`, `core/tools/shape_geometry.hpp`, `core/tools/shape_tool.hpp`. No UI. **Test:** `cases/shapes.inc`, `cases/golden.inc`.
+### `core/tools/line_tool.hpp`, `core/tools/box_shape_tool.hpp`
+**Depends on:** `core/raster/shape_raster.hpp`, `core/raster/polygon.hpp`, `core/shapes/shape_catalog.hpp`, `core/tools/shape_geometry.hpp`, `core/tools/shape_tool.hpp`. No UI. **Test:** `cases/shapes.inc`, `cases/shape_catalog.inc`, `cases/golden.inc`.
 
-| Class | Hard edges (default) | Smooth edges | Shift | Alt | Kept only if |
-|---|---|---|---|---|---|
-| `LineTool` | a size-`width` round stamp along the Bresenham line between the pixels of the two points | one `capsule` | snaps the end to a multiple of 45 degrees (`constrainLine`) | the press point is the middle | its length is at least `minDist` |
-| `RectTool` | `raster::outlineRect` of the pixel box (`shape::pixelBox`: from the pixel of one corner to the pixel of the other, inclusive) | capsules along `shape::rectPoints` | a square | from the center | **both** sides are at least `minDist` |
-| `EllipseTool` | `raster::outlineEllipse` of the pixel box | capsules along `shape::ellipsePoints` (65 points) | a circle | from the center | both sides are at least `minDist` |
+`LineTool`: a stamp along a Bresenham line, or one `capsule` when smooth; Shift snaps to 45 degrees, Alt makes the press point the middle.
 
-All are `final` subclasses of `ShapeTool`. `rect_tool.hpp` also defines `shape::pixelBox(Box)` and `shape::smoothOutline`. A perfectly flat rectangle or ellipse drag (one side 0) draws nothing.
+`BoxShapeTool`: every box shape of the catalog. `ToolContext::shapes` (read at the press) says which, and whether it has an outline (the pressing button's color) and a fill (the other color). Shift makes the box square, Alt draws from the center; a flat drag draws nothing. Rectangle and Oval use `shape_raster.hpp`; the rest are polygons. Smooth Edges softens outlines only. It also defines `shape::pixelBox` and `shape::smoothOutline`.
+
+`ShapeTool` keeps two painters, fill then outline, and restores them on every move. Subclasses override `paintShape` (outline) and, if they have an inside, `paintInside`.
+
+### `core/shapes/shape_kind.hpp`, `shape_paths.hpp`, `shape_catalog.hpp`
+`ShapeKind`, its names and `ShapeOptions`; each outline as one closed contour of lines and cubic Beziers on a 0..1000 box; `shapes::outline(kind, pixelBox)` flattens one into whole-pixel corners, in integers only. The rounded rectangle is built for the box so its corner radius (at most 20 px) does not stretch. No UI. **Test:** `cases/shape_catalog.inc`.
+
+### `core/raster/polygon.hpp`
+`raster::Vertex`, `strokePolygon` (stamps every edge) and `fillPolygon` (scanline, non-zero rule, exact fraction crossings, half-open rows). No UI. **Test:** `cases/shape_catalog.inc`.
+
+### `ui/widgets/shape_icon.hpp`
+`drawShapeIcon(ctx, kind, w, h)`: a shape's glyph, drawn from its catalog outline. Needs UI.
 
 ### `core/tools/tool_registry.hpp`
-Everything the app knows about each tool, in one table. To add a tool: write the class, add its id to `ToolId` (before `Count`), and add **one row** here, in the same order. The tool strip needs its icon row (`kToolIcons` in `ui/panels/tool_strip.hpp`). The compiler stops you if a row or an icon is missing or out of order, or a letter is reused.
+Everything the app knows about each tool, in one table. To add a tool: write the class, add its id to `ToolId` (before `Count`), and add **one row** here, in the same order. The ribbon needs its icon row (`kToolIcons` in `ui/widgets/tool_icon_table.hpp`). The compiler stops you if a row or an icon is missing or out of order, or a letter is reused.
 
-**Depends on:** every concrete tool header (`pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `line_tool.hpp`, `rect_tool.hpp`, `ellipse_tool.hpp`), `core/tools/tool.hpp`; std: `<array>`, `<cstddef>`, `<memory>`. No UI. **Test:** `cases/tools.inc` (the `registry` cases).
+**Depends on:** every concrete tool header (`pen_tool.hpp`, `pencil_tool.hpp`, `eraser_tool.hpp`, `fill_tool.hpp`, `picker_tool.hpp`, `magnifier_tool.hpp`, `hand_tool.hpp`, `line_tool.hpp`, `box_shape_tool.hpp`), `core/tools/tool.hpp`; std: `<array>`, `<cstddef>`, `<memory>`. No UI. **Test:** `cases/tools.inc` (the `registry` cases).
 
 **Types**
 
@@ -979,7 +1015,7 @@ Everything the app knows about each tool, in one table. To add a tool: write the
 
 | Name | Type | Meaning |
 |---|---|---|
-| `kToolInfos` | `inline constexpr std::array<ToolInfo, kToolCount>` | one row per tool, in `ToolId` order: Pen `B`, Eraser `E`, Line `L`, Rectangle `R`, Ellipse `O`, Hand `H` |
+| `kToolInfos` | `inline constexpr std::array<ToolInfo, kToolCount>` | one row per tool, in `ToolId` order: Pen `B`, Pencil `P`, Eraser `E`, Fill with color `F`, Pick color `I`, Magnifier `M`, Line `L`, Rectangle `R`, Ellipse `O`, Hand `H` |
 
 Three `static_assert`s run at include time: the rows are in `ToolId` order and complete (too few rows leaves a hole that fails this; too many is a compile error of its own), every row has a name, and the letters are distinct capitals. (A missing `make` is caught by a test: GCC cannot compare a function pointer with null at compile time under `-fsanitize=undefined`.)
 
@@ -1108,6 +1144,9 @@ A text button. A plain function, not a class: liteui copies a `View` when it is 
 
 ### `ui/widgets/tool_icon_table.hpp`
 `kToolIcons` (one row per `ToolId`, checked by a `static_assert`) and `toolIconFor(id)`. Moved from the old tool strip. Needs UI.
+
+### `ui/widgets/tool_icons_basic.hpp`
+`drawPencilIcon`, `drawFillIcon`, `drawPickerIcon`, `drawMagnifierIcon`: glyphs of the Phase 3 tools, in the style of `tool_icons.hpp`. Needs UI.
 
 ### `ui/widgets/tab_bar.hpp`
 `makeTabBar(names, selected, select)`: tabs with the selected one lit; `selected` is read live. Needs UI.
@@ -1599,3 +1638,18 @@ The CI. A build matrix (`windows-latest`: `msvc-debug`, `msvc-release`; `ubuntu-
 ### `ui/widgets/topbar.hpp`, `ui/widgets/menu_model.hpp`, `ui/widgets/menubar.hpp`, `ui/app_menus.hpp`
 
 The window has no native title bar (`App` passes `hideTitlebar = true`). `makeTopBar(title, leading, onDragPress)` builds the 36-pixel bar: the menu headers (`leading`), the title as the window-drag area (double press toggles maximize), and the minimize / maximize / close buttons. `menu_model.hpp` holds the data (`MenuItem`, `Menu`, `MenuState`); `menubar.hpp` turns it into Views (`makeMenuHeaders`, `addMenuOverlay`) and binds accelerators (`installMenuShortcuts`). `app_menus.hpp` declares Paint's menus (File, Edit, View, Tool). An item's `enabled` greys it out and also stops its shortcut. Escape closes an open menu before it closes an overlay (`window_bindings.hpp`). **Depends on:** `liteui.hpp`, `state/app_state.hpp`, `core/tools/tool_registry.hpp`. Needs UI. **Test:** none.
+
+### Phase 4 additions (staged shapes, Curve, Polygon)
+
+- `core/tools/tool.hpp`: `ToolId::Curve` and `ToolId::Polygon`; `Tool::hover(ctx, pos, info)` (pointer moved with no gesture running) and `Tool::hasPending()` (work that is not an undo step yet).
+- `core/tools/overlay.hpp`: `OverlayItem` and `ToolOverlay` compare with `==`; `ToolOverlay::bounds()`.
+- `core/tools/shape_style.hpp`: `ShapeStyle`, `kShapeMinDrag`.
+- `core/tools/staged_edit.hpp`: `StagedEdit`, the two painters and the open edit of a shape that is still editable: `begin`, `takeOff`, `commit`, `abort`, `alive`. When the picture is replaced or Clear closes the edit, `alive()` is false and commit/abort do nothing, so a stale tool cannot touch another edit.
+- `core/tools/box_shape_paint.hpp`: `shape::paintBoxShape`, `pixelBox`, `centerBox`, `smoothOutline`.
+- `core/tools/box_handles.hpp`: the eight handles, `grabBox` (hit test, reach `kHandleHit` in screen units) and `dragBox` (resize, flip, move).
+- `core/tools/box_shape_tool.hpp`: `BoxShapeTool`, editable until committed (see the class comment).
+- `core/tools/curve_tool.hpp`: `CurveTool`, `shape::flattenCubic`, `shape::quadToCubic`.
+- `core/tools/polygon_tool.hpp`: `PolygonTool`.
+- `state/app_state.hpp`: `finishToolWork()`, `canUndo()`, `canRedo()`, `clearCanvas()`, `adoptPicture()` (settles the tool, then adopts a picture loaded on a worker); `undo()` drops pending tool work first.
+- `ui/panels/canvas_overlay.hpp`: `drawToolOverlay`, `overlayDamage`; `CanvasDamageTracker::currentOverlay()`; `CanvasGesture::hover`.
+

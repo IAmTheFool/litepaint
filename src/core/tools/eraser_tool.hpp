@@ -4,19 +4,38 @@
 #include "core/raster/stamp.hpp"
 #include "core/tools/freehand_tool.hpp"
 
-// Erases by painting the page color, opaque (Decision D5: the picture has no
-// transparency, so erasing is painting white), with the brush's width and a round
-// tip. The opacity setting does not apply. Edges are hard pixels (a stamp pressed
-// along a Bresenham line) unless the smoothing flag is on, which draws anti-aliased
-// capsules instead (Decision D3).
+// Paint's Eraser. It paints COLOR 2 (usually white), opaque, with the brush's width
+// and a round tip (Decision D5: the picture has no transparency, so erasing is
+// painting). The opacity setting does not apply.
+//
+//   left button   paints Color 2 over everything it touches
+//   right button  the COLOR ERASER: replaces only the pixels that are exactly
+//                 Color 1 with Color 2, and leaves every other pixel alone
+//
+// Edges are hard pixels (a stamp pressed along a Bresenham line) unless the smoothing
+// flag is on, which draws anti-aliased capsules instead (Decision D3). The color
+// eraser is always hard-edged: "exactly Color 1" has no half-covered pixels.
 class EraserTool final : public FreehandTool
 {
 public:
     bool usesColor() const override { return false; }
 
+    void pointerDown(ToolContext& ctx, Point docPos, const PointerInfo& info) override
+    {
+        // The context's colors are the pressed button's: left gives (Color 1, Color 2),
+        // right gives (Color 2, Color 1). The eraser always paints Color 2.
+        colorEraser_ = info.button == PointerButton::Right;
+        paint_ = colorEraser_ ? ctx.color : ctx.altColor;
+        paint_.a = 255;
+        match_ = colorEraser_ ? ctx.altColor : Rgba8{};
+        match_.a = 255;
+        bitmap_ = &ctx.art.bitmap();
+        FreehandTool::pointerDown(ctx, docPos, info);
+    }
+
 protected:
-    Rgba8 paintColor(const ToolContext&) const override { return kPageColor; }
-    bool smoothEdges(const ToolContext& ctx) const override { return ctx.smoothEdges; }
+    Rgba8 paintColor(const ToolContext&) const override { return paint_; }
+    bool smoothEdges(const ToolContext& ctx) const override { return !colorEraser_ && ctx.smoothEdges; }
 
     void begin(Painter& painter, Point p) override
     {
@@ -29,7 +48,15 @@ protected:
         painter.draw(
             [&](Painter& sink)
             {
-                if (smooth())
+                if (colorEraser_)
+                {
+                    if (match_ == paint_)
+                        return; // replacing a color with itself changes nothing
+                    OnlyColor only{sink, *bitmap_, match_};
+                    raster::stampLine(only, stamp_, raster::pixelOf(from.x), raster::pixelOf(from.y),
+                                      raster::pixelOf(to.x), raster::pixelOf(to.y), sink.clip());
+                }
+                else if (smooth())
                     raster::capsule(sink, raster::toFixed(from.x, from.y), raster::toFixed(to.x, to.y),
                                     raster::capsuleRadius(width()), sink.clip());
                 else
@@ -39,5 +66,22 @@ protected:
     }
 
 private:
+    // Passes a pixel on to the painter only where the picture still has `match`.
+    struct OnlyColor
+    {
+        Painter& to;
+        const Bitmap& bm;
+        Rgba8 match;
+        void plot(int x, int y, std::uint8_t coverage)
+        {
+            if (bm.contains(x, y) && bm.at(x, y) == match)
+                to.plot(x, y, coverage);
+        }
+    };
+
     raster::Stamp stamp_;
+    Rgba8 paint_ = kPageColor;
+    Rgba8 match_{};
+    const Bitmap* bitmap_ = nullptr;
+    bool colorEraser_ = false;
 };

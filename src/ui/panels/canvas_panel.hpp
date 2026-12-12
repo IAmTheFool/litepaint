@@ -50,7 +50,7 @@ public:
             // The display scale is only known here, not in onLayout.
             state_.viewport.setDpr(ctx.devicePixelRatio());
             tracker_.painted();
-            paintCanvas(ctx, state_.viewport, state_.artwork, texture_, drop_.hovering());
+            paintCanvas(ctx, state_.viewport, state_.artwork, texture_, tracker_.currentOverlay(), drop_.hovering());
         };
         // Retained: the canvas keeps its pixels, and a repaint only redraws the
         // box that changed (a stroke, a shape being dragged) unless the whole view

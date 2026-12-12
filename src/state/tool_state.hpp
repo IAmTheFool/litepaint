@@ -13,7 +13,9 @@ struct ToolState
     Brush brush;       // size and opacity
     ColorState colors; // Color 1 (left button) and Color 2 (right button)
     ToolId activeTool = ToolId::Pen;
+    ToolId previousTool = ToolId::Pen; // the tool used before the active one (Pick color goes back to it)
     ToolSet tools;
+    ShapeOptions shapes; // the Shape tool's shape, outline and fill
     CustomColors customColors; // saved with "Add to Custom Colors"
     RecentColors recentColors; // colors drawn with, newest first
     // Anti-alias the eraser and the shapes (Decision D3). Off by default: hard pixels,

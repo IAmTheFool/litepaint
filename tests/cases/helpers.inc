@@ -147,3 +147,17 @@ bool isBlank(const Bitmap& b) { return inkedPixels(b) == 0; }
 
 std::string tempPath(const char* name) { return (std::filesystem::temp_directory_path() / name).string(); }
 } // namespace
+
+// The Shape tool held to one kind, for the rectangle and ellipse cases.
+template <ShapeKind K>
+class FixedShapeTool final : public BoxShapeTool
+{
+public:
+    void pointerDown(ToolContext& ctx, Point docPos, const PointerInfo& info) override
+    {
+        ctx.shapes.kind = K;
+        BoxShapeTool::pointerDown(ctx, docPos, info);
+    }
+};
+using RectTool = FixedShapeTool<ShapeKind::Rectangle>;
+using EllipseTool = FixedShapeTool<ShapeKind::Oval>;

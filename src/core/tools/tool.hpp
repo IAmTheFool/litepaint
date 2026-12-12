@@ -2,9 +2,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include "core/brush/brush.hpp"
 #include "core/document/artwork.hpp"
 #include "core/geometry/point.hpp"
+#include "core/shapes/shape_kind.hpp"
 #include "core/tools/overlay.hpp"
 #include "core/tools/pointer.hpp"
 
@@ -13,10 +15,15 @@
 enum class ToolId
 {
     Pen,
+    Pencil,
     Eraser,
+    Fill,
+    Picker,
+    Magnifier,
     Line,
-    Rect,
-    Ellipse,
+    Curve,   // a line bent by up to two drags
+    Shape,   // every box shape; which one is ToolContext::shapes
+    Polygon, // click by click, closed by a double click
     Hand,
     Count, // not a tool: how many there are
 };
@@ -37,6 +44,28 @@ constexpr std::array<ToolId, kToolCount> allTools()
 // Every tool, in toolbox order (the order of the tool strip): the order of ToolId.
 inline constexpr std::array<ToolId, kToolCount> kAllTools = tool_detail::allTools();
 
+// What a tool may ASK of the app, beyond painting: a tool cannot change the colors,
+// the zoom or the selected tool itself (they are not the document's), so it leaves
+// a request here and AppState::applyToolRequests() carries it out after the event.
+struct ColorPick
+{
+    ColorSlot slot = ColorSlot::Primary;
+    Rgba8 color{0, 0, 0, 255};
+};
+
+struct ZoomRequest
+{
+    Point at;        // the document point to zoom about
+    bool zoomIn = true;
+};
+
+struct ToolRequests
+{
+    std::optional<ColorPick> pickColor;  // set Color 1 or Color 2
+    std::optional<ZoomRequest> zoom;     // one magnifier step
+    bool backToPreviousTool = false;     // select the tool that was used before this one
+};
+
 // What a tool may touch while it handles an event. Built by the caller for each
 // event, so the values are current: `pxScale` changes with zoom.
 struct ToolContext
@@ -52,6 +81,11 @@ struct ToolContext
     // `color`, fills with `altColor`, and never looks at buttons.
     Rgba8 color{20, 20, 20, 255};
     Rgba8 altColor{255, 255, 255, 255};
+    // Where a tool leaves its requests (see ToolRequests). Null in a context built
+    // without an app around it (most tests), and a tool then simply asks nothing.
+    ToolRequests* requests = nullptr;
+    // What the Shape tool draws.
+    ShapeOptions shapes{};
 };
 
 // The mouse cursor a tool wants over the picture. ui/ maps it to the real one.
@@ -100,6 +134,13 @@ public:
     // and pointerUp, and only to the tool that got them.
     virtual void onDoubleClick(ToolContext&, Point, const PointerInfo&) {}
     virtual ToolCursor cursor() const { return ToolCursor::Crosshair; }
+    // The pointer moved over the picture with no button down and no gesture running
+    // (a polygon's rubber band follows it). Never sent during a gesture.
+    virtual void hover(ToolContext&, Point, const PointerInfo&) {}
+    // Whether the tool still holds work that is not a finished undo step: a shape that
+    // can still be adjusted, a polygon half drawn. While true, Escape (and Undo) drop it
+    // and deactivate() / Enter commit it.
+    virtual bool hasPending() const { return false; }
     // Adds what to draw over the picture (selection ants, handles, rubber bands).
     // Not called while the tool has nothing to show; adds nothing by default.
     virtual void overlay(const ToolContext&, ToolOverlay&) const {}

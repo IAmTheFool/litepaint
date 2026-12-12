@@ -235,8 +235,7 @@ TEST_CASE("Tools say whether they paint with the brush color", "[color][tools]")
     ToolSet set;
     REQUIRE(set.get(ToolId::Pen).usesColor());
     REQUIRE(set.get(ToolId::Line).usesColor());
-    REQUIRE(set.get(ToolId::Rect).usesColor());
-    REQUIRE(set.get(ToolId::Ellipse).usesColor());
+    REQUIRE(set.get(ToolId::Shape).usesColor());
     REQUIRE_FALSE(set.get(ToolId::Eraser).usesColor());
 }
 

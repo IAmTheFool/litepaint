@@ -1,6 +1,6 @@
 // Shape geometry and the line, rectangle and ellipse tools.
 // Headers: core/tools/shape_geometry.hpp, shape_tool.hpp, line_tool.hpp,
-// rect_tool.hpp, ellipse_tool.hpp.
+// box_shape_tool.hpp.
 
 namespace
 {
@@ -34,7 +34,9 @@ std::set<std::pair<int, int>> inkSet(const Bitmap& b)
     return s;
 }
 
-// Drives any tool through press, one move and release at the same end point.
+// Drives any tool through press, one move and release at the same end point, then
+// settles what is left to commit (a box shape stays editable after the release, see
+// BoxShapeTool; `dragOnly` leaves it so).
 struct ShapeRig
 {
     Artwork art{300, 300};
@@ -46,13 +48,19 @@ struct ShapeRig
     ShapeRig() { brush.width = 1.0f; }
 
     ToolContext ctx() { return ToolContext{art, brush, pxScale, smooth, colors.color1, colors.color2}; }
-    void drag(Tool& tool, Point from, Point to, bool shift = false, bool alt = false)
+    void dragOnly(Tool& tool, Point from, Point to, bool shift = false, bool alt = false)
     {
         ToolContext c = ctx();
         const PointerInfo info = withMods(shift, alt);
         tool.pointerDown(c, from, info);
         tool.pointerMove(c, to, info);
         tool.pointerUp(c, to, info);
+    }
+    void drag(Tool& tool, Point from, Point to, bool shift = false, bool alt = false)
+    {
+        dragOnly(tool, from, to, shift, alt);
+        ToolContext c = ctx();
+        tool.deactivate(c); // commits a shape that is still being edited
     }
     const Bitmap& bitmap() const { return art.bitmap(); }
 };
@@ -401,7 +409,7 @@ TEST_CASE("ShapeTool paints on the picture while dragging, with no ghost of wher
     // Drag around, then compare the picture with one made by dragging straight to the last
     // point: they must be the same, for every kind of shape, smooth or hard.
     for (bool smooth : {false, true})
-        for (ToolId id : {ToolId::Line, ToolId::Rect, ToolId::Ellipse})
+        for (ToolId id : {ToolId::Line, ToolId::Shape})
         {
             ShapeRig live;
             live.smooth = smooth;
@@ -418,6 +426,7 @@ TEST_CASE("ShapeTool paints on the picture while dragging, with no ghost of wher
                 REQUIRE_FALSE(isBlank(live.bitmap())); // the shape is on the picture
             }
             tool.pointerUp(ctx, Point{140.5f, 90.5f}, info);
+            tool.deactivate(ctx);
 
             ShapeRig direct;
             direct.smooth = smooth;
@@ -577,7 +586,6 @@ TEST_CASE("ShapeTool survives drags thousands of pixels off the page", "[shapes]
 TEST_CASE("ToolSet has a tool for every id", "[shapes][app]")
 {
     ToolSet set;
-    REQUIRE(&set.get(ToolId::Line) != &set.get(ToolId::Rect));
-    REQUIRE(&set.get(ToolId::Rect) != &set.get(ToolId::Ellipse));
+    REQUIRE(&set.get(ToolId::Line) != &set.get(ToolId::Shape));
     REQUIRE(&set.get(ToolId::Pen) != &set.get(ToolId::Line));
 }

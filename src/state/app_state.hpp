@@ -13,6 +13,7 @@
 #include "state/tool_state.hpp"
 #include "state/ui_state.hpp"
 #include "core/viewport/viewport.hpp"
+#include "core/viewport/zoom_steps.hpp"
 
 // Single source of truth for the app. UI code gets this by reference.
 //
@@ -52,8 +53,18 @@ struct AppState : DocumentSession, ToolState, UiState
 
     // Undo and redo. They can change the page size (a Resize step), so the
     // viewport follows. The UI calls these, never artwork.undo() directly.
+    //
+    // A tool may hold work that is not an undo step yet (a shape with its handles, a
+    // polygon half drawn). Undo drops that first, as Paint does, and only the next
+    // Undo goes back a step; canUndo() counts it, because artwork.canUndo() is false
+    // while the tool's edit is open.
+    bool canUndo() { return currentTool().hasPending() || artwork.canUndo(); }
+    bool canRedo() { return !currentTool().hasPending() && artwork.canRedo(); }
+
     bool undo()
     {
+        if (currentTool().hasPending())
+            return toolKey(ToolKeyEvent{ToolKey::Escape, PointerMods{}}); // drops it
         const bool done = artwork.undo();
         if (done)
             syncViewportToArtwork();
@@ -67,6 +78,14 @@ struct AppState : DocumentSession, ToolState, UiState
         return done;
     }
 
+    // Clear Canvas: whatever the tool still holds is committed first (so Undo can bring
+    // it back), then the picture is cleared as one more step.
+    void clearCanvas()
+    {
+        finishToolWork();
+        artwork.clear();
+    }
+
     // ---- tools ----
     // The context a tool gets for an event of `button`: the document, the brush, the
     // zoom, and the colors that button draws with (left: Color 1, right: Color 2;
@@ -74,7 +93,35 @@ struct AppState : DocumentSession, ToolState, UiState
     ToolContext toolContext(PointerButton button = PointerButton::Left)
     {
         return ToolContext{artwork,  brush,  viewport.pxScale(), smoothEdges,
-                           colorFor(colors, button), otherColorFor(colors, button)};
+                           colorFor(colors, button), otherColorFor(colors, button), &toolRequests_, shapes};
+    }
+
+    // Picking a shape in the gallery also selects the Shape tool.
+    void selectShape(ShapeKind kind)
+    {
+        shapes.kind = kind;
+        selectTool(ToolId::Shape);
+    }
+
+    // Carries out what a tool asked for during the last event (ToolRequests): a
+    // picked color, one magnifier step, going back to the previous tool. The canvas
+    // calls this after every event it hands to a tool; it does nothing when the
+    // tool asked for nothing.
+    void applyToolRequests()
+    {
+        const ToolRequests r = std::exchange(toolRequests_, ToolRequests{});
+        if (r.pickColor)
+        {
+            colors.get(r.pickColor->slot) = r.pickColor->color;
+            colors.active = r.pickColor->slot;
+        }
+        if (r.zoom)
+        {
+            const Point at = viewport.toLocal(r.zoom->at);
+            viewport.zoomAbout(nextMagnifierZoom(viewport.zoom(), r.zoom->zoomIn), at.x, at.y);
+        }
+        if (r.backToPreviousTool)
+            selectTool(previousTool);
     }
 
     // Makes `id` the active tool: the old tool is deactivated first (it commits or
@@ -87,8 +134,18 @@ struct AppState : DocumentSession, ToolState, UiState
             return;
         ToolContext ctx = toolContext();
         tools.get(activeTool).deactivate(ctx);
+        previousTool = activeTool;
         activeTool = id;
         tools.get(id).activate(ctx);
+    }
+
+    // Tells the active tool to commit what it still holds (deactivate, see Tool): called
+    // before anything that saves the picture, replaces it or asks what to do with it.
+    // The tool stays the active one.
+    void finishToolWork()
+    {
+        ToolContext ctx = toolContext();
+        currentTool().deactivate(ctx);
     }
 
     // A key for the active tool. True when the tool used it.
@@ -104,6 +161,7 @@ struct AppState : DocumentSession, ToolState, UiState
     // overlay is open exactly as long as it waits.
     void guard(std::function<void()> action)
     {
+        finishToolWork(); // a shape still being edited counts as work to save
         pending_.request(dirty(), std::move(action));
         syncConfirmOverlay();
     }
@@ -144,6 +202,7 @@ struct AppState : DocumentSession, ToolState, UiState
     // False (and a notice) when there is not enough memory for it.
     bool newDocument(int width, int height)
     {
+        finishToolWork();
         if (!resetDocument(width, height))
         {
             notice.set("Not enough memory for a picture that size");
@@ -156,6 +215,7 @@ struct AppState : DocumentSession, ToolState, UiState
 
     bool openFile(const std::string& path)
     {
+        finishToolWork();
         std::string error;
         if (loadFrom(path, ports.imageCodec(), error))
         {
@@ -167,8 +227,17 @@ struct AppState : DocumentSession, ToolState, UiState
         return false;
     }
 
+    // Makes a picture that was read elsewhere (state/file_jobs.hpp, on a worker) the
+    // document. The tool is told first: it may have been busy while the file loaded.
+    void adoptPicture(Bitmap&& bitmap, const std::string& path)
+    {
+        finishToolWork();
+        DocumentSession::adoptLoaded(std::move(bitmap), path);
+    }
+
     bool saveFile(const std::string& path)
     {
+        finishToolWork(); // the file holds a finished picture, not a shape being edited
         std::string error;
         if (saveTo(path, ports.imageCodec(), error))
         {
@@ -222,4 +291,5 @@ private:
     }
 
     PendingAction pending_;
+    ToolRequests toolRequests_; // what the tool of the current event asked for; see applyToolRequests
 };

@@ -5,6 +5,7 @@
 #include "core/geometry/irect.hpp"
 #include "core/viewport/viewport.hpp"
 #include "ui/color_convert.hpp"
+#include "ui/panels/canvas_overlay.hpp"
 #include "ui/panels/page_geometry.hpp"
 #include "ui/panels/page_texture.hpp"
 
@@ -71,9 +72,9 @@ inline IRect pixelsUnder(const PageGeometry& pg, const DirtyRect& r)
                                static_cast<int>(std::ceil(toPx(r.right(), pg.ox))) + 1, static_cast<int>(std::ceil(toPx(r.bottom(), pg.oy))) + 1});
 }
 
-// Backdrop, page, the picture's texture, scrollbars.
+// Backdrop, page, the picture's texture, the active tool's overlay, scrollbars.
 inline void paintCanvas(CanvasContext& ctx, const Viewport& vp, const Artwork& artwork, const PageTexture& texture,
-                        bool dropHover)
+                        const ToolOverlay& overlay, bool dropHover)
 {
     const float w = ctx.width(), h = ctx.height();
     ctx.setFillColor(Color{30, 30, 30});
@@ -111,6 +112,7 @@ inline void paintCanvas(CanvasContext& ctx, const Viewport& vp, const Artwork& a
     ctx.setStrokeColor(Color{90, 90, 95});
     ctx.setLineWidth(1);
     ctx.strokeRect(ox, oy, pw, ph);
+    drawToolOverlay(ctx, pg, overlay); // over the page and the margin, under the scrollbars
     ctx.restore();
 
     drawScrollbars(ctx, vp, g);

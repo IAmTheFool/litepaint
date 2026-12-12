@@ -61,6 +61,7 @@ The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are
 | `registry` | 8 | `tools.inc` | the tool table (`kToolInfos`), `toolName` / `toolKey`, what `ToolSet` builds, a gesture following its own tool |
 | `shapes` | 34 | `shapes.inc`, `brush.inc` | `shape::` geometry and the line, rectangle and ellipse tools, painted on the picture |
 | `line` `rect` `ellipse` | 4 / 4 / 2 | `shapes.inc` | one tool each: exact pixels, modifiers, smooth variants |
+| `catalog` | 8 | `shape_catalog.inc` | every box shape: exact bounds, fill never leaks, symmetry, outline and fill colors, undo, golden picture |
 | `color` | 21 | `hsv.inc` | `Hsv`, `toHex`/`parseHex`, `ColorPicker`, `RecentColors` |
 | `smoothing` | 16 | `smoothing.inc` | `smoothPath` and `PathSmoother` (incremental equals batch) |
 | `page` | 16 | `page.inc` | `parsePageSize`, the presets, the artwork's size, `Viewport::setDocSize`, New document |
@@ -452,6 +453,9 @@ It defines one helper in an anonymous namespace: **`struct ToolRig`** holds an `
 | Only the Hand tool pans the view | `tools` | `pansView()` is true for `Hand` and false for the other five |
 | AppState can select the Hand tool | `tools` `app` | `currentTool().pansView()` is true for `Hand`, false again for `Pen` |
 
+### `tests/cases/basic_tools.inc`
+Phase 3: `raster::floodFill` (region, 4-connectivity, corridor, snake, checkerboard, outside), `FillTool`, `PencilTool`, the Eraser's Color 2 and the color eraser, `PickerTool` and `MagnifierTool` (the requests they leave), `nextMagnifierZoom`, `Viewport::toLocal`, and `AppState::applyToolRequests` (color set, slot activated, back to the previous tool, a request is carried out once, the zoom keeps the point under the pointer). Uses `ToolRig` from `tools.inc`. Headers: `core/tools/{pencil,fill,picker,magnifier,eraser}_tool.hpp`, `core/raster/flood_fill.hpp`, `core/viewport/zoom_steps.hpp`, `state/app_state.hpp`.
+
 ### `tests/cases/shapes.inc`
 The shape geometry and the line, rectangle and ellipse tools. Headers: `core/tools/shape_geometry.hpp`, `shape_tool.hpp`, `line_tool.hpp`, `rect_tool.hpp`, `ellipse_tool.hpp`.
 
@@ -676,4 +680,8 @@ Tags: `[workers]`, `[file_jobs]`, `[stress]`. These use real threads, so every w
 | A completion may start the next job | save then open through `proceed()` |
 | A guarded drop asks first, then opens in the background | |
 | Destroying the pool with a job in flight | the state is left untouched |
+
+### staged_shapes.inc and curve_polygon.inc  (tags `stage`, `box`, `curve`, `polygon`)
+
+Shapes that stay editable until committed. Box shapes: eight handles in the overlay, settling is one undo step, a press elsewhere settles and starts the next shape, resizing a handle gives exactly the picture of drawing that box from the start (hard and smooth, four shape kinds), flipping, no jump when a handle is taken off center, one pixel minimum, moving leaves no ghost, reach in screen units, Escape and Enter, cancel of a handle drag, a replaced picture or Clear leaves the tool inert, a translucent shape stays one coat. Curve: line, Shift snap, bends, second bend commits, Enter, Escape, cancel, tool change. Polygon: double click, Enter and click-on-first-corner close identically, dragged first side, rubber band without ghosts, Shift, Escape, Backspace, tool change, overlay handle, outline/fill/smooth, replaced picture. AppState: Undo drops pending work first, selecting a tool, `guard`, New, Clear and save settle it.
 

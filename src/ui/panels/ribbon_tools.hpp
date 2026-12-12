@@ -9,13 +9,19 @@
 #include "ui/widgets/dropdown_button.hpp"
 #include "ui/widgets/group_box.hpp"
 #include "ui/widgets/labeled_icon_button.hpp"
+#include "ui/widgets/shape_icon.hpp"
+#include "ui/widgets/toggle_button.hpp"
 #include "ui/widgets/slider.hpp"
 #include "ui/widgets/tool_icon_table.hpp"
 
-// The Tools, Shapes and Size groups of the Home tab.
+// The Tools, Shapes and Size groups of the Home tab. (The Pen stays in Tools until the
+// Brushes group of Phase 3 step 6 takes it.)
 namespace ribbon_detail
 {
-inline bool isShape(ToolId id) { return id == ToolId::Line || id == ToolId::Rect || id == ToolId::Ellipse; }
+inline bool isShape(ToolId id)
+{
+    return id == ToolId::Line || id == ToolId::Curve || id == ToolId::Shape || id == ToolId::Polygon;
+}
 
 // A fixed-width caption or value next to a slider.
 inline View makeCaption(std::function<std::string()> text, float width, Color color)
@@ -52,7 +58,8 @@ inline View makeToolsGroup(AppState& state)
     View row;
     row.style.direction = FlexDirection::Row;
     row.style.gap = 4;
-    for (const ToolId id : {ToolId::Pen, ToolId::Eraser, ToolId::Hand})
+    for (const ToolId id : {ToolId::Pencil, ToolId::Fill, ToolId::Eraser, ToolId::Picker, ToolId::Magnifier,
+                            ToolId::Pen, ToolId::Hand})
         row.addChild(makeLabeledIconButton(
             56, toolName(id),
             [id](CanvasContext& ctx, float w, float h) { toolIconFor(id)(ctx, w, h); },
@@ -76,14 +83,38 @@ inline View makeShapesGroup(AppState& state)
     glyph.style.height = Size::pixel(28);
     glyph.onPaint = [&state](CanvasContext& ctx)
     {
-        const ToolId id = ribbon_detail::isShape(state.activeTool) ? state.activeTool : ToolId::Rect;
-        toolIconFor(id)(ctx, ctx.width(), ctx.height());
+        if (state.activeTool == ToolId::Line || state.activeTool == ToolId::Curve || state.activeTool == ToolId::Polygon)
+            toolIconFor(state.activeTool)(ctx, ctx.width(), ctx.height());
+        else
+            drawShapeIcon(ctx, state.shapes.kind, ctx.width(), ctx.height());
     };
     col.addChild(std::move(glyph));
     col.addChild(makeDropdownButton(
-        state, PopupId::Shapes, [&state] { return std::string(ribbon_detail::isShape(state.activeTool) ? toolName(state.activeTool) : "Shapes"); },
-        100, 28, "Pick a shape"));
-    return makeGroupBox("Shapes", std::move(col));
+        state, PopupId::Shapes,
+        [&state]
+        {
+            if (state.activeTool == ToolId::Shape)
+                return std::string(shapeName(state.shapes.kind));
+            return std::string(ribbon_detail::isShape(state.activeTool) ? toolName(state.activeTool) : "Shapes");
+        },
+        130, 28, "Pick a shape"));
+
+    View styles;
+    styles.style.direction = FlexDirection::Column;
+    styles.style.gap = 4;
+    styles.addChild(makeToggleButton(
+        "Outline", 64, [&state] { return state.shapes.outline; },
+        [&state] { state.shapes.outline = !state.shapes.outline; }, "Outline in the color of the button you drag with"));
+    styles.addChild(makeToggleButton(
+        "Fill", 64, [&state] { return state.shapes.fill; }, [&state] { state.shapes.fill = !state.shapes.fill; },
+        "Fill with the other color"));
+
+    View row;
+    row.style.direction = FlexDirection::Row;
+    row.style.gap = 6;
+    row.addChild(std::move(col));
+    row.addChild(std::move(styles));
+    return makeGroupBox("Shapes", std::move(row));
 }
 
 inline View makeSizeGroup(AppState& state, DamagePoller& damage)

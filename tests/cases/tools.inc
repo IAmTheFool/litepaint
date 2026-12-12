@@ -462,8 +462,7 @@ TEST_CASE("Tool letters are the documented ones and unique", "[tools]")
     REQUIRE(toolKey(ToolId::Pen) == 'B');
     REQUIRE(toolKey(ToolId::Eraser) == 'E');
     REQUIRE(toolKey(ToolId::Line) == 'L');
-    REQUIRE(toolKey(ToolId::Rect) == 'R');
-    REQUIRE(toolKey(ToolId::Ellipse) == 'O');
+    REQUIRE(toolKey(ToolId::Shape) == 'R');
     REQUIRE(toolKey(ToolId::Hand) == 'H');
     for (size_t i = 0; i < kAllTools.size(); ++i)
         for (size_t j = i + 1; j < kAllTools.size(); ++j)
@@ -474,7 +473,7 @@ TEST_CASE("Every tool has a name", "[tools]")
 {
     for (ToolId id : kAllTools)
         REQUIRE(std::string(toolName(id)).size() > 2);
-    REQUIRE(std::string(toolName(ToolId::Rect)) == "Rectangle");
+    REQUIRE(std::string(toolName(ToolId::Shape)) == "Shapes");
 }
 
 // ---- the tool registry (core/tools/tool_registry.hpp) ----
@@ -556,7 +555,7 @@ TEST_CASE("A gesture goes on with the tool that started it, even after another i
     ToolContext ctx{art, brush, 1.0f};
     const PointerInfo info;
 
-    t.activeTool = ToolId::Rect;
+    t.activeTool = ToolId::Shape;
     Tool& rect = t.currentTool(); // what the canvas keeps as the gesture's tool
     rect.pointerDown(ctx, {20, 20}, info);
     t.activeTool = ToolId::Pen; // the user presses a tool letter in the middle of the drag
@@ -564,6 +563,8 @@ TEST_CASE("A gesture goes on with the tool that started it, even after another i
     REQUIRE(art.editOpen());
     REQUIRE_FALSE(isBlank(art.bitmap())); // the shape is on the picture, so it repaints by itself
     rect.pointerUp(ctx, {120, 90}, info);
+    REQUIRE(rect.hasPending()); // still editable: its handles are showing
+    rect.deactivate(ctx);
     REQUIRE(art.history().undoSteps() == 1);
 }
 

@@ -68,6 +68,8 @@ TEST_CASE("Tool API v2 has do-nothing defaults for every tool", "[lifecycle][too
         t.activate(ctx);
         t.deactivate(ctx);
         t.onDoubleClick(ctx, Point{5, 5}, PointerInfo{});
+        t.hover(ctx, Point{5, 5}, PointerInfo{});
+        REQUIRE_FALSE(t.hasPending());
         REQUIRE_FALSE(t.onKey(ctx, ToolKeyEvent{ToolKey::Escape, PointerMods{}}));
         ToolOverlay o;
         t.overlay(ctx, o);
@@ -83,7 +85,7 @@ TEST_CASE("Cursors: the Hand grabs, the drawing tools cross", "[lifecycle][tools
     REQUIRE(tools.get(ToolId::Hand).cursor() == ToolCursor::Grab);
     REQUIRE(tools.get(ToolId::Pen).cursor() == ToolCursor::Crosshair);
     REQUIRE(tools.get(ToolId::Eraser).cursor() == ToolCursor::Crosshair);
-    REQUIRE(tools.get(ToolId::Rect).cursor() == ToolCursor::Crosshair);
+    REQUIRE(tools.get(ToolId::Shape).cursor() == ToolCursor::Crosshair);
 }
 
 TEST_CASE("selectTool deactivates the old tool, then activates the new one", "[lifecycle][app]")

@@ -5,6 +5,7 @@
 #include "ui/widgets/context_menu_panel.hpp"
 #include "ui/widgets/gallery_grid.hpp"
 #include "ui/widgets/popup_panel.hpp"
+#include "ui/widgets/shape_icon.hpp"
 #include "ui/widgets/size_row.hpp"
 #include "ui/widgets/tool_icon_table.hpp"
 
@@ -13,7 +14,7 @@
 // open id is shown, at the corner PopupState gives it. Hidden through
 // Style::display while closed, like every overlay (architecture rule 15).
 //
-//   Shapes   the shape gallery (today's three; Phase 4 fills it with 23)
+//   Shapes   the shape gallery: Line and the catalog's box shapes
 //   Size     the four sizes of Paint's size menu
 //   Context  a context menu at the pointer (Phase 5's selection uses it)
 class PopupLayer
@@ -45,10 +46,11 @@ public:
     View& view() { return overlay_; }
 
 private:
+    // Line, Curve and Polygon, then every shape of the catalog, seven to a row.
     static View shapeGallery(AppState& state)
     {
         std::vector<GalleryCell> cells;
-        for (const ToolId id : {ToolId::Line, ToolId::Rect, ToolId::Ellipse})
+        for (const ToolId id : {ToolId::Line, ToolId::Curve, ToolId::Polygon})
             cells.push_back(GalleryCell{
                 [id](CanvasContext& ctx, float w, float h) { toolIconFor(id)(ctx, w, h); }, toolName(id),
                 [&state, id] { return state.activeTool == id; },
@@ -57,7 +59,19 @@ private:
                     state.selectTool(id);
                     state.closeOverlay(Overlay::Popup);
                 }});
-        return makeGalleryGrid(cells, 4, 36);
+        for (std::size_t i = 0; i < kShapeCount; ++i)
+        {
+            const auto kind = static_cast<ShapeKind>(i);
+            cells.push_back(GalleryCell{
+                [kind](CanvasContext& ctx, float w, float h) { drawShapeIcon(ctx, kind, w, h); }, shapeName(kind),
+                [&state, kind] { return state.activeTool == ToolId::Shape && state.shapes.kind == kind; },
+                [&state, kind]
+                {
+                    state.selectShape(kind);
+                    state.closeOverlay(Overlay::Popup);
+                }});
+        }
+        return makeGalleryGrid(cells, 7, 36);
     }
 
     static View sizeList(AppState& state)

@@ -3,6 +3,7 @@
 #include "liteui.hpp"
 #include "core/tools/tool.hpp"
 #include "ui/widgets/tool_icons.hpp"
+#include "ui/widgets/tool_icons_basic.hpp"
 
 // The icon of every tool: one row per ToolId, in the same order.
 struct ToolIconRow
@@ -13,10 +14,15 @@ struct ToolIconRow
 
 inline constexpr std::array<ToolIconRow, kToolCount> kToolIcons{{
     {ToolId::Pen, drawPenIcon},
+    {ToolId::Pencil, drawPencilIcon},
     {ToolId::Eraser, drawEraserIcon},
+    {ToolId::Fill, drawFillIcon},
+    {ToolId::Picker, drawPickerIcon},
+    {ToolId::Magnifier, drawMagnifierIcon},
     {ToolId::Line, drawLineIcon},
-    {ToolId::Rect, drawRectIcon},
-    {ToolId::Ellipse, drawEllipseIcon},
+    {ToolId::Curve, drawCurveIcon},
+    {ToolId::Shape, drawRectIcon},
+    {ToolId::Polygon, drawPolygonIcon},
     {ToolId::Hand, drawHandIcon},
 }};
 

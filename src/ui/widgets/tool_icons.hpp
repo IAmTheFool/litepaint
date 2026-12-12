@@ -63,16 +63,6 @@ inline void drawRectIcon(CanvasContext& ctx, float w, float h)
     ctx.strokeRect(w * 0.12f, h * 0.24f, w * 0.76f, h * 0.52f);
 }
 
-// An ellipse outline.
-inline void drawEllipseIcon(CanvasContext& ctx, float w, float h)
-{
-    ctx.setStrokeColor(Color{235, 235, 235});
-    ctx.setLineWidth(2);
-    ctx.beginPath();
-    ctx.ellipse(w / 2, h / 2, w * 0.38f, h * 0.27f, 0, 0, 6.2831853f);
-    ctx.stroke();
-}
-
 // Four arrows pointing outward: "move the view".
 inline void drawHandIcon(CanvasContext& ctx, float w, float h)
 {

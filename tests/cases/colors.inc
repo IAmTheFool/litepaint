@@ -83,7 +83,7 @@ TEST_CASE("A shape's outline uses the color of the button that drew it", "[color
 {
     for (const PointerButton button : {PointerButton::Left, PointerButton::Right})
     {
-        ToolRig r(ToolId::Rect);
+        ToolRig r(ToolId::Shape);
         r.brush.width = 3.0f;
         r.colors.color1 = Rgba8{200, 0, 0, 255};
         r.colors.color2 = Rgba8{0, 0, 200, 255};
@@ -97,19 +97,22 @@ TEST_CASE("A shape's outline uses the color of the button that drew it", "[color
     }
 }
 
-TEST_CASE("The eraser paints the page color with either button", "[colors][tools][eraser]")
+TEST_CASE("The eraser paints Color 2 with the left button and color-erases with the right", "[colors][tools][eraser]")
 {
+    const Rgba8 ground{30, 60, 90, 255};
     for (const PointerButton button : {PointerButton::Left, PointerButton::Right})
     {
         ToolRig r(ToolId::Eraser);
-        r.art.setBitmap(Bitmap(200, 200, Rgba8{30, 60, 90, 255}));
+        r.art.setBitmap(Bitmap(200, 200, ground));
         r.brush.width = 9.0f;
         r.colors.color1 = Rgba8{200, 0, 0, 255};
         r.colors.color2 = Rgba8{0, 0, 200, 255};
         r.info.button = button;
         r.down({50.5f, 50.5f});
         r.up({50.5f, 50.5f});
-        REQUIRE(r.at(50, 50) == kPageColor);
+        // Left: Color 2 over whatever is there. Right: only pixels equal to Color 1 change,
+        // and this picture has none, so it stays as it was.
+        REQUIRE(r.at(50, 50) == (button == PointerButton::Left ? Rgba8{0, 0, 200, 255} : ground));
     }
 }
 
