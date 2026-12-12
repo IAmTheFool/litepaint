@@ -11,7 +11,7 @@
 class PenTool : public FreehandTool
 {
 protected:
-    Rgba8 paintColor(const ToolContext& ctx) const override { return ctx.brush.strokeColor(); }
+    Rgba8 paintColor(const ToolContext& ctx) const override { return ctx.brush.strokeColor(ctx.color); }
     bool smoothEdges(const ToolContext&) const override { return true; }
 
     void begin(Painter& painter, Point p) override

@@ -5,8 +5,12 @@
 #include "state/app_state.hpp"
 
 // The part of the canvas that hands pointer events to the active tool. It owns
-// which pointer is in a gesture and which tool got the press; it knows nothing
-// about panning, scrollbars or drops (canvas_view_input.hpp, canvas_drop.hpp).
+// which pointer is in a gesture, which button started it and which tool got the
+// press; it knows nothing about panning, scrollbars or drops
+// (canvas_view_input.hpp, canvas_drop.hpp).
+//
+// The left button draws with Color 1, the right button with Color 2: the context
+// the tool gets already holds the colors of the button that started the gesture.
 //
 // A whole gesture (press, moves, release or cancel) goes to the tool that got the
 // press, even if the selected tool changes in the middle (a shortcut, say).
@@ -26,20 +30,21 @@ public:
     {
         active_ = true;
         activePointer_ = e.pointerId;
+        button_ = e.button;
         tool_ = state_.activeTool;
-        if (tool().usesColor())
-            state_.recentColors.use(state_.brush.color);
         ToolContext ctx = context();
+        if (tool().usesColor())
+            state_.recentColors.use(ctx.color);
         tool().pointerDown(ctx, state_.viewport.toDoc(e.x, e.y), toInfo(e));
     }
 
-    // A move of the owning pointer. A move with the left button no longer held
-    // means a release was missed: the gesture ends there.
+    // A move of the owning pointer. A move with the button that started the
+    // gesture no longer held means a release was missed: the gesture ends there.
     void move(const PointerEvent& e)
     {
         if (!owns(e.pointerId))
             return;
-        if (!e.held(MouseButton::Left)) // missed a release: end the gesture
+        if (!e.held(button_)) // missed a release: end the gesture
         {
             end(e);
             return;
@@ -64,11 +69,45 @@ public:
         }
     }
 
-    // The left button went up over the owning pointer.
+    // The button that started the gesture went up over the owning pointer.
     void release(const PointerEvent& e)
     {
-        if (owns(e.pointerId) && e.button == MouseButton::Left)
+        if (owns(e.pointerId) && e.button == button_)
             end(e);
+    }
+
+    // A second left click in quick succession. It arrives after the press and the
+    // release of that click, so no gesture is running: it goes to the tool that
+    // had the last gesture.
+    void doubleClick(const PointerEvent& e)
+    {
+        if (active_ || e.button != MouseButton::Left)
+            return;
+        ToolContext ctx = context();
+        tool().onDoubleClick(ctx, state_.viewport.toDoc(e.x, e.y), toInfo(e));
+    }
+
+    // A key for the active tool (Enter, Backspace, Delete; Escape comes through the
+    // window's shortcut, see ui/window_bindings.hpp). True when the tool used it.
+    bool key(const KeyEvent& e)
+    {
+        ToolKeyEvent ev;
+        ev.mods = PointerMods{e.mods.shift, e.mods.ctrl, e.mods.alt};
+        switch (e.key)
+        {
+        case Key::Enter:
+            ev.key = ToolKey::Enter;
+            break;
+        case Key::Backspace:
+            ev.key = ToolKey::Backspace;
+            break;
+        case Key::Delete:
+            ev.key = ToolKey::Delete;
+            break;
+        default:
+            return false;
+        }
+        return state_.toolKey(ev);
     }
 
     // The OS took the pointer: keep what was drawn so far, just stop extending it.
@@ -105,8 +144,9 @@ private:
         return info;
     }
 
-    // Built per event: pxScale changes with zoom.
-    ToolContext context() { return ToolContext{state_.artwork, state_.brush, state_.viewport.pxScale(), state_.smoothEdges}; }
+    // Built per event: pxScale changes with zoom. The colors are the ones of the
+    // button that started the gesture.
+    ToolContext context() { return state_.toolContext(toButton(button_)); }
 
     Tool& tool() { return state_.tools.get(tool_); }
 
@@ -132,6 +172,7 @@ private:
 
     AppState& state_;
     bool active_ = false; // a tool gesture is in progress, started by activePointer_
-    ToolId tool_ = ToolId::Pen;
+    ToolId tool_ = ToolId::Pen; // the tool of the running gesture, or of the last one
+    MouseButton button_ = MouseButton::Left; // the button that started it
     uint32_t activePointer_ = 0;
 };

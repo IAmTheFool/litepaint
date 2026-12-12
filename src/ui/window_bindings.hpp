@@ -30,12 +30,13 @@ inline void installWindowBindings(LiteUI& ui, AppState& state, const std::vector
     // The accelerators of the menu items.
     installMenuShortcuts(ui, menus, menuState);
 
-    // Escape closes an open menu first, then the overlay on top.
+    // Escape closes an open menu first, then the overlay on top, then goes to the
+    // active tool (it cancels a polygon half drawn, for one).
     ui.addShortcut(KeyModifiers{}, Key::Escape,
                    [&state, menuState]
                    {
-                       if (!menuState->dismiss())
-                           state.dismissTopOverlay();
+                       if (!menuState->dismiss() && !state.dismissTopOverlay())
+                           state.toolKey(ToolKeyEvent{ToolKey::Escape, PointerMods{}});
                    });
 
     // Not in a menu: the brush size steps.

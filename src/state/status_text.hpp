@@ -23,6 +23,27 @@ inline std::string cursorText(const AppState& state)
     return std::to_string(static_cast<long>(std::floor(p.x))) + ", " + std::to_string(static_cast<long>(std::floor(p.y)));
 }
 
+// The title, with a star in front when there are unsaved changes: the left end of
+// the status bar. (The size and the zoom have fields of their own there.)
+inline std::string documentText(const AppState& state)
+{
+    return std::string(state.dirty() ? "* " : "") + state.title;
+}
+
+// "816 x 1056px": the size of the picture.
+inline std::string imageSizeText(const AppState& state)
+{
+    return std::to_string(state.artwork.width()) + " x " + std::to_string(state.artwork.height()) + "px";
+}
+
+// "120 x 80px": the size of the selection, or "" when nothing is selected.
+inline std::string selectionText(const AppState& state)
+{
+    if (!state.selectionSize)
+        return "";
+    return std::to_string(state.selectionSize->first) + " x " + std::to_string(state.selectionSize->second) + "px";
+}
+
 // One line about the document: "* title  -  816 x 1056 px  -  75%".
 // (The star means unsaved changes.)
 inline std::string statusText(const AppState& state)

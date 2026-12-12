@@ -23,7 +23,7 @@
 // hovering another header switches to it. Click an item to run it, click
 // anywhere else (or press Esc, see window_bindings.hpp) to dismiss.
 //
-// zIndex is global in liteui (see color_popup.hpp): the backdrop is 90 and the
+// zIndex is global in liteui (see popup_layer.hpp): the backdrop is 90 and the
 // panels 100, below the popup and dialogs (100 added later, 150, 200).
 
 namespace menubar_detail

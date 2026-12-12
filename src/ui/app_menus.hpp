@@ -47,14 +47,14 @@ inline std::vector<Menu> makeAppMenus(AppState& state)
     file.items.emplace_back("New...", Key::N, ctrl,
                             [&state]
                             {
-                                state.closeOverlay(Overlay::ColorPicker);
+                                state.closeOverlay(Overlay::Popup);
                                 newCommand(state);
                             },
                             noDialog);
     file.items.emplace_back("Open...", Key::O, ctrl,
                             [&state]
                             {
-                                state.closeOverlay(Overlay::ColorPicker);
+                                state.closeOverlay(Overlay::Popup);
                                 openCommand(state);
                             },
                             noDialog);
@@ -83,13 +83,17 @@ inline std::vector<Menu> makeAppMenus(AppState& state)
     view.items.emplace_back("Zoom Out", Key::Minus, ctrl, [zoomBy] { zoomBy(1.0f / kButtonZoomStep); });
     view.items.emplace_back("Actual Size (100%)", Key::N1, ctrl, [&state] { state.viewport.zoomAboutCenter(1.0f); });
     view.items.emplace_back("Fit to Window", Key::N0, ctrl, [&state] { state.viewport.requestFit(); });
+    view.items.push_back(MenuItem::sep());
+    // Off: the wheel scrolls and Ctrl+wheel zooms, as in Paint.
+    view.items.emplace_back("Wheel Zooms", Key::Unknown, KeyModifiers{}, [&state] { state.wheelZooms = !state.wheelZooms; },
+                            noOverlay, [&state] { return state.wheelZooms; });
 
     // One item per tool, straight from the tool table: its name, its letter
     // (no modifier), and a check mark on the selected one.
     Menu tool{"Tool", {}};
     for (ToolId id : kAllTools)
         tool.items.emplace_back(toolName(id), app_menus_detail::keyForLetter(toolKey(id)), KeyModifiers{},
-                                [&state, id] { state.activeTool = id; }, noOverlay,
+                                [&state, id] { state.selectTool(id); }, noOverlay,
                                 [&state, id] { return state.activeTool == id; });
     tool.items.push_back(MenuItem::sep());
     tool.items.emplace_back("Smooth Edges", Key::Unknown, KeyModifiers{}, [&state] { state.smoothEdges = !state.smoothEdges; },

@@ -13,9 +13,10 @@ void makeDirty(AppState& s)
 
 TEST_CASE("Overlay order is the priority: later is shown over earlier", "[overlays]")
 {
-    REQUIRE(Overlay::ColorPicker < Overlay::NewDialog);
+    REQUIRE(Overlay::Popup < Overlay::EditColors);
+    REQUIRE(Overlay::EditColors < Overlay::NewDialog);
     REQUIRE(Overlay::NewDialog < Overlay::ConfirmSave);
-    REQUIRE(kOverlayCount == 3);
+    REQUIRE(kOverlayCount == 4);
 }
 
 TEST_CASE("Overlays start with nothing open", "[overlays]")
@@ -25,7 +26,7 @@ TEST_CASE("Overlays start with nothing open", "[overlays]")
     REQUIRE_FALSE(s.overlays().any());
     REQUIRE_FALSE(s.overlays().dialogOpen());
     REQUIRE_FALSE(s.overlays().top().has_value());
-    for (Overlay o : {Overlay::ColorPicker, Overlay::NewDialog, Overlay::ConfirmSave})
+    for (Overlay o : {Overlay::EditColors, Overlay::NewDialog, Overlay::ConfirmSave})
     {
         REQUIRE_FALSE(s.overlays().isOpen(o));
         REQUIRE(s.overlays().openings(o) == 0);
@@ -35,41 +36,45 @@ TEST_CASE("Overlays start with nothing open", "[overlays]")
 TEST_CASE("Overlays open and close independently and count every opening", "[overlays]")
 {
     UiState u;
-    u.openOverlay(Overlay::ColorPicker);
-    u.openOverlay(Overlay::ColorPicker); // opening again still counts: the popup repaints
-    REQUIRE(u.overlays().isOpen(Overlay::ColorPicker));
+    u.openOverlay(Overlay::EditColors);
+    u.openOverlay(Overlay::EditColors); // opening again still counts: the popup repaints
+    REQUIRE(u.overlays().isOpen(Overlay::EditColors));
     REQUIRE_FALSE(u.overlays().isOpen(Overlay::NewDialog));
-    REQUIRE(u.overlays().openings(Overlay::ColorPicker) == 2);
+    REQUIRE(u.overlays().openings(Overlay::EditColors) == 2);
     REQUIRE(u.overlays().openings(Overlay::NewDialog) == 0);
 
     u.openOverlay(Overlay::NewDialog);
-    u.closeOverlay(Overlay::ColorPicker);
-    REQUIRE_FALSE(u.overlays().isOpen(Overlay::ColorPicker));
+    u.closeOverlay(Overlay::EditColors);
+    REQUIRE_FALSE(u.overlays().isOpen(Overlay::EditColors));
     REQUIRE(u.overlays().isOpen(Overlay::NewDialog));
-    REQUIRE(u.overlays().openings(Overlay::ColorPicker) == 2); // closing does not count
-    u.closeOverlay(Overlay::ColorPicker);                      // closing a closed one is harmless
-    REQUIRE_FALSE(u.overlays().isOpen(Overlay::ColorPicker));
+    REQUIRE(u.overlays().openings(Overlay::EditColors) == 2); // closing does not count
+    u.closeOverlay(Overlay::EditColors);                      // closing a closed one is harmless
+    REQUIRE_FALSE(u.overlays().isOpen(Overlay::EditColors));
 }
 
 TEST_CASE("Overlays: the one with the highest priority is on top", "[overlays]")
 {
     UiState u;
-    u.openOverlay(Overlay::ColorPicker);
-    REQUIRE(u.overlays().top() == Overlay::ColorPicker);
+    u.openOverlay(Overlay::EditColors);
+    REQUIRE(u.overlays().top() == Overlay::EditColors);
     u.openOverlay(Overlay::NewDialog);
     REQUIRE(u.overlays().top() == Overlay::NewDialog);
     u.closeOverlay(Overlay::NewDialog);
-    REQUIRE(u.overlays().top() == Overlay::ColorPicker); // the one underneath shows again
-    u.closeOverlay(Overlay::ColorPicker);
+    REQUIRE(u.overlays().top() == Overlay::EditColors); // the one underneath shows again
+    u.closeOverlay(Overlay::EditColors);
     REQUIRE_FALSE(u.overlays().top().has_value());
 }
 
 TEST_CASE("Overlays: a popup alone is not a dialog, the New dialog is", "[overlays]")
 {
     UiState u;
-    u.openOverlay(Overlay::ColorPicker);
+    u.openPopup(PopupId::Size, 10.0f, 20.0f);
     REQUIRE(u.overlays().any());
-    REQUIRE_FALSE(u.overlays().dialogOpen()); // file shortcuts still work with the picker up
+    REQUIRE_FALSE(u.overlays().dialogOpen()); // file shortcuts still work with a popup up
+    u.closeOverlay(Overlay::Popup);
+    u.openOverlay(Overlay::EditColors);
+    REQUIRE(u.overlays().dialogOpen()); // Edit Colors needs an answer, like New
+    u.closeOverlay(Overlay::EditColors);
     u.openOverlay(Overlay::NewDialog);
     REQUIRE(u.overlays().dialogOpen());
 }
@@ -216,9 +221,9 @@ TEST_CASE("dismissTopOverlay closes the color picker", "[overlays]")
 {
     AppState s;
     s.ports.useImageCodec(&testCodec());
-    s.openOverlay(Overlay::ColorPicker);
+    s.openOverlay(Overlay::EditColors);
     REQUIRE(s.dismissTopOverlay());
-    REQUIRE_FALSE(s.overlays().isOpen(Overlay::ColorPicker));
+    REQUIRE_FALSE(s.overlays().isOpen(Overlay::EditColors));
     REQUIRE_FALSE(s.dismissTopOverlay());
 }
 
@@ -227,7 +232,7 @@ TEST_CASE("dismissTopOverlay closes one overlay at a time, the top first", "[ove
     AppState s;
     s.ports.useImageCodec(&testCodec());
     makeDirty(s);
-    s.openOverlay(Overlay::ColorPicker);
+    s.openOverlay(Overlay::EditColors);
     s.openOverlay(Overlay::NewDialog);
     int ran = 0;
     s.guard([&ran] { ++ran; }); // question over the dialog over the picker
@@ -236,11 +241,11 @@ TEST_CASE("dismissTopOverlay closes one overlay at a time, the top first", "[ove
     REQUIRE(ran == 0);
     REQUIRE_FALSE(s.askingToSave());
     REQUIRE(s.overlays().isOpen(Overlay::NewDialog));
-    REQUIRE(s.overlays().isOpen(Overlay::ColorPicker));
+    REQUIRE(s.overlays().isOpen(Overlay::EditColors));
 
     REQUIRE(s.dismissTopOverlay()); // then the dialog
     REQUIRE_FALSE(s.overlays().isOpen(Overlay::NewDialog));
-    REQUIRE(s.overlays().isOpen(Overlay::ColorPicker));
+    REQUIRE(s.overlays().isOpen(Overlay::EditColors));
 
     REQUIRE(s.dismissTopOverlay()); // then the picker
     REQUIRE_FALSE(s.overlays().any());

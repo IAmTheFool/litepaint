@@ -30,10 +30,9 @@ Bitmap goldenScene(ToolId id, float width, bool smooth, std::initializer_list<Po
 {
     Artwork art(200, 150);
     Brush brush;
-    brush.color = Rgba8{0, 0, 0, 255};
     brush.width = width;
     brush.opacity = opacity;
-    ToolContext ctx{art, brush, 1.0f, smooth};
+    ToolContext ctx{art, brush, 1.0f, smooth, Rgba8{0, 0, 0, 255}};
     ToolSet tools;
     Tool& tool = tools.get(id);
     const PointerInfo info;

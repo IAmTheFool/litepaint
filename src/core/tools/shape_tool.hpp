@@ -42,7 +42,7 @@ public:
         start_ = docPos;
         artwork_ = &ctx.art;
         ctx.art.beginEdit();
-        painter_.emplace(ctx.art, ctx.brush.strokeColor());
+        painter_.emplace(ctx.art, ctx.brush.strokeColor(ctx.color));
         style_.width = ctx.brush.width;
         style_.smooth = ctx.smoothEdges;
         style_.stamp = raster::Stamp::round(static_cast<int>(std::lround(ctx.brush.width)));

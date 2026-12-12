@@ -5,6 +5,8 @@
 #include "core/brush/brush.hpp"
 #include "core/document/artwork.hpp"
 #include "core/geometry/point.hpp"
+#include "core/tools/overlay.hpp"
+#include "core/tools/pointer.hpp"
 
 // The tools the toolbox offers. Add a new tool before `Count`; the table in
 // core/tools/tool_registry.hpp (one row per tool, in this order) says the rest.
@@ -35,31 +37,6 @@ constexpr std::array<ToolId, kToolCount> allTools()
 // Every tool, in toolbox order (the order of the tool strip): the order of ToolId.
 inline constexpr std::array<ToolId, kToolCount> kAllTools = tool_detail::allTools();
 
-// Which button started the gesture. Mirrors the pointer buttons without using
-// liteui types; ui/ converts.
-enum class PointerButton
-{
-    None,
-    Left,
-    Middle,
-    Right,
-};
-
-struct PointerMods
-{
-    bool shift = false, ctrl = false, alt = false;
-};
-
-// Everything a tool may want to know about one pointer event, with no liteui
-// types in it.
-struct PointerInfo
-{
-    PointerButton button = PointerButton::Left;
-    float pressure = 0.5f; // 0..1; 0.5 for a mouse
-    PointerMods mods;
-    uint32_t pointerId = 1;
-};
-
 // What a tool may touch while it handles an event. Built by the caller for each
 // event, so the values are current: `pxScale` changes with zoom.
 struct ToolContext
@@ -70,6 +47,19 @@ struct ToolContext
     // Anti-alias the eraser and the shapes (Decision D3). Off: hard pixels, like
     // classic Paint. The pen always smooths.
     bool smoothEdges = false;
+    // The colors for THIS gesture, already chosen by the button that started it
+    // (left: Color 1 and Color 2, right: the other way round). A tool paints with
+    // `color`, fills with `altColor`, and never looks at buttons.
+    Rgba8 color{20, 20, 20, 255};
+    Rgba8 altColor{255, 255, 255, 255};
+};
+
+// The mouse cursor a tool wants over the picture. ui/ maps it to the real one.
+enum class ToolCursor
+{
+    Crosshair,
+    Grab,
+    Arrow,
 };
 
 // A tool turns pointer events into changes of the picture. Positions are in
@@ -95,6 +85,24 @@ public:
     virtual void pointerMove(ToolContext& ctx, Point docPos, const PointerInfo& info) = 0;
     virtual void pointerUp(ToolContext& ctx, Point docPos, const PointerInfo& info) = 0;
     virtual void cancel(ToolContext& ctx) = 0;
+
+    // ---- Tool API v2 (all optional) -------------------------------------------
+    // The tool became the active one. Not called for the first tool at start-up.
+    virtual void activate(ToolContext&) {}
+    // The tool is no longer the active one: commit or drop whatever it still holds
+    // (a polygon half drawn, a selection floating). Called BEFORE the next tool's
+    // activate(), and by anything that replaces the picture under the tool.
+    virtual void deactivate(ToolContext&) {}
+    // A key while this tool is active. True when the tool used it (the caller then
+    // does nothing else with it).
+    virtual bool onKey(ToolContext&, const ToolKeyEvent&) { return false; }
+    // A second left click in quick succession; sent after that click's pointerDown
+    // and pointerUp, and only to the tool that got them.
+    virtual void onDoubleClick(ToolContext&, Point, const PointerInfo&) {}
+    virtual ToolCursor cursor() const { return ToolCursor::Crosshair; }
+    // Adds what to draw over the picture (selection ants, handles, rubber bands).
+    // Not called while the tool has nothing to show; adds nothing by default.
+    virtual void overlay(const ToolContext&, ToolOverlay&) const {}
 
     // Whether a left-button drag with this tool moves the view instead of
     // reaching the tool (the Hand tool). The canvas does the panning; such a

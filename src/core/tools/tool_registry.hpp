@@ -12,7 +12,7 @@
 
 // Everything the app knows about each tool, in one table. To add a tool: write
 // the class, add its id to ToolId (before Count), and add ONE row below, in the
-// same order. The tool strip needs its icon in ui/panels/tool_strip.hpp; the
+// same order. The ribbon needs its icon in ui/widgets/tool_icon_table.hpp; the
 // compiler stops you if a row or an icon is missing, out of order, or reuses a
 // letter.
 

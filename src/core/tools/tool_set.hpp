@@ -25,6 +25,14 @@ public:
         return *tools_[i < kToolCount ? i : 0];
     }
 
+    // Puts another tool in a slot (tests use it to watch the lifecycle calls).
+    void replace(ToolId id, std::unique_ptr<Tool> tool)
+    {
+        const std::size_t i = static_cast<std::size_t>(id);
+        if (i < kToolCount && tool)
+            tools_[i] = std::move(tool);
+    }
+
 private:
     std::array<std::unique_ptr<Tool>, kToolCount> tools_;
 };

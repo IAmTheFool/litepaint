@@ -25,7 +25,7 @@ src/
 │                     PendingAction, Ports), which overlays are open (Overlays), status bar text;
 │                     never includes liteui.hpp
 ├── core/             pure logic, never includes liteui.hpp
-│   ├── color/        Rgba8 (core's own color), Hsv and hex text, ColorPicker, RecentColors
+│   ├── color/        Rgba8 (core's own color), Hsv and hex text, ColorPicker, RecentColors, ColorState, HSL, palettes, ColorEditor
 │   ├── geometry/     Point, IRect (a box of whole pixels), path smoothing
 │   ├── raster/       Bitmap (the pixels), blend (source-over in integers), Stamp and Stamper, lines (Bresenham, anti-aliased capsules, path adapter), shape_raster (rectangle and ellipse): pure pixel arithmetic that reports coverage to a sink
 │   ├── document/     Artwork (the bitmap, its edits and undo, revision, changed region), Painter (one stroke onto a surface), PaintSurface, ChangedRegion, History and PixelDeltaCommand (undo/redo on pixels), page size presets

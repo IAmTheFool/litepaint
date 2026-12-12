@@ -9,12 +9,14 @@
 // takes the Escape key first, and counts as "on top".
 enum class Overlay : std::uint8_t
 {
-    ColorPicker, // a popup: it closes on an outside click, shortcuts still work
+    Popup,       // the generic popup (shape gallery, size list, context menu): it closes on
+                 // an outside click, shortcuts still work. See PopupState
+    EditColors,  // a dialog: the Edit Colors window, OK or Cancel
     NewDialog,   // a dialog: it needs an answer first
     ConfirmSave, // the "Save changes?" question: shown over everything else
 };
 
-inline constexpr std::size_t kOverlayCount = 3;
+inline constexpr std::size_t kOverlayCount = 4;
 
 struct AppState;
 
@@ -36,9 +38,12 @@ public:
 
     bool any() const { return top().has_value(); }
 
-    // A dialog (New, or the "Save changes?" question) is open: it needs an
-    // answer, so the file shortcuts wait. A popup alone does not count.
-    bool dialogOpen() const { return isOpen(Overlay::NewDialog) || isOpen(Overlay::ConfirmSave); }
+    // A dialog (New, Edit Colors, or the "Save changes?" question) is open: it needs
+    // an answer, so the file shortcuts wait. A popup alone does not count.
+    bool dialogOpen() const
+    {
+        return isOpen(Overlay::NewDialog) || isOpen(Overlay::EditColors) || isOpen(Overlay::ConfirmSave);
+    }
 
     // The overlay shown over all the others, if any is open.
     std::optional<Overlay> top() const
@@ -50,7 +55,7 @@ public:
     }
 
 private:
-    friend struct UiState;  // opens and closes ColorPicker and NewDialog
+    friend struct UiState;  // opens and closes every overlay but ConfirmSave
     friend struct AppState; // owns ConfirmSave
 
     static std::size_t index(Overlay o) { return static_cast<std::size_t>(o); }

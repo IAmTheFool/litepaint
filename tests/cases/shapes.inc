@@ -39,12 +39,13 @@ struct ShapeRig
 {
     Artwork art{300, 300};
     Brush brush;
+    ColorState colors;
     float pxScale = 1.0f;
     bool smooth = false;
 
     ShapeRig() { brush.width = 1.0f; }
 
-    ToolContext ctx() { return ToolContext{art, brush, pxScale, smooth}; }
+    ToolContext ctx() { return ToolContext{art, brush, pxScale, smooth, colors.color1, colors.color2}; }
     void drag(Tool& tool, Point from, Point to, bool shift = false, bool alt = false)
     {
         ToolContext c = ctx();
@@ -178,7 +179,7 @@ TEST_CASE("shape::ellipsePoints lies on the ellipse and closes exactly", "[shape
 TEST_CASE("LineTool draws a one pixel line exactly as Bresenham, as one undo step", "[shapes][line]")
 {
     ShapeRig r;
-    r.brush.color = Rgba8{200, 0, 0, 255};
+    r.colors.color1 = Rgba8{200, 0, 0, 255};
     LineTool line;
     r.drag(line, Point{10.5f, 10.5f}, Point{60.5f, 40.5f});
     REQUIRE(inkSet(r.bitmap()) == bresenhamSet(Point{10.5f, 10.5f}, Point{60.5f, 40.5f}));
@@ -193,7 +194,7 @@ TEST_CASE("LineTool draws a one pixel line exactly as Bresenham, as one undo ste
 TEST_CASE("LineTool with a wide brush has hard edges: only the color and the page", "[shapes][line]")
 {
     ShapeRig r;
-    r.brush.color = Rgba8{0, 0, 0, 255};
+    r.colors.color1 = Rgba8{0, 0, 0, 255};
     r.brush.width = 7.0f;
     LineTool line;
     r.drag(line, Point{20.5f, 20.5f}, Point{120.5f, 70.5f});
@@ -210,7 +211,7 @@ TEST_CASE("LineTool with smoothing on has soft edges", "[shapes][line]")
 {
     ShapeRig r;
     r.smooth = true;
-    r.brush.color = Rgba8{0, 0, 0, 255};
+    r.colors.color1 = Rgba8{0, 0, 0, 255};
     r.brush.width = 7.0f;
     LineTool line;
     r.drag(line, Point{20.5f, 20.5f}, Point{120.5f, 70.5f});
@@ -268,7 +269,7 @@ TEST_CASE("RectTool with a wide brush has square outer corners and the brush as 
 {
     ShapeRig r;
     r.brush.width = 5.0f;
-    r.brush.color = Rgba8{0, 0, 0, 255};
+    r.colors.color1 = Rgba8{0, 0, 0, 255};
     RectTool rect;
     r.drag(rect, Point{50.5f, 50.5f}, Point{150.5f, 120.5f});
     // The outline runs through the edge pixels; the round stamp is 5 across (2 each side).
@@ -295,7 +296,7 @@ TEST_CASE("RectTool with smoothing on draws a soft outline through the corners",
 {
     ShapeRig r;
     r.smooth = true;
-    r.brush.color = Rgba8{0, 0, 0, 255};
+    r.colors.color1 = Rgba8{0, 0, 0, 255};
     r.brush.width = 3.0f;
     RectTool rect;
     r.drag(rect, Point{50.0f, 50.0f}, Point{150.0f, 120.0f});
@@ -336,7 +337,7 @@ TEST_CASE("EllipseTool with smoothing on draws through the box", "[shapes][ellip
 {
     ShapeRig r;
     r.smooth = true;
-    r.brush.color = Rgba8{0, 0, 0, 255};
+    r.colors.color1 = Rgba8{0, 0, 0, 255};
     r.brush.width = 3.0f;
     EllipseTool ellipse;
     r.drag(ellipse, Point{50.0f, 50.0f}, Point{150.0f, 110.0f});
@@ -473,7 +474,7 @@ TEST_CASE("ShapeTool cancel puts every pixel back and records nothing", "[shapes
 TEST_CASE("ShapeTool: a translucent outline is one coat, corners and all", "[shapes]")
 {
     ShapeRig r;
-    r.brush.color = Rgba8{0, 0, 0, 255};
+    r.colors.color1 = Rgba8{0, 0, 0, 255};
     r.brush.width = 6.0f;
     r.brush.opacity = 0.5f;
     RectTool rect;

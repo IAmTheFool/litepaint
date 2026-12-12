@@ -20,8 +20,8 @@
 // live in AppState; this class owns only those parts. Pinned in memory, because
 // the callbacks capture `this`.
 //
-// The press decides who gets the gesture: the view (scrollbar, or a pan with the
-// Hand tool or Space) or the tool. One interaction at a time.
+// The press decides who gets the gesture: the view (scrollbar, the middle button,
+// or a pan with the Hand tool or Space) or the tool. One interaction at a time.
 class CanvasPanel
 {
 public:
@@ -37,7 +37,11 @@ public:
         canvas_.style.cursor = [this] { return viewInput_.cursor(); };
 
         canvas_.focusable = true;
-        canvas_.onKeyDown = [this](KeyEvent e) { viewInput_.keyDown(e); };
+        canvas_.onKeyDown = [this](KeyEvent e)
+        {
+            viewInput_.keyDown(e);
+            gesture_.key(e);
+        };
         canvas_.onKeyUp = [this](KeyEvent e) { viewInput_.keyUp(e); };
         canvas_.onBlur = [this] { viewInput_.blur(); };
 
@@ -67,6 +71,7 @@ public:
         canvas_.onPointerMove = [this](PointerEvent& e) { onMove(e); };
         canvas_.onPointerLeave = [this](PointerEvent&) { state_.clearHover(); };
         canvas_.onPointerUp = [this](PointerEvent& e) { onUp(e); };
+        canvas_.onDoubleClick = [this](PointerEvent& e) { gesture_.doubleClick(e); };
         // The OS took the pointer (alt-tab, system dialog, ...): keep what was
         // drawn so far, just stop extending it.
         canvas_.onPointerCancel = [this](PointerEvent& e)
@@ -89,16 +94,12 @@ private:
     {
         if (viewInput_.dragging() || gesture_.active())
             return; // one interaction at a time: ignore extra fingers/buttons
-        if (e.button == MouseButton::Left)
+        // Left and right draw (Color 1 and Color 2); the middle button pans.
+        if (e.button == MouseButton::Left || e.button == MouseButton::Middle || e.button == MouseButton::Right)
         {
-            if (!viewInput_.pressLeft(e))
+            if (!viewInput_.press(e))
                 gesture_.begin(e);
             e.stopPropagation(); // claim the press: this view becomes the capture target
-        }
-        else if (e.button == MouseButton::Middle || e.button == MouseButton::Right)
-        {
-            viewInput_.pressPan(e);
-            e.stopPropagation();
         }
     }
 

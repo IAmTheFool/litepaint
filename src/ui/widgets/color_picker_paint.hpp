@@ -4,7 +4,7 @@
 #include "ui/color_convert.hpp"
 
 // How the color picker's two canvases look, for a given color. Drawing only: no
-// state and no events (those are in ui/panels/color_popup.hpp).
+// state and no events (those are in ui/panels/edit_colors_dialog.hpp and ui/widgets/spectrum_views.hpp).
 
 // The saturation/value square: the pure hue, fading to white to the left and to
 // black at the bottom, with a ring marking the color. `hsv` is the picked color.

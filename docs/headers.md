@@ -49,22 +49,22 @@ Every header sits under `src/`, which is the include root, so a header is always
 |---|---|
 | `src/` | `main.cpp`, `liteui_impl.cpp` |
 | `app/` | `app.hpp` |
-| `state/` | `app_state.hpp`, `document_session.hpp`, `tool_state.hpp`, `ui_state.hpp`, `overlays.hpp`, `pending_action.hpp`, `status_text.hpp`, `background_state.hpp`, `file_jobs.hpp`, `ports.hpp` |
+| `state/` | `app_state.hpp`, `document_session.hpp`, `tool_state.hpp`, `ui_state.hpp`, `overlays.hpp`, `popup_state.hpp`, `pending_action.hpp`, `status_text.hpp`, `background_state.hpp`, `file_jobs.hpp`, `ports.hpp` |
 | `workers/` | `worker_pool.hpp` |
-| `core/color/` | `rgba.hpp`, `hsv.hpp`, `color_picker.hpp`, `recent_colors.hpp` |
+| `core/color/` | `rgba.hpp`, `hsv.hpp`, `color_picker.hpp`, `recent_colors.hpp`, `color_state.hpp`, `hsl.hpp`, `palette.hpp`, `color_editor.hpp` |
 | `core/geometry/` | `point.hpp`, `smoothing.hpp` |
-| `core/document/` | `stroke.hpp`, `history.hpp`, `changed_region.hpp`, `drawing.hpp`, `page_size.hpp` |
-| `core/viewport/` | `view_geometry.hpp`, `view_geometry.cpp`, `viewport.hpp`, `viewport.cpp`, `viewport_drag.cpp` |
+| `core/document/` | `history.hpp`, `changed_region.hpp`, `artwork.hpp`, `page_size.hpp` (see the section list below for the rest) |
+| `core/viewport/` | `view_geometry.hpp`, `view_geometry.cpp`, `viewport.hpp`, `viewport.cpp`, `viewport_drag.cpp`, `wheel_mapping.hpp`, `zoom_slider.hpp` |
 | `core/image/` | `raster_image.hpp`, `image_codec.hpp` |
 | `core/clipboard/` | `clipboard_port.hpp` |
 | `core/brush/` | `brush.hpp` |
 | `core/notice/` | `notice.hpp` |
-| `core/tools/` | `tool.hpp`, `freehand_tool.hpp`, `pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `shape_geometry.hpp`, `shape_tool.hpp`, `line_tool.hpp`, `rect_tool.hpp`, `ellipse_tool.hpp`, `tool_registry.hpp`, `tool_set.hpp` |
+| `core/tools/` | `pointer.hpp`, `overlay.hpp`, `tool.hpp`, `freehand_tool.hpp`, `pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `shape_geometry.hpp`, `shape_tool.hpp`, `line_tool.hpp`, `rect_tool.hpp`, `ellipse_tool.hpp`, `tool_registry.hpp`, `tool_set.hpp` |
 | `io/` | `file_name.hpp`, `text_numbers.hpp`, `atomic_file.hpp`, `image_file.hpp`, `litepaint_import.hpp` |
 | `ui/` | `color_convert.hpp`, `damage_poller.hpp`, `root_view.hpp`, `window_bindings.hpp`, `file_commands.hpp`, `save_flow.hpp`, `app_menus.hpp` |
 | `ui/platform/` | `liteui_image_codec.hpp`, `liteui_clipboard.hpp` |
-| `ui/widgets/` | `bar.hpp`, `button.hpp`, `swatch.hpp`, `size_button.hpp`, `color_button.hpp`, `icon_button.hpp`, `tool_icons.hpp`, `slider.hpp`, `color_picker_paint.hpp`, `brush_preview.hpp`, `topbar.hpp`, `menu_model.hpp`, `menubar.hpp` |
-| `ui/panels/` | `palette_bar.hpp`, `brush_bar.hpp`, `info_bar.hpp`, `file_zoom_bar.hpp` (unused), `tool_strip.hpp`, `page_geometry.hpp`, `canvas_damage.hpp`, `canvas_paint.hpp`, `canvas_gesture.hpp`, `canvas_view_input.hpp`, `canvas_drop.hpp`, `canvas_panel.hpp`, `color_popup.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp` |
+| `ui/widgets/` | `bar.hpp`, `button.hpp`, `swatch.hpp`, `custom_swatch.hpp`, `icon_button.hpp`, `tool_icons.hpp`, `tool_icon_table.hpp`, `slider.hpp`, `color_picker_paint.hpp`, `color_grid.hpp`, `spectrum_views.hpp`, `number_field.hpp`, `brush_preview.hpp`, `tab_bar.hpp`, `group_box.hpp`, `toggle_button.hpp`, `labeled_icon_button.hpp`, `dropdown_button.hpp`, `gallery_grid.hpp`, `popup_panel.hpp`, `size_row.hpp`, `context_menu_panel.hpp`, `topbar.hpp`, `menu_model.hpp`, `menubar.hpp` |
+| `ui/panels/` | `ribbon.hpp`, `ribbon_tools.hpp`, `ribbon_colors.hpp`, `ribbon_view.hpp`, `info_bar.hpp`, `popup_layer.hpp`, `edit_colors_dialog.hpp`, `page_geometry.hpp`, `canvas_damage.hpp`, `canvas_paint.hpp`, `canvas_gesture.hpp`, `canvas_view_input.hpp`, `canvas_drop.hpp`, `canvas_panel.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp`, `page_texture.hpp` |
 | `tests/` | `litepainttests.cpp` with `cases/*.inc` (see [testing.md](testing.md)) |
 | `docs/` | `architecture.md`, `headers.md`, `testing.md`, `plan.md`, `decisions.md`, `manual-tests.md`, `file-format.md`, `known-issues.md` |
 | project root | `CMakeLists.txt`, `CMakePresets.json` |
@@ -231,7 +231,8 @@ What the user draws with.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `brush` | `Brush` | default brush | color, width and opacity of the next stroke |
+| `brush` | `Brush` | default brush | width and opacity of the next stroke (the colors are `colors`) |
+| `colors` | `ColorState` | near black, white | Color 1 (left button) and Color 2 (right button) |
 | `activeTool` | `ToolId` | `ToolId::Pen` | the selected tool |
 | `tools` | `ToolSet` | one of each tool | the tool objects (they keep state between events) |
 | `recentColors` | `RecentColors` | empty | the colors drawn with, newest first |
@@ -239,7 +240,7 @@ What the user draws with.
 
 **Functions**
 
-**`Tool& currentTool()`**: `tools.get(activeTool)`.
+**`Tool& currentTool()`**: `tools.get(activeTool)`. Select a tool through `AppState::selectTool`, not by assigning `activeTool`: it runs the lifecycle hooks.
 
 ### `state/ui_state.hpp`
 State that only matters to what is on screen. None of it is part of the document.
@@ -273,9 +274,9 @@ Which popups and dialogs are open. Several can be open at once (the "Save change
 
 **Types**
 
-`enum class Overlay : std::uint8_t`: `ColorPicker` (a popup: closes on an outside click, shortcuts still work), `NewDialog` (a dialog: needs an answer first), `ConfirmSave` (the "Save changes?" question, over everything else). **The order is the priority**: a later one is shown over an earlier one (it matches their `zIndex` in the UI: 100/101, 150, 200), takes Esc first, and counts as on top. `kOverlayCount` is 3.
+`enum class Overlay : std::uint8_t`: `Popup` (the generic popup: shape gallery, size list, context menu; closes on an outside click, shortcuts still work; opened only through `UiState::openPopup`), `EditColors` (a dialog: OK or Cancel), `NewDialog` (a dialog: needs an answer first), `ConfirmSave` (the "Save changes?" question, over everything else). **The order is the priority**: a later one is shown over an earlier one (it matches their `zIndex` in the UI: 120/121, 140, 150, 200), takes Esc first, and counts as on top. `kOverlayCount` is 4. `dialogOpen()` is true for `EditColors`, `NewDialog` and `ConfirmSave`.
 
-`class Overlays`: read-only to everyone but `UiState` (which opens and closes `ColorPicker` and `NewDialog`) and `AppState` (which owns `ConfirmSave`), so the question's overlay can never disagree with the pending action.
+`class Overlays`: read-only to everyone but `UiState` (which opens and closes every overlay but `ConfirmSave`) and `AppState` (which owns `ConfirmSave`), so the question's overlay can never disagree with the pending action.
 
 **Functions**
 
@@ -437,6 +438,9 @@ The state behind the color picker popup and the maths from pointer positions to 
 **`void pickSquare(float x, float y, float w, float h)`**: a pointer at (x, y) inside a w x h saturation/value square: saturation = x / w (grows to the right), value = 1 - y / h (grows upward). Positions outside are clamped to the edge. A square with `w` or `h` <= 0 is ignored (no change, no revision bump).
 
 **`void pickHue(float x, float w)`**: a pointer at x on a hue bar of width w: hue = x / w x 360, clamped to `0..360`. `w` <= 0 is ignored.
+
+### `core/color/color_state.hpp`
+`ColorSlot { Primary, Secondary }` and `ColorState { color1 (near black), color2 (white) }` with `get(slot)` and `other(slot)`. Opaque; opacity is applied by `Brush::strokeColor(picked)`. **Test:** `cases/colors.inc`.
 
 ### `core/color/recent_colors.hpp`
 The colors most recently drawn with.
@@ -634,6 +638,9 @@ The arithmetic behind the scrollbars and the page's place in the view, with no s
 - Inputs: the track length, the content length along it, the current scroll (0..`maxScroll`) and the largest scroll.
 - Returns: the thumb: `len` is `track^2 / content`, but never shorter than `kMinThumbLen` and never longer than the track; `pos` runs from 0 to `track - len` as the scroll goes from 0 to `maxScroll` (0 when `maxScroll` is 0, so there is nothing to scroll).
 
+### `core/viewport/wheel_mapping.hpp`
+`wheelAction(ctrl, shift, wheelZooms)` returns `WheelAction::Zoom`, `ScrollY` or `ScrollX`. Default: wheel scrolls, Shift sideways, Ctrl zooms; with `wheelZooms` Ctrl swaps the two. **Test:** `cases/wheel.inc`.
+
 ### `core/viewport/viewport.hpp`
 Zoom, scrolling and scrollbar math for a page shown in a canvas. Pure arithmetic: no liteui, so it is unit-tested without a window. The header declares the class with its accessors, `toDoc` and the scrollbar thumbs; the rest is defined in two `.cpp` files split by responsibility: `viewport.cpp` (zoom, fit, `setViewSize`, `setDpr`, `clampScroll`) and `viewport_drag.cpp` (`pressScrollbar`, `beginPan`, `dragTo`). The code is the same as when it was all inline; the split only keeps each file well under the 300-line limit. The canvas panel feeds it three things (its size, the display scale, pointer positions) and reads back the geometry to paint.
 
@@ -735,6 +742,8 @@ The geometry constants (`kViewMargin`, `kScrollbarSize`, `kMinThumbLen`) are in 
 ## Core: brush and notice
 
 ### `core/brush/brush.hpp`
+**Phase 2:** `Brush` no longer holds a color; `strokeColor(picked)` applies the opacity to the color of the button that draws.
+
 The pen the next stroke uses, the palette and size presets the toolbar offers, and the maths between the sliders and the brush's values.
 
 **Depends on:** `core/color/rgba.hpp`, `<algorithm>`, `<array>`, `<cmath>`, `<cstdint>`. No UI. **Test:** `cases/brush.inc`, `cases/artwork.inc` ("Brush defaults and presets").
@@ -832,10 +841,18 @@ A short message (open/save results) that disappears by itself. It has no timer a
 
 A tool is an object that turns pointer events into changes of the document. The canvas converts each event to document units, builds a `ToolContext` for it and calls the tool; the tool changes the picture only inside an edit of the `Artwork`, through a `Painter`. Tools may keep state between events (a shape tool's painter, the pen's path smoother), so `AppState` holds one instance of each in a `ToolSet`.
 
+### `core/tools/pointer.hpp`
+Plain descriptions of input: `PointerButton`, `PointerMods`, `PointerInfo` (moved here from `tool.hpp`), and `ToolKey` / `ToolKeyEvent` (Escape, Enter, Backspace, Delete). `slotFor(button)` is Paint's rule (right button: Color 2, anything else: Color 1); `colorFor(colors, button)` and `otherColorFor(colors, button)` return the colors. **Depends on:** `core/color/color_state.hpp`. No UI. **Test:** `cases/colors.inc`.
+
+### `core/tools/overlay.hpp`
+What a tool wants drawn over the picture without changing it, in document units: `OverlayItem` (`DashedRect`, `Line`, `Handle`) collected in a `ToolOverlay` (`dashedRect`, `line`, `handle`, `empty`). **No tool emits one yet and the canvas does not paint it yet**; the first user (Phase 4 shape handles, Phase 5 selection ants) adds the painting and its damage. **Test:** `cases/tool_lifecycle.inc`.
+
 ### `core/tools/tool.hpp`
 The tool interface and the small types it speaks, with no liteui types.
 
-**Depends on:** `core/brush/brush.hpp`, `core/document/artwork.hpp`, `core/geometry/point.hpp`, `<array>`, `<cstddef>`, `<cstdint>`. No UI. **Test:** `cases/tools.inc`.
+**Tool API v2** (all optional, Phase 2): `activate(ctx)`, `deactivate(ctx)` (commit or drop pending work; runs before the next tool's `activate`), `onKey(ctx, ToolKeyEvent)` (true when used), `onDoubleClick(ctx, pos, info)`, `cursor()` (`ToolCursor`: `Crosshair`, `Grab`, `Arrow`), `overlay(ctx, ToolOverlay&)`. `ToolContext` gained `color` and `altColor`: the colors of the button that started the gesture. Not done yet: a `ToolOptions` block (Phase 3/4, when outline and fill styles exist) and `deactivate` on New/Open.
+
+**Depends on:** `core/brush/brush.hpp`, `core/tools/pointer.hpp`, `core/tools/overlay.hpp`, `core/document/artwork.hpp`, `core/geometry/point.hpp`, `<array>`, `<cstddef>`, `<cstdint>`. No UI. **Test:** `cases/tools.inc`.
 
 **Constants**
 
@@ -1084,36 +1101,85 @@ A text button. A plain function, not a class: liteui copies a `View` when it is 
 **`inline View makeButton(const std::string& label, Color bg, Color hover, PointerCallback onClick)`**: the same with a fixed label (captured by copy). Passing a string literal picks this overload; passing a lambda picks the first.
 
 ### `ui/widgets/swatch.hpp`
-**Depends on:** `liteui.hpp`, `core/brush/brush.hpp`, `ui/color_convert.hpp`. Needs UI. **Test:** none.
+`makeSwatch(color, colors, size = 22)`: a palette square. Click sets the selected color (`ColorState::active`), right-click sets Color 2; the outline (blue Color 1, orange Color 2) is read live. **Depends on:** `liteui.hpp`, `core/color/color_state.hpp`, `ui/color_convert.hpp`. Needs UI. **Test:** none.
 
-**Functions**
+### `ui/widgets/custom_swatch.hpp`
+`makeCustomSwatch(state, i)`: slot `i` of `AppState::customColors`; empty slots are dark and open Edit Colors on click. Needs UI.
 
-**`inline View makeSwatch(Rgba8 color, Brush& brush)`**
-- Returns: a 26 x 26 square (corner radius 6, `flexShrink` 0, pointer cursor) filled with `color`. Clicking it sets `brush.color` to `color`.
-- The selection outline is **read live**: the border is 3 thick and blue `(70, 150, 240)` while `brush.color == color`, otherwise 1 thick and grey `(110, 110, 115)`. Nothing is rebuilt when the selection changes. Two swatches with the same color would both show as selected.
-- The view keeps a reference to `brush`, so the brush must outlive it (it lives in `AppState`). `color` is captured by value.
+### `ui/widgets/tool_icon_table.hpp`
+`kToolIcons` (one row per `ToolId`, checked by a `static_assert`) and `toolIconFor(id)`. Moved from the old tool strip. Needs UI.
 
-### `ui/widgets/size_button.hpp`
-**Depends on:** `liteui.hpp`, `core/brush/brush.hpp`. Needs UI. **Test:** none.
+### `ui/widgets/tab_bar.hpp`
+`makeTabBar(names, selected, select)`: tabs with the selected one lit; `selected` is read live. Needs UI.
 
-**Functions**
+### `ui/widgets/group_box.hpp`
+`makeGroupBox(title, content)`: a ribbon group, content over a small caption, with a divider on its right edge. Needs UI.
 
-**`inline View makeSizeButton(float diameter, float width, Brush& brush)`**
-- Inputs: the dot's diameter on the button (logical units), the stroke width it selects (document units), the brush.
-- Returns: a 32 x 32 round button (corner radius 16, `flexShrink` 0, content centered, background `(70, 70, 75)`, hover `(90, 90, 96)`, pointer cursor) with a light dot `(235, 235, 235)` of the given diameter in the middle. Clicking sets `brush.width` to `width`.
-- The border is read live: 2 thick and blue `(70, 150, 240)` while `brush.width == width`, otherwise 1 thick and grey `(90, 90, 95)`. This grey is a little darker than the swatch's.
-- Keeps a reference to `brush`, so the brush must outlive it.
+### `ui/widgets/toggle_button.hpp`
+`makeToggleButton(label, width, isOn, toggle, tooltip)`: a text button that is lit while `isOn()`. With `isOn` always false it is a plain button. Needs UI.
 
-### `ui/widgets/color_button.hpp`
-The button that opens the color picker popup. A canvas, not a plain view, so it can show a rainbow tile.
+### `ui/widgets/labeled_icon_button.hpp`
+`makeLabeledIconButton(width, label, icon, selected, onClick, tooltip)`: an icon over a caption, for the ribbon's big buttons. Needs UI.
 
-**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/color_convert.hpp`, `ui/damage_poller.hpp`, `<memory>`. Needs UI. **Test:** none.
+### `ui/widgets/dropdown_button.hpp`
+`makeDropdownButton(state, id, label, width, height, tooltip)`: a button with an arrow that opens popup `id` under itself (a second click closes it). The corner is the click's window position minus its local position, plus the height. Needs UI.
 
-**Functions**
+### `ui/widgets/gallery_grid.hpp`
+`GalleryCell{icon, tooltip, selected, onClick}` and `makeGalleryGrid(cells, columns, cellSize)`: a grid of icon buttons. Needs UI.
 
-**`inline View makeColorButton(AppState& state, DamagePoller& damage)`**
-- Returns: a 30 x 30 canvas (`flexShrink` 0, pointer cursor, tooltip "Pick a color"): a rounded rainbow tile (5-stop diagonal gradient: red, amber, green, blue, purple), with the brush's current color in a white-framed rounded square in the middle, so it reads as "pick a color" and not as one more palette swatch. A click calls `state.openOverlay(Overlay::ColorPicker)`.
-- The tile repaints when `brush.color` changes: a `damage.watch` check compares the last painted color (and repaints until the first paint has happened). It keeps a reference to `state`; `damage` is only used while the button is built.
+### `ui/widgets/popup_panel.hpp`
+`kPopupZ` (120) and `makePopupPanel(state, id, content)`: the panel of one popup id, shown while it is the open one, at `PopupState::x/y` (read live), one zIndex above the backdrop. Needs UI.
+
+### `ui/widgets/size_row.hpp`
+`makeSizeRow(state, width)`: one row of the size list (a line that thick and its name). Needs UI.
+
+### `ui/widgets/context_menu_panel.hpp`
+`makeContextMenuRows(state)`: `PopupState::kMaxItems` rows that read their label, enabled state and existence from the open context menu, live. Needs UI.
+
+### `ui/widgets/color_grid.hpp`
+`makeColorGrid(editor, count, columns, at, cell)`: small color squares for the Edit Colors dialog; clicking a filled one makes it the working color. Needs UI.
+
+### `ui/widgets/spectrum_views.hpp`
+`makeSpectrumSquare(...)` and `makeHueBarView(...)`: the two dragging canvases of the Edit Colors dialog; they repaint when the working color changes or the dialog is reopened. Needs UI.
+
+### `ui/widgets/number_field.hpp`
+`NumberField{view, state}` and `makeNumberField(label, lo, hi, onChange, show)`: a labeled whole-number field; digits call `onChange` clamped, Enter restores the shown value. Needs UI.
+
+### `ui/panels/ribbon.hpp`
+`Ribbon(state, damage)`: tab bar (Home, View) and both tabs' content, the other hidden by `display` (`UiState::ribbonTab`). Replaces the palette bar, brush bar and tool strip (Decision D6). The menus stay. Clipboard and Image groups arrive with Phases 5 and 6.
+
+### `ui/panels/ribbon_tools.hpp`
+`makeToolsGroup`, `makeShapesGroup` (the icon of the shape in use over a dropdown that opens the gallery), `makeSizeGroup` (brush preview, size dropdown, size and opacity sliders).
+
+### `ui/panels/ribbon_colors.hpp`
+`makeColorsGroup`: Color 1 / Color 2 selectors, the default palette (2 rows), the custom colors (first `CustomColors::kRibbonShown`), and Edit colors.
+
+### `ui/panels/ribbon_view.hpp`
+`makeViewTab`: Zoom (in, out, 100%, Fit) and Options (Wheel zooms, Smooth edges).
+
+### `ui/panels/popup_layer.hpp`
+`PopupLayer(state)`: the backdrop of `Overlay::Popup` (closes on an outside press) and the panels for `PopupId::Shapes`, `Size` and `Context`.
+
+### `ui/panels/edit_colors_dialog.hpp`
+`EditColorsDialog(state, damage)`: the modal Edit Colors window (`Overlay::EditColors`): basic and custom colors, spectrum, RGB and HSL fields, hex, Add to Custom Colors, OK and Cancel. Edits a working `ColorEditor`; only OK writes Color 1 or 2. A probe canvas restarts the editor when the dialog opens and refills fields that are not being typed in.
+
+### `ui/panels/info_bar.hpp`
+`InfoBar(state, damage)`: the status bar: notice or title, pointer position, selection size (only while set), picture size, zoom percentage and a zoom slider (`core/viewport/zoom_slider.hpp`).
+
+### `core/color/hsl.hpp`
+`Hsl{h 0..359, s 0..100, l 0..100}`, `toHsl`, `fromHsl` (rounded half up). **Test:** `cases/ribbon.inc`.
+
+### `core/color/palette.hpp`
+`kPaintPalette` (20), `kBasicColors` (48), `CustomColors` (16 slots, filled in order then reused oldest first; the ribbon shows 10). **Test:** `cases/ribbon.inc`.
+
+### `core/color/color_editor.hpp`
+`ColorEditor`: the working color of the Edit Colors dialog on top of `ColorPicker`: `begin`, `setChannel`, `hsl`, `setHsl` (a gray keeps the typed hue), `revision`. **Test:** `cases/ribbon.inc`.
+
+### `core/viewport/zoom_slider.hpp`
+`sliderToZoom(t)` / `zoomToSlider(zoom)`: a logarithmic scale between `kMinZoom` and `kMaxZoom`. **Test:** `cases/ribbon.inc`.
+
+### `state/popup_state.hpp`
+`PopupId` (None, Shapes, Size, Context), `ContextItem{label, action, enabled}`, `PopupState{id, x, y, items}`. `UiState::openPopup`, `openContextMenu` (max 12 rows), `runContextItem` (closes first), `openEditColors(slot)`. **Test:** `cases/ribbon.inc`.
 
 ### `ui/widgets/icon_button.hpp`
 A square button with a glyph drawn through the canvas path API (no image files).
@@ -1177,33 +1243,6 @@ A small preview of the brush.
 
 A panel is a class that builds one region of the screen in its constructor, exposes it as `view()`, and deletes copy and move (stateful ones capture `this`). `RootView` holds the panels as members and adds copies of their views to its own tree after they are built. Every panel takes `AppState&` and keeps no state of its own except the canvas and the popups' interaction state.
 
-### `ui/panels/palette_bar.hpp`
-The first toolbar: the color button, palette, brush sizes, and a readout on the right.
-
-**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/damage_poller.hpp`, `ui/widgets/bar.hpp`, `ui/widgets/color_button.hpp`, `ui/widgets/size_button.hpp`, `ui/widgets/swatch.hpp`; std: `<functional>`, `<string>`. Needs UI. **Test:** none.
-
-**Types**
-
-`class PaletteBar`: `PaletteBar(AppState& state, DamagePoller& damage)` (the poller goes to the color button), `View& view()`. The bar is `makeBar(48)` with the gap set to 6. Left to right:
-
-1. the color button (`makeColorButton`), which opens the color popup;
-2. one swatch per `kPalette` entry;
-3. a 10-unit-wide spacer view (`flexShrink` 0), so the visible space between the last swatch and the first size button is 6 + 10 + 6 = 22;
-4. one size button per `kBrushSizes` entry;
-5. an empty view with `flexGrow` 1 that takes the remaining width;
-6. the status text.
-
-**Status text (14 pt, grey `(200, 200, 200)`).** The notice while it is fresh (`state.notice.current()`); otherwise the zoom as a whole percentage, `zoomText(state.viewport)` (`state/status_text.hpp`: `lround(zoom x 100)` and `%`), the same text the tests check. The label is a function, so it is re-read every frame and the notice disappears by itself when it expires.
-
-### `ui/panels/brush_bar.hpp`
-The second toolbar: the brush's live preview and the size and opacity sliders.
-
-**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/damage_poller.hpp`, `ui/widgets/bar.hpp`, `ui/widgets/brush_preview.hpp`, `ui/widgets/slider.hpp`; std: `<cmath>`, `<functional>`, `<string>`. Needs UI. **Test:** none (see `cases/brush.inc` for the maths).
-
-**Types**
-
-`class BrushBar`: `BrushBar(AppState& state, DamagePoller& damage)` (the poller goes to the preview and both sliders), `View& view()`. A `makeBar(44)` with the gap set to 8. Left to right: the brush preview (40 x 40); the label "Size" (in a 34-wide box); a 150-wide slider (`sliderToWidth` / `widthToSlider`, so it sets `brush.setWidth(...)`); the width as a whole number (30-wide box); a 14-wide gap; the label "Opacity" (52-wide box); a 150-wide slider (`sliderToOpacity` / `opacityToSlider`, so it sets `brush.setOpacity(...)`); the opacity as a whole percent (40-wide box, `lround(opacity x 100)` and `%`). Labels and values are 13 pt (labels grey `(170, 170, 175)`, values `(220, 220, 225)`); the values are live and sit in fixed-width boxes so the bar does not jitter. The three size presets stay in the palette bar.
-
 ### `ui/panels/info_bar.hpp`
 The status bar (fourth row).
 
@@ -1212,30 +1251,6 @@ The status bar (fourth row).
 **Types**
 
 `class InfoBar`: `explicit InfoBar(AppState& state)`, `View& view()`. A `makeBar(28)` with, left to right, all 13 pt grey `(200, 200, 200)` and re-read every frame: `statusText(state)` (title with a leading `* ` when unsaved, page size, zoom, stroke count); a spacer with `flexGrow` 1; `cursorText(state)` in a fixed 120-wide box (so the text on its right does not jitter while the numbers change length; empty when the pointer is not over the canvas); and the pan hint `wheel: zoom   middle / right drag: pan`.
-
-### `ui/panels/file_zoom_bar.hpp` (not used)
-The old second toolbar: New, Open, Save, Save As, Clear, Undo, Redo, Zoom -, Zoom +, 100% and Fit as buttons. **Nothing includes it any more**: the top bar's menus (`ui/app_menus.hpp`) replaced it, so it is not a member of `RootView` and is not compiled into anything. It is kept in the tree only as a reference for the button layout and can be deleted without changing the app.
-
-**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/file_commands.hpp`, `ui/widgets/bar.hpp`, `ui/widgets/button.hpp`. Needs UI. **Test:** none.
-
-`class FileZoomBar`: `explicit FileZoomBar(AppState& state)`, `View& view()`; a `makeBar(42)` of eleven `makeButton`s, blue for Open and Save, grey for the rest, wired to the file commands and the viewport (Zoom steps by `kButtonZoomStep`). Copy is deleted.
-
-### `ui/panels/tool_strip.hpp`
-The vertical strip left of the canvas: one button per tool.
-
-**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/widgets/icon_button.hpp`, `ui/widgets/tool_icons.hpp`; std: `<array>`. Needs UI. **Test:** none.
-
-**Constants**
-
-| Name | Type | Meaning |
-|---|---|---|
-| `kToolIcons` | `inline constexpr std::array<ToolIconRow, kToolCount>` | one `{id, paint}` row per tool, in `ToolId` order, where `paint` is a plain function `void(CanvasContext&, float w, float h)` from `tool_icons.hpp`. A `static_assert` at include time fails the build if a tool has no icon row or the rows are out of order |
-
-**Types**
-
-`struct ToolIconRow { ToolId id; void (*paint)(CanvasContext&, float w, float h); }`.
-
-`class ToolStrip`: `explicit ToolStrip(AppState& state)`, `View& view()`. A column 48 wide (`flexShrink` 0, items centered, gap 6, padding `{8, 6, 8, 6}`, background `(45, 45, 48)`) with one 36 x 36 icon button per entry of `kAllTools`, in that order. A button is selected while `state.activeTool` equals its tool, and clicking it sets `state.activeTool`. The tooltip is `<toolName> (<toolKey>)`, for example `Pen (B)`.
 
 ### `ui/panels/canvas_paint.hpp`
 Everything that calls `CanvasContext` for the canvas. Free functions, all `inline`, none of them change any state.
@@ -1377,29 +1392,6 @@ Edge behavior worth knowing: a stroke may start or run outside the page (on the 
 
 ### `ui/panels/canvas_drop.hpp`
 `class CanvasDrop(AppState&, CanvasDamageTracker&)` (pinned): the drop highlight and the drop. `hovering()`; `enter(hasFiles)` and `leave()` set the highlight and call `tracker.invalidateAll()` only when the value changes (it covers the whole canvas); `drop(paths)` clears the highlight and calls `openDroppedGuarded(state, paths)`. **Depends on:** `state/app_state.hpp`, `state/file_jobs.hpp`, `ui/panels/canvas_damage.hpp`. Needs UI (through the tracker). **Test:** none.
-
-### `ui/panels/color_popup.hpp`
-The color picker, shown as a popup over everything else.
-
-A full-window `Position::Absolute` overlay (`zIndex` 100, `display` read live from `state.overlays().isOpen(Overlay::ColorPicker)`) swallows pointer presses and the wheel, and a press on it **closes** the popup. The panel is a second absolute view inside it at `zIndex` **101**: liteui's `zIndex` is global, so a panel at a lower value would sit under the overlay and every press meant for it would close the popup. The panel's own presses and wheel turns call `stopPropagation()` so they do not reach the overlay behind it.
-
-**Depends on:** `liteui.hpp`, `state/app_state.hpp`, `core/color/color_picker.hpp`, `ui/color_convert.hpp`, `ui/damage_poller.hpp`, `ui/widgets/color_picker_paint.hpp` (how the square and the hue bar look); std: `<memory>`, `<string>`. Needs UI. **Test:** none (the maths is `cases/hsv.inc`).
-
-**Types**
-
-`class ColorPopup`: `ColorPopup(AppState& state, DamagePoller& damage)`, `View& view()` (the overlay). Pinned in memory. The panel is at left 12, top 52 (just under the first toolbar, where the color button is; change `kPanelLeft` and `kPanelTop` if the palette bar changes), 220 wide with padding 10, background `(45, 45, 48)`, radius 8, a 1-thick border `(100, 100, 105)`. Top to bottom:
-
-1. the **saturation/value square**, 200 x 150: the hue's pure color with a white-to-transparent gradient left to right and a transparent-to-black gradient top to bottom, and a ring marker at (s, 1 - v). Press and drag call `ColorPicker::pickSquare`;
-2. the **hue bar**, 200 x 16: a 7-stop rainbow gradient with a bar marker. Press and drag call `ColorPicker::pickHue`;
-3. a row with a 26 x 26 preview swatch of the brush color and the **hex field** (100 x 26, placeholder `#RRGGBB`);
-4. **Recent**: a 12 pt label and up to `RecentColors::kMax` slots of 16 x 16 (gap 4) showing `state.recentColors`; a slot is shown only when it has a color, and clicking one applies it.
-
-Every pick writes `state.brush.color` (alpha untouched). Private state: a `ColorPicker`, the hex field's `TextInputState`, the last seen picker revisions and popup openings for the two canvases, and the two drag flags.
-
-**Behavior**
-- Each frame the two canvases' damage watches (`damage.watch`) call `refresh()`, whether the popup is shown or not (the poller runs every watch every frame): the picker follows `state.brush.color` (so a color changed elsewhere is picked up), the hex text is rewritten to `#RRGGBB` unless the field has focus, and a canvas repaints when the picker's revision or `overlays().openings(Overlay::ColorPicker)` changed (the latter so the canvases repaint when the popup comes back).
-- The hex field applies valid text as you type (`parseHex`; invalid text is ignored while typing) and tidies it to `#RRGGBB` on Enter. A pick or recent-color click overwrites the text even if the field has focus.
-- Closing: a press outside the panel, or Esc (`window_bindings.hpp`).
 
 ### `ui/panels/confirm_dialog.hpp`
 The "Save changes?" question as a **modal** dialog.

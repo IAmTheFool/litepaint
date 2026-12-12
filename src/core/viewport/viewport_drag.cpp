@@ -43,6 +43,18 @@ bool Viewport::pressScrollbar(float x, float y)
     return false;
 }
 
+void Viewport::scrollBy(float dx, float dy)
+{
+    if (dx == 0.0f && dy == 0.0f)
+        return;
+    const float oldX = scrollX_, oldY = scrollY_;
+    scrollX_ += dx;
+    scrollY_ += dy;
+    clampScroll();
+    if (scrollX_ != oldX || scrollY_ != oldY) // at an end: nothing changed, nothing to repaint
+        touch();
+}
+
 void Viewport::beginPan(float x, float y)
 {
     drag_ = ViewDrag::Pan;

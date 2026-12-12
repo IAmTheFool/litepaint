@@ -9,19 +9,20 @@ inline constexpr float kMinBrushWidth = 1.0f;   // document units
 inline constexpr float kMaxBrushWidth = 100.0f;
 inline constexpr float kMinOpacity = 0.05f;     // 5%; the maximum is 1
 
-// The pen the next stroke will use.
+// How the next stroke is made: its size and opacity. The COLORS are not here: Paint
+// has two, Color 1 and Color 2 (core/color/color_state.hpp), and which one a stroke
+// uses depends on the button that draws it.
 struct Brush
 {
-    Rgba8 color{20, 20, 20, 255}; // the color the user picked (opaque)
-    float width = 4.0f;           // kMinBrushWidth..kMaxBrushWidth
-    float opacity = 1.0f;         // kMinOpacity..1
+    float width = 4.0f;   // kMinBrushWidth..kMaxBrushWidth
+    float opacity = 1.0f; // kMinOpacity..1
 
-    // The color a stroke is stored with: the picked color with the opacity in
-    // its alpha, rounded half up. The eraser ignores it (it paints the page).
-    Rgba8 strokeColor() const
+    // The color a stroke is stored with: `picked` with the opacity in its alpha,
+    // rounded half up. The eraser ignores it (it paints the page).
+    Rgba8 strokeColor(Rgba8 picked) const
     {
-        Rgba8 c = color;
-        c.a = static_cast<uint8_t>(std::clamp(static_cast<float>(color.a) * opacity + 0.5f, 0.0f, 255.0f));
+        Rgba8 c = picked;
+        c.a = static_cast<uint8_t>(std::clamp(static_cast<float>(picked.a) * opacity + 0.5f, 0.0f, 255.0f));
         return c;
     }
 
@@ -73,23 +74,5 @@ inline float opacityToSlider(float opacity)
     return (std::clamp(opacity, kMinOpacity, 1.0f) - kMinOpacity) / (1.0f - kMinOpacity);
 }
 
-inline constexpr std::array<Rgba8, 10> kPalette{{
-    Rgba8{20, 20, 20, 255},   Rgba8{255, 255, 255, 255}, Rgba8{220, 50, 50, 255},
-    Rgba8{245, 166, 35, 255}, Rgba8{245, 220, 60, 255},  Rgba8{80, 180, 90, 255},
-    Rgba8{50, 110, 220, 255}, Rgba8{150, 80, 200, 255},  Rgba8{230, 120, 170, 255},
-    Rgba8{120, 80, 50, 255},
-}};
-
-// A preset: `width` is the stroke width in document units, `diameter` the dot
-// drawn on its button.
-struct BrushSize
-{
-    float diameter;
-    float width;
-};
-
-inline constexpr std::array<BrushSize, 3> kBrushSizes{{
-    BrushSize{6, 2},
-    BrushSize{12, 4},
-    BrushSize{20, 8},
-}};
+// The sizes of Paint's size menu, in document units (pixels), thinnest first.
+inline constexpr std::array<float, 4> kSizePresets{1.0f, 3.0f, 5.0f, 8.0f};

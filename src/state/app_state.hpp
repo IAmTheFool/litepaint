@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <functional>
 #include <optional>
 #include <string>
@@ -21,7 +22,7 @@
 // so each is testable alone and a function that needs only one can take it:
 //
 //   DocumentSession  the artwork, its name and path, unsaved changes
-//   ToolState        brush, tools, active tool, recent colors
+//   ToolState        brush, the two colors, tools, active tool, recent colors
 //   UiState          the notice, dialogs that are open, the hover position
 //   PendingAction    an action waiting for the "Save changes?" answer
 //   BackgroundState  the file job running on a worker thread, if any (a member,
@@ -64,6 +65,37 @@ struct AppState : DocumentSession, ToolState, UiState
         if (done)
             syncViewportToArtwork();
         return done;
+    }
+
+    // ---- tools ----
+    // The context a tool gets for an event of `button`: the document, the brush, the
+    // zoom, and the colors that button draws with (left: Color 1, right: Color 2;
+    // `altColor` is the other one). Built per event, so the values are current.
+    ToolContext toolContext(PointerButton button = PointerButton::Left)
+    {
+        return ToolContext{artwork,  brush,  viewport.pxScale(), smoothEdges,
+                           colorFor(colors, button), otherColorFor(colors, button)};
+    }
+
+    // Makes `id` the active tool: the old tool is deactivated first (it commits or
+    // drops what it still holds), then the new one is activated. Selecting the
+    // active tool again, or a value that is not a tool, does nothing. A gesture
+    // already running still belongs to the tool that started it.
+    void selectTool(ToolId id)
+    {
+        if (id == activeTool || static_cast<std::size_t>(id) >= kToolCount)
+            return;
+        ToolContext ctx = toolContext();
+        tools.get(activeTool).deactivate(ctx);
+        activeTool = id;
+        tools.get(id).activate(ctx);
+    }
+
+    // A key for the active tool. True when the tool used it.
+    bool toolKey(const ToolKeyEvent& e)
+    {
+        ToolContext ctx = toolContext();
+        return currentTool().onKey(ctx, e);
     }
 
     // ---- unsaved changes ----

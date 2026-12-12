@@ -1,5 +1,10 @@
 #pragma once
+#include <cstddef>
+#include <optional>
+#include <utility>
+#include "core/color/color_state.hpp"
 #include "core/notice/notice.hpp"
+#include "state/popup_state.hpp"
 #include "state/overlays.hpp"
 
 // State that only matters to what is on screen: the message line, which popups
@@ -9,20 +14,94 @@ struct UiState
 {
     Notice notice;
 
+    // What the wheel does over the picture (core/viewport/wheel_mapping.hpp). Off:
+    // Paint's way, the wheel scrolls and Ctrl+wheel zooms. On: the wheel zooms.
+    // A view setting, not part of the document.
+    bool wheelZooms = false;
+
     // The popups and dialogs. Read them through overlays(); open and close the
     // color picker and the New dialog with openOverlay / closeOverlay. (The
     // "Save changes?" question is driven by AppState::guard, see overlays.hpp.)
     const Overlays& overlays() const { return overlays_; }
+    // Popup is opened only through openPopup / openContextMenu (it needs to know
+    // which popup and where), but closeOverlay(Overlay::Popup) closes it.
     void openOverlay(Overlay o)
     {
-        if (o != Overlay::ConfirmSave)
+        if (o != Overlay::ConfirmSave && o != Overlay::Popup)
             overlays_.open(o);
     }
     void closeOverlay(Overlay o)
     {
-        if (o != Overlay::ConfirmSave)
-            overlays_.close(o);
+        if (o == Overlay::ConfirmSave)
+            return;
+        if (o == Overlay::Popup)
+            popup_ = PopupState{};
+        overlays_.close(o);
     }
+
+    // ---- the generic popup ----
+    const PopupState& popup() const { return popup_; }
+    // Shows popup `id` with its top left corner at (x, y) in window coordinates.
+    // Opening one while another is open replaces it. PopupId::None just closes.
+    void openPopup(PopupId id, float x, float y)
+    {
+        if (id == PopupId::None)
+        {
+            closeOverlay(Overlay::Popup);
+            return;
+        }
+        popup_.id = id;
+        popup_.x = x;
+        popup_.y = y;
+        popup_.items.clear();
+        overlays_.open(Overlay::Popup);
+    }
+    // A context menu at (x, y). At most PopupState::kMaxItems rows are kept; an
+    // empty list shows nothing.
+    void openContextMenu(std::vector<ContextItem> items, float x, float y)
+    {
+        if (items.empty())
+        {
+            closeOverlay(Overlay::Popup);
+            return;
+        }
+        if (items.size() > PopupState::kMaxItems)
+            items.resize(PopupState::kMaxItems);
+        popup_.id = PopupId::Context;
+        popup_.x = x;
+        popup_.y = y;
+        popup_.items = std::move(items);
+        overlays_.open(Overlay::Popup);
+    }
+    // Runs row `i` of the open context menu (when enabled) and closes the popup.
+    // The popup closes first, so an action may open another one.
+    void runContextItem(std::size_t i)
+    {
+        if (popup_.id != PopupId::Context || i >= popup_.items.size())
+            return;
+        ContextItem item = popup_.items[i];
+        if (item.enabled && !item.enabled())
+            return;
+        closeOverlay(Overlay::Popup);
+        if (item.action)
+            item.action();
+    }
+
+    // ---- the Edit Colors dialog ----
+    // Opens the dialog for Color 1 or Color 2; the dialog starts from that color.
+    void openEditColors(ColorSlot slot)
+    {
+        editSlot_ = slot;
+        overlays_.open(Overlay::EditColors);
+    }
+    ColorSlot editSlot() const { return editSlot_; }
+
+    // ---- the ribbon ----
+    int ribbonTab = 0; // 0 Home, 1 View
+
+    // ---- the status bar ----
+    // The size of the selection, when there is one (Phase 5 sets it); nothing hides the field.
+    std::optional<std::pair<int, int>> selectionSize;
 
     // Where the pointer is over the canvas, in the canvas's own coordinates (what
     // the pointer events report), or nothing when it is elsewhere. Stored this
@@ -44,6 +123,8 @@ protected:
     Overlays overlays_; // AppState also writes ConfirmSave here
 
 private:
+    PopupState popup_;
+    ColorSlot editSlot_ = ColorSlot::Primary;
     float hoverX_ = 0, hoverY_ = 0;
     bool hoverValid_ = false;
 };

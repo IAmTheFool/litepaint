@@ -34,7 +34,7 @@ inline View makeBrushPreview(AppState& state, DamagePoller& damage)
         const float d = std::clamp(state.brush.width * state.viewport.pxScale(), 1.0f, kMaxDot);
         ctx.beginPath();
         ctx.arc(ctx.width() / 2, ctx.height() / 2, d / 2, 0, 6.2831853f);
-        ctx.setFillColor(toColor(state.brush.strokeColor()));
+        ctx.setFillColor(toColor(state.brush.strokeColor(state.colors.color1)));
         ctx.fill();
         ctx.setStrokeColor(Color{120, 120, 125, 90}); // a faint ring: shows the size of a white brush
         ctx.setLineWidth(1);
@@ -42,13 +42,13 @@ inline View makeBrushPreview(AppState& state, DamagePoller& damage)
         st->width = state.brush.width;
         st->opacity = state.brush.opacity;
         st->pxScale = state.viewport.pxScale();
-        st->color = state.brush.color;
+        st->color = state.colors.color1;
     };
     v.canvasDamage = damage.watch(
         [&state, st]
         {
             return st->width != state.brush.width || st->opacity != state.brush.opacity ||
-                   st->pxScale != state.viewport.pxScale() || !(st->color == state.brush.color);
+                   st->pxScale != state.viewport.pxScale() || !(st->color == state.colors.color1);
         });
     return v;
 }

@@ -6,7 +6,7 @@ TEST_CASE("Brush starts opaque with the default width", "[brush]")
     const Brush b;
     REQUIRE(b.opacity == 1.0f);
     REQUIRE(b.width == 4.0f);
-    REQUIRE(b.strokeColor() == b.color);
+    REQUIRE(b.strokeColor(Rgba8{20, 20, 20, 255}) == Rgba8{20, 20, 20, 255});
 }
 
 TEST_CASE("Brush setWidth clamps to 1..100", "[brush]")
@@ -38,14 +38,14 @@ TEST_CASE("Brush setOpacity clamps to 5%..100%", "[brush]")
 TEST_CASE("Brush strokeColor puts the opacity in the alpha and keeps the color", "[brush]")
 {
     Brush b;
-    b.color = Rgba8{10, 20, 30, 255};
+    const Rgba8 picked{10, 20, 30, 255};
     b.opacity = 0.5f;
-    REQUIRE(b.strokeColor() == Rgba8{10, 20, 30, 128}); // 127.5 rounds up
+    REQUIRE(b.strokeColor(picked) == Rgba8{10, 20, 30, 128}); // 127.5 rounds up
     b.opacity = 1.0f;
-    REQUIRE(b.strokeColor().a == 255);
+    REQUIRE(b.strokeColor(picked).a == 255);
     b.opacity = kMinOpacity;
-    REQUIRE(b.strokeColor().a == 13); // 12.75
-    REQUIRE(b.color.a == 255);        // the picked color itself is untouched
+    REQUIRE(b.strokeColor(picked).a == 13); // 12.75
+    REQUIRE(picked.a == 255);               // the picked color itself is untouched
 }
 
 TEST_CASE("Brush stepWidth going up: 1 below 10, 5 to 50, 10 above", "[brush]")
@@ -159,9 +159,8 @@ TEST_CASE("PenTool paints with the brush opacity", "[brush][tools]")
 {
     Artwork art(100, 100);
     Brush brush;
-    brush.color = Rgba8{200, 10, 10, 255};
     brush.setOpacity(0.5f);
-    ToolContext ctx{art, brush, 1.0f};
+    ToolContext ctx{art, brush, 1.0f, false, Rgba8{200, 10, 10, 255}};
     PenTool pen;
     const PointerInfo info;
     pen.pointerDown(ctx, Point{20.5f, 50.5f}, info);
@@ -189,9 +188,8 @@ TEST_CASE("Shape tools use the brush opacity", "[brush][shapes]")
 {
     Artwork art(100, 100);
     Brush brush;
-    brush.color = Rgba8{0, 0, 0, 255};
     brush.setOpacity(0.25f);
-    ToolContext ctx{art, brush, 1.0f};
+    ToolContext ctx{art, brush, 1.0f, false, Rgba8{0, 0, 0, 255}};
     RectTool rect;
     const PointerInfo info;
     rect.pointerDown(ctx, Point{10.5f, 10.5f}, info);
@@ -219,9 +217,9 @@ TEST_CASE("EraserTool ignores the opacity and stays fully opaque", "[brush][tool
 TEST_CASE("Recent colors record the picked color, not the translucent stroke color", "[brush][app]")
 {
     AppState state;
-    state.brush.color = Rgba8{1, 2, 3, 255};
+    state.colors.color1 = Rgba8{1, 2, 3, 255};
     state.brush.setOpacity(0.3f);
-    state.recentColors.use(state.brush.color); // what the canvas does at press time
+    state.recentColors.use(state.colors.color1); // what the canvas does at press time
     REQUIRE(state.recentColors.colors()[0] == Rgba8{1, 2, 3, 255});
 }
 
@@ -229,9 +227,13 @@ TEST_CASE("Brush defaults and presets", "[brush]")
 {
     Brush b;
     REQUIRE(b.width == 4.0f);
-    REQUIRE(kPalette.size() == 10);
-    bool hasDefaultSize = false;
-    for (const BrushSize& s : kBrushSizes)
-        hasDefaultSize = hasDefaultSize || s.width == b.width;
-    REQUIRE(hasDefaultSize); // the initially selected size has a button
+    REQUIRE(kPaintPalette.size() == 20);
+    float last = 0.0f;
+    for (const float w : kSizePresets) // Paint's four sizes, thinnest first, all within the brush's range
+    {
+        REQUIRE(w > last);
+        REQUIRE(w >= kMinBrushWidth);
+        REQUIRE(w <= kMaxBrushWidth);
+        last = w;
+    }
 }

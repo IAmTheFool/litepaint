@@ -1,16 +1,21 @@
 #pragma once
 #include "liteui.hpp"
+#include "core/viewport/wheel_mapping.hpp"
 #include "state/app_state.hpp"
 
 // The part of the canvas that moves the view: panning (Hand tool, Space, middle
-// and right button), scrollbars and the wheel. It owns which button is panning
-// and whether Space is held; the zoom and scroll themselves are in
-// AppState::viewport. It knows nothing about tools (canvas_gesture.hpp).
+// button), scrollbars and the wheel. It owns which button is panning and whether
+// Space is held; the zoom and scroll themselves are in AppState::viewport. It
+// knows nothing about tools (canvas_gesture.hpp) except whether the active one
+// pans and which cursor it wants.
 //
 //   left button           scrollbar, otherwise the active tool
 //                         (pans instead with the Hand tool, or while Space is held)
-//   middle / right button pan
-//   wheel                 zoom about the pointer
+//   right button          the active tool, with Color 2 (pans with the Hand tool)
+//   middle button         pan
+//   wheel                 scrolls; Shift+wheel sideways; Ctrl+wheel zooms about the
+//                         pointer (the "wheel zooms" setting swaps the first and
+//                         the last; the rule is core/viewport/wheel_mapping.hpp)
 class CanvasViewInput
 {
 public:
@@ -28,7 +33,18 @@ public:
     {
         if (state_.viewport.drag() == ViewDrag::Pan)
             return Cursor::Grabbing;
-        return panWithLeft() ? Cursor::Grab : Cursor::Crosshair;
+        if (panWithLeft())
+            return Cursor::Grab;
+        switch (state_.currentTool().cursor())
+        {
+        case ToolCursor::Grab:
+            return Cursor::Grab;
+        case ToolCursor::Arrow:
+            return Cursor::Default;
+        case ToolCursor::Crosshair:
+            break;
+        }
+        return Cursor::Crosshair;
     }
 
     // Space held pans with the left button. Key-up events only reach the focused
@@ -47,31 +63,38 @@ public:
     void blur() { spaceHeld_ = false; } // a key-up can no longer arrive
 
     // stopPropagation() also suppresses the built-in overflow scrolling, which
-    // would otherwise pan as well.
+    // would otherwise move the view a second time.
     void wheel(WheelEvent& e)
     {
-        state_.viewport.zoomWithWheel(e.dy, e.precise, e.x, e.y);
+        switch (wheelAction(e.mods.ctrl, e.mods.shift, state_.wheelZooms))
+        {
+        case WheelAction::Zoom:
+            state_.viewport.zoomWithWheel(e.dy, e.precise, e.x, e.y);
+            break;
+        case WheelAction::ScrollY:
+            state_.viewport.scrollBy(e.dx, e.dy);
+            break;
+        case WheelAction::ScrollX:
+            // Some systems already turn Shift+wheel into a sideways delta.
+            state_.viewport.scrollBy(e.dx != 0.0f ? e.dx : e.dy, 0.0f);
+            break;
+        }
         e.stopPropagation();
     }
 
-    // A left press. True when the view took it (a scrollbar, or a pan with the
-    // Hand tool or Space); false when it belongs to the active tool.
-    bool pressLeft(const PointerEvent& e)
+    // A press of the left, middle or right button. True when the view took it (a
+    // scrollbar; a pan with the middle button, or with the left or right button
+    // under the Hand tool or Space); false when it belongs to the active tool.
+    bool press(const PointerEvent& e)
     {
-        if (state_.viewport.pressScrollbar(e.x, e.y))
+        if (e.button == MouseButton::Left && state_.viewport.pressScrollbar(e.x, e.y))
             return true;
-        if (!panWithLeft())
+        const bool toolButton = e.button == MouseButton::Left || e.button == MouseButton::Right;
+        if (e.button != MouseButton::Middle && !(toolButton && panWithLeft()))
             return false;
         state_.viewport.beginPan(e.x, e.y);
-        panButton_ = MouseButton::Left;
-        return true;
-    }
-
-    // A middle or right press starts a pan.
-    void pressPan(const PointerEvent& e)
-    {
-        state_.viewport.beginPan(e.x, e.y);
         panButton_ = e.button;
+        return true;
     }
 
     // A move while a view drag runs. True when the move was the view's: the

@@ -9,6 +9,7 @@ struct ToolRig
 {
     Artwork art{200, 200};
     Brush brush;
+    ColorState colors;
     float pxScale = 1.0f;
     bool smooth = false;
     ToolSet tools;
@@ -16,7 +17,10 @@ struct ToolRig
     PointerInfo info;
 
     explicit ToolRig(ToolId id = ToolId::Pen) : tool(&tools.get(id)) {}
-    ToolContext ctx() { return ToolContext{art, brush, pxScale, smooth}; }
+    ToolContext ctx()
+    {
+        return ToolContext{art, brush, pxScale, smooth, colorFor(colors, info.button), otherColorFor(colors, info.button)};
+    }
     void down(Point p) { ToolContext c = ctx(); tool->pointerDown(c, p, info); }
     void move(Point p) { ToolContext c = ctx(); tool->pointerMove(c, p, info); }
     void up(Point p) { ToolContext c = ctx(); tool->pointerUp(c, p, info); }
@@ -31,7 +35,7 @@ struct ToolRig
 TEST_CASE("PenTool draws one stroke, one undo step, from press, move and release", "[tools][pen]")
 {
     ToolRig r;
-    r.brush.color = Rgba8{255, 0, 0, 255};
+    r.colors.color1 = Rgba8{255, 0, 0, 255};
     r.brush.width = 6.0f;
     r.down({10, 10});
     REQUIRE(r.art.editOpen());
@@ -92,7 +96,7 @@ TEST_CASE("PenTool: a one pixel brush on a pixel center is one hard pixel", "[to
 TEST_CASE("PenTool edges are anti-aliased: soft pixels between ink and page", "[tools][pen]")
 {
     ToolRig r;
-    r.brush.color = Rgba8{0, 0, 0, 255};
+    r.colors.color1 = Rgba8{0, 0, 0, 255};
     r.brush.width = 10.0f;
     r.down({20, 20});
     r.move({100, 60});
@@ -135,7 +139,7 @@ TEST_CASE("PenTool uses the brush as it was at press time", "[tools][pen]")
     r.brush.width = 2.0f;
     r.down({20.5f, 50.5f});
     r.brush.width = 30.0f;
-    r.brush.color = Rgba8{0, 255, 0, 255};
+    r.colors.color1 = Rgba8{0, 255, 0, 255};
     r.move({100.5f, 50.5f});
     r.up({100.5f, 50.5f});
     REQUIRE(r.at(60, 50) == Rgba8{20, 20, 20, 255});
@@ -145,7 +149,7 @@ TEST_CASE("PenTool uses the brush as it was at press time", "[tools][pen]")
 TEST_CASE("PenTool: a translucent stroke is not darker where it crosses itself", "[tools][pen]")
 {
     ToolRig r;
-    r.brush.color = Rgba8{0, 0, 0, 255};
+    r.colors.color1 = Rgba8{0, 0, 0, 255};
     r.brush.width = 9.0f;
     r.brush.opacity = 0.5f;
     // Out, back over the same line, and across it: every overlap.
@@ -273,8 +277,8 @@ TEST_CASE("AppState tool draws into the state's artwork with the state's brush",
 {
     AppState state;
     state.brush.width = 12.0f;
-    state.brush.color = Rgba8{200, 0, 0, 255};
-    ToolContext ctx{state.artwork, state.brush, state.viewport.pxScale(), state.smoothEdges};
+    state.colors.color1 = Rgba8{200, 0, 0, 255};
+    ToolContext ctx = state.toolContext();
     const PointerInfo info;
     state.currentTool().pointerDown(ctx, Point{50.5f, 60.5f}, info);
     state.currentTool().pointerUp(ctx, Point{50.5f, 60.5f}, info);
@@ -294,7 +298,7 @@ TEST_CASE("AppState: the smoothing flag starts off", "[tools][app]")
 TEST_CASE("EraserTool paints the page color over ink, whatever the pen color or opacity", "[tools][eraser]")
 {
     ToolRig r(ToolId::Pen);
-    r.brush.color = Rgba8{255, 0, 0, 255};
+    r.colors.color1 = Rgba8{255, 0, 0, 255};
     r.brush.width = 20.0f;
     r.down({50.5f, 50.5f});
     r.move({100.5f, 50.5f});
@@ -303,7 +307,7 @@ TEST_CASE("EraserTool paints the page color over ink, whatever the pen color or 
 
     ToolRig e(ToolId::Eraser);
     e.art = std::move(r.art);
-    e.brush.color = Rgba8{0, 0, 255, 255}; // the pen color must not matter
+    e.colors.color1 = Rgba8{0, 0, 255, 255}; // the pen color must not matter
     e.brush.opacity = 0.3f;                 // neither must the opacity
     e.brush.width = 12.0f;
     e.down({60.5f, 50.5f});
@@ -422,7 +426,7 @@ TEST_CASE("AppState: the eraser takes a pen stroke off the page", "[tools][app]"
     const PointerInfo info;
     state.currentTool().pointerDown(ctx, Point{50.5f, 50.5f}, info);
     state.currentTool().pointerUp(ctx, Point{50.5f, 50.5f}, info);
-    REQUIRE(state.artwork.bitmap().at(50, 50) == state.brush.color);
+    REQUIRE(state.artwork.bitmap().at(50, 50) == state.colors.color1);
     state.activeTool = ToolId::Eraser;
     state.brush.width = 14.0f; // a little wider than the pen's soft edge
     state.currentTool().pointerDown(ctx, Point{50.5f, 50.5f}, info);

@@ -4,14 +4,13 @@
 #include "liteui.hpp"
 #include "state/app_state.hpp"
 #include "ui/damage_poller.hpp"
-#include "ui/panels/brush_bar.hpp"
 #include "ui/panels/canvas_panel.hpp"
-#include "ui/panels/color_popup.hpp"
+#include "ui/panels/edit_colors_dialog.hpp"
 #include "ui/panels/confirm_dialog.hpp"
 #include "ui/panels/new_document_dialog.hpp"
 #include "ui/panels/info_bar.hpp"
-#include "ui/panels/palette_bar.hpp"
-#include "ui/panels/tool_strip.hpp"
+#include "ui/panels/popup_layer.hpp"
+#include "ui/panels/ribbon.hpp"
 #include "ui/app_menus.hpp"
 #include "ui/widgets/menu_model.hpp"
 #include "ui/widgets/menubar.hpp"
@@ -24,22 +23,20 @@ public:
     RootView(AppState& state, DamagePoller& damage)
         : menus_(makeAppMenus(state))
         , menuState_(std::make_shared<MenuState>(menus_.size()))
-        , palette_(state, damage), brushBar_(state, damage), info_(state), toolStrip_(state), canvas_(state, damage), colorPopup_(state, damage), newDialog_(state, damage), confirm_(state)
+        , ribbon_(state, damage), info_(state, damage), canvas_(state, damage), popups_(state), editColors_(state, damage), newDialog_(state, damage), confirm_(state)
     {
         root_.style.direction = FlexDirection::Column;
         root_.style.width = Size::full();
         root_.style.height = Size::full();
-        // The top bar (title, menu headers, window buttons), then the two toolbars.
+        // The top bar (title, menu headers, window buttons), then the ribbon.
         // Pressing the empty drag area closes an open menu.
         root_.addChild(makeTopBar("Paint", makeMenuHeaders(menus_, menuState_), [st = menuState_] { st->close(); }));
-        root_.addChild(palette_.view());
-        root_.addChild(brushBar_.view());
+        root_.addChild(ribbon_.view());
 
-        // Under the bars: the tool strip on the left, the canvas taking the rest.
+        // Under the ribbon: the canvas taking the rest.
         body_.style.direction = FlexDirection::Row;
         body_.style.width = Size::full();
         body_.style.flexGrow = 1;
-        body_.addChild(toolStrip_.view());
         body_.addChild(canvas_.view());
         root_.addChild(body_);
 
@@ -49,10 +46,13 @@ public:
         // The menu backdrop (zIndex 90) and dropdowns (100), above the content.
         addMenuOverlay(root_, menus_, menuState_, kTopBarHeight);
 
-        // Last child, and zIndex 100: paints and hit-tests above everything.
-        root_.addChild(colorPopup_.view());
-        root_.addChild(newDialog_.view()); // zIndex 150
-        root_.addChild(confirm_.view()); // above the popup (zIndex 200)
+        // The overlays, last children: each paints and hit-tests above everything
+        // before it. The popup layer (zIndex 120, its panels 121), Edit Colors
+        // (140), the New dialog (150), the "Save changes?" question (200).
+        root_.addChild(popups_.view());
+        root_.addChild(editColors_.view());
+        root_.addChild(newDialog_.view());
+        root_.addChild(confirm_.view());
     }
     RootView(const RootView&) = delete;
     RootView& operator=(const RootView&) = delete;
@@ -64,12 +64,11 @@ public:
 private:
     std::vector<Menu> menus_;
     std::shared_ptr<MenuState> menuState_;
-    PaletteBar palette_;
-    BrushBar brushBar_;
+    Ribbon ribbon_;
     InfoBar info_;
-    ToolStrip toolStrip_;
     CanvasPanel canvas_;
-    ColorPopup colorPopup_;
+    PopupLayer popups_;
+    EditColorsDialog editColors_;
     NewDocumentDialog newDialog_;
     ConfirmDialog confirm_;
     View body_;

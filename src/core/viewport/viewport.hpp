@@ -113,6 +113,10 @@ public:
     // Returns true if the press landed on a scrollbar and was consumed.
     bool pressScrollbar(float x, float y);
 
+    // Scrolls by (dx, dy) logical units (the wheel, Paint's way); +dy shows lower
+    // parts of the page. Clamped like every scroll.
+    void scrollBy(float dx, float dy);
+
     void beginPan(float x, float y);
     void dragTo(float x, float y);
     void endDrag() { drag_ = ViewDrag::None; }
