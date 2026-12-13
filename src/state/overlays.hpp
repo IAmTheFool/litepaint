@@ -14,10 +14,12 @@ enum class Overlay : std::uint8_t
     EditColors,  // a dialog: the Edit Colors window, OK or Cancel
     NewDialog,   // a dialog: it needs an answer first
     ConfirmEnlarge, // "the pasted picture is larger": enlarge, keep the size or cancel
+    ResizeSkew,  // a dialog: Image > Resize and Skew
+    Properties,  // a dialog: Image > Properties
     ConfirmSave, // the "Save changes?" question: shown over everything else
 };
 
-inline constexpr std::size_t kOverlayCount = 5;
+inline constexpr std::size_t kOverlayCount = 7;
 
 struct AppState;
 
@@ -44,7 +46,7 @@ public:
     bool dialogOpen() const
     {
         return isOpen(Overlay::NewDialog) || isOpen(Overlay::EditColors) || isOpen(Overlay::ConfirmSave) ||
-               isOpen(Overlay::ConfirmEnlarge);
+               isOpen(Overlay::ConfirmEnlarge) || isOpen(Overlay::ResizeSkew) || isOpen(Overlay::Properties);
     }
 
     // The overlay shown over all the others, if any is open.

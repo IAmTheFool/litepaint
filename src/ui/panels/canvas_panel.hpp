@@ -35,11 +35,13 @@ public:
         canvas_.style.width = Size::fit();
         canvas_.style.height = Size::fit();
         canvas_.style.flexGrow = 1;
-        canvas_.style.cursor = [this] { return viewInput_.cursor(); };
+        canvas_.style.cursor = [this] { return cursor(); };
 
         canvas_.focusable = true;
         canvas_.onKeyDown = [this](KeyEvent e)
         {
+            if (e.key == Key::Escape && state_.canvasResize.active())
+                return state_.canvasResize.end();
             viewInput_.keyDown(e);
             gesture_.key(e);
         };
@@ -83,6 +85,7 @@ public:
         // drawn so far, just stop extending it.
         canvas_.onPointerCancel = [this](PointerEvent& e)
         {
+            state_.canvasResize.end();
             viewInput_.cancel();
             gesture_.cancel(e);
         };
@@ -97,14 +100,40 @@ public:
     View& view() { return canvas_; }
 
 private:
+    // The handles' resize arrows, else what the view or the tool wants.
+    Cursor cursor() const
+    {
+        using Grip = CanvasResize::Grip;
+        Grip g = state_.canvasResize.grip;
+        if (g == Grip::None && state_.hoverValid() && !viewInput_.dragging() && !viewInput_.panWithLeft() &&
+            !gesture_.active() && !hasSelection(state_))
+            g = CanvasResize::hit(state_.viewport.toDoc(state_.hoverX(), state_.hoverY()), state_.artwork.width(),
+                                  state_.artwork.height(), state_.viewport.pxScale());
+        switch (g)
+        {
+        case Grip::Right: return Cursor::ResizeEW;
+        case Grip::Bottom: return Cursor::ResizeNS;
+        case Grip::Corner: return Cursor::ResizeNWSE;
+        case Grip::None: break;
+        }
+        return viewInput_.cursor();
+    }
+
     void onDown(PointerEvent& e)
     {
+        if (state_.canvasResize.active())
+        {
+            if (e.button == MouseButton::Right) // right click cancels the drag
+                state_.canvasResize.end();
+            return e.stopPropagation();
+        }
         if (viewInput_.dragging() || gesture_.active())
             return; // one interaction at a time: ignore extra fingers/buttons
         // Left and right draw (Color 1 and Color 2); the middle button pans.
         if (e.button == MouseButton::Left || e.button == MouseButton::Middle || e.button == MouseButton::Right)
         {
-            if (!viewInput_.press(e))
+            if (!viewInput_.press(e) &&
+                !(e.button == MouseButton::Left && beginCanvasResize(state_, state_.viewport.toDoc(e.x, e.y))))
                 gesture_.begin(e);
             e.stopPropagation(); // claim the press: this view becomes the capture target
         }
@@ -115,12 +144,24 @@ private:
         // Moves also arrive for plain hover (buttons == 0). The position goes to
         // the status bar; it is not part of any revision, so it repaints nothing.
         state_.setHover(e.x, e.y);
+        if (state_.canvasResize.active())
+        {
+            if (!e.held(MouseButton::Left)) // missed a release
+                return commitCanvasResize(state_);
+            return state_.canvasResize.drag(state_.viewport.toDoc(e.x, e.y));
+        }
         if (!viewInput_.move(e))
             gesture_.move(e);
     }
 
     void onUp(PointerEvent& e)
     {
+        if (state_.canvasResize.active())
+        {
+            if (e.button == MouseButton::Left)
+                commitCanvasResize(state_);
+            return;
+        }
         if (!viewInput_.release(e))
             gesture_.release(e);
     }

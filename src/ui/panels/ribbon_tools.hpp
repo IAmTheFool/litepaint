@@ -14,8 +14,7 @@
 #include "ui/widgets/slider.hpp"
 #include "ui/widgets/tool_icon_table.hpp"
 
-// The Tools, Shapes and Size groups of the Home tab. (The Pen stays in Tools until the
-// Brushes group of Phase 3 step 6 takes it.)
+// The Tools, Shapes and Size groups of the Home tab. 
 namespace ribbon_detail
 {
 inline bool isShape(ToolId id)

@@ -8,7 +8,7 @@
 #include "core/geometry/irect.hpp"
 #include "core/raster/bitmap.hpp"
 
-// The part of a document that edits change: the picture. (Phase 9's layers will
+// The part of a document that edits change: the picture. (Layers will
 // grow this struct.)
 struct Page
 {
@@ -40,18 +40,21 @@ public:
 class ReplaceBitmapCommand final : public Command
 {
 public:
-    ReplaceBitmapCommand(Bitmap before, Bitmap after) : before_(std::move(before)), after_(std::move(after)) {}
-    IRect apply(Page& page) override { return put(page, after_); }
-    IRect revert(Page& page) override { return put(page, before_); }
-    std::size_t bytes() const override { return before_.byteSize() + after_.byteSize(); }
+    // Holds ONE bitmap: the one that is not on the page. apply and revert swap it
+    // with the page's, so they must alternate, starting with apply (History does).
+    explicit ReplaceBitmapCommand(Bitmap after) : held_(std::move(after)) {}
+    IRect apply(Page& page) override { return swapWith(page); }
+    IRect revert(Page& page) override { return swapWith(page); }
+    // Asked after apply: the old picture.
+    std::size_t bytes() const override { return held_.byteSize(); }
 
 private:
-    static IRect put(Page& page, const Bitmap& b)
+    IRect swapWith(Page& page)
     {
-        page.bitmap = b;
+        std::swap(page.bitmap, held_);
         return page.bitmap.bounds();
     }
-    Bitmap before_, after_;
+    Bitmap held_;
 };
 
 class History

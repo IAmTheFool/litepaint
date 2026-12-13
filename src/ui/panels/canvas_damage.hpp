@@ -2,6 +2,7 @@
 #include "liteui.hpp"
 #include "core/document/changed_region.hpp"
 #include "state/app_state.hpp"
+#include "state/image_commands.hpp"
 #include "ui/panels/canvas_overlay.hpp"
 #include "ui/panels/page_geometry.hpp"
 #include "ui/panels/page_texture.hpp"
@@ -36,6 +37,7 @@ public:
         ToolOverlay overlay;
         ToolContext ctx = state_.toolContext();
         state_.currentTool().overlay(ctx, overlay);
+        addCanvasResizeOverlay(state_, overlay);
         return overlay;
     }
 

@@ -1,4 +1,4 @@
-// Phase 3: Pencil, Fill with color, Pick color, Magnifier, the Eraser's use of Color 2
+// Pencil, Fill with color, Pick color, Magnifier, the Eraser's use of Color 2
 // and the color eraser, flood_fill, zoom steps, and the app's handling of tool
 // requests. Headers: core/tools/{pencil,fill,picker,magnifier,eraser}_tool.hpp,
 // core/raster/flood_fill.hpp, core/viewport/zoom_steps.hpp, state/app_state.hpp.

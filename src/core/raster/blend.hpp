@@ -36,7 +36,7 @@ constexpr Rgba8 withCoverage(Rgba8 c, int coverage)
 //
 // with each channel and the alpha rounded once (see the rule above). An opaque
 // source gives the source, a fully transparent one gives the destination, and an
-// opaque destination stays opaque, so on the opaque canvas of Phase 1 this is
+// opaque destination stays opaque, so on the opaque canvas of this is
 // just  (sc * sa + dc * (255 - sa)) / 255  per channel.
 constexpr Rgba8 over(Rgba8 dst, Rgba8 src)
 {

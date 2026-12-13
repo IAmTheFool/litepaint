@@ -17,7 +17,7 @@ struct GalleryCell
 };
 
 // A grid of icon buttons, `columns` to a row (the rows are made here, so the
-// grid does not depend on wrapping). Phase 4's 23 shapes are 23 cells.
+// grid does not depend on wrapping).
 inline View makeGalleryGrid(const std::vector<GalleryCell>& cells, std::size_t columns, float cellSize)
 {
     View grid;

@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 #include "ui/panels/ribbon_clipboard.hpp"
+#include "ui/panels/ribbon_image.hpp"
 #include "liteui.hpp"
 #include "ui/damage_poller.hpp"
 #include "state/app_state.hpp"
@@ -14,7 +15,7 @@
 // content of the selected tab. It replaces the old palette bar, brush bar and tool
 // strip. The menus stay: they carry the keyboard shortcuts and the File commands.
 //
-//   Home   Tools, Shapes, Size, Colors   (Clipboard and Image arrive with Phases 5 and 6)
+//   Home   Clipboard, Image, Tools, Shapes, Size, Colors
 //   View   Zoom, Options
 //
 // Which tab shows is UiState::ribbonTab; both tabs exist all the time and the
@@ -39,6 +40,7 @@ public:
         home.style.direction = FlexDirection::Row;
         home.style.alignItems = Align::Stretch;
         home.addChild(makeClipboardGroup(state));
+        home.addChild(makeImageGroup(state));
         home.addChild(makeToolsGroup(state));
         home.addChild(makeShapesGroup(state));
         home.addChild(makeSizeGroup(state, damage));

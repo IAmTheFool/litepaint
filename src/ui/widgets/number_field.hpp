@@ -45,14 +45,17 @@ inline NumberField makeNumberField(const std::string& label, int lo, int hi, std
     {
         if (text.empty() || text.size() > 4)
             return;
+        const bool negative = lo < 0 && text.front() == '-';
+        if (negative && text.size() == 1)
+            return;
         int v = 0;
-        for (const char c : text)
+        for (const char c : text.substr(negative ? 1 : 0))
         {
             if (c < '0' || c > '9')
                 return;
             v = v * 10 + (c - '0');
         }
-        onChange(std::clamp(v, lo, hi));
+        onChange(std::clamp(negative ? -v : v, lo, hi));
     };
     in.onSubmit = [show, st = in.state](const std::string&)
     {

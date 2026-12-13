@@ -20,7 +20,7 @@ The tests cover `core/`, `io/` and `state/`. None of those include `liteui.hpp`,
 
 The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are checked by compiling them against `liteui.hpp` and by running the app. This is why logic that can be tested is kept out of the UI: `Viewport` (zoom, scroll, scrollbar and drag math), the tools, the color picker maths, the status text, the unsaved-changes tracking and the file commands' state logic all live in `core/` or `AppState` and are tested through plain function calls, while the panels only forward events to them and show what they return.
 
-516 cases in 24 files. A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 516. (The per-tag table below predates Phase 2; new tags: `colors` 8, `wheel` 9, `lifecycle` 9, `hsl`/`palette`/`popup`/`zoom`/`status`/`ribbon` 19, in `colors.inc`, `wheel.inc`, `tool_lifecycle.inc`, `ribbon.inc`. The old `drawing.inc` and `litepaint_file.inc` are gone.)
+628 cases in 36 files. A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 623. (The per-tag table below predates new tags: `colors` 8, `wheel` 9, `lifecycle` 9, `hsl`/`palette`/`popup`/`zoom`/`status`/`ribbon` 19, in `colors.inc`, `wheel.inc`, `tool_lifecycle.inc`, `ribbon.inc`. The old `drawing.inc` and `litepaint_file.inc` are gone.)
 
 | Tag | Cases | Files | Covers |
 |---|---|---|---|
@@ -454,7 +454,7 @@ It defines one helper in an anonymous namespace: **`struct ToolRig`** holds an `
 | AppState can select the Hand tool | `tools` `app` | `currentTool().pansView()` is true for `Hand`, false again for `Pen` |
 
 ### `tests/cases/basic_tools.inc`
-Phase 3: `raster::floodFill` (region, 4-connectivity, corridor, snake, checkerboard, outside), `FillTool`, `PencilTool`, the Eraser's Color 2 and the color eraser, `PickerTool` and `MagnifierTool` (the requests they leave), `nextMagnifierZoom`, `Viewport::toLocal`, and `AppState::applyToolRequests` (color set, slot activated, back to the previous tool, a request is carried out once, the zoom keeps the point under the pointer). Uses `ToolRig` from `tools.inc`. Headers: `core/tools/{pencil,fill,picker,magnifier,eraser}_tool.hpp`, `core/raster/flood_fill.hpp`, `core/viewport/zoom_steps.hpp`, `state/app_state.hpp`.
+`raster::floodFill` (region, 4-connectivity, corridor, snake, checkerboard, outside), `FillTool`, `PencilTool`, the Eraser's Color 2 and the color eraser, `PickerTool` and `MagnifierTool` (the requests they leave), `nextMagnifierZoom`, `Viewport::toLocal`, and `AppState::applyToolRequests` (color set, slot activated, back to the previous tool, a request is carried out once, the zoom keeps the point under the pointer). Uses `ToolRig` from `tools.inc`. Headers: `core/tools/{pencil,fill,picker,magnifier,eraser}_tool.hpp`, `core/raster/flood_fill.hpp`, `core/viewport/zoom_steps.hpp`, `state/app_state.hpp`.
 
 ### `tests/cases/shapes.inc`
 The shape geometry and the line, rectangle and ellipse tools. Headers: `core/tools/shape_geometry.hpp`, `shape_tool.hpp`, `line_tool.hpp`, `rect_tool.hpp`, `ellipse_tool.hpp`.
@@ -596,7 +596,7 @@ Behavior that is described in [headers.md](headers.md) but that no case asserts 
 - The speed targets (pen at 60 fps, undo under 50 ms, open under a second) are measured by hand, not asserted; see "Measurements" in [decisions.md](decisions.md). Unit tests would only be flaky on shared CI machines.
 - A memory allocation that fails (`std::bad_alloc` in `Artwork::reset` is reported as "Not enough memory"; the test would need a 64-bit address space it cannot ask for).
 - A `Painter` on a surface whose bitmap is replaced under it with a different size (the session changes first, so it stops; covered for a same-size replacement).
-- `Artwork::touch` / `changed` called by a tool that writes pixels itself rather than through a `Painter` (no tool does yet; Phase 5's selection will).
+- `Artwork::touch` / `changed` called by a tool that writes pixels itself rather than through a `Painter` (no tool does yet selection will).
 - Cross-compiler equality of the golden hashes: asserted by the cases, but only run where the cases run (GCC here; MSVC and clang in CI).
 
 **`Notice`, `Brush`**
@@ -685,3 +685,25 @@ Tags: `[workers]`, `[file_jobs]`, `[stress]`. These use real threads, so every w
 
 Shapes that stay editable until committed. Box shapes: eight handles in the overlay, settling is one undo step, a press elsewhere settles and starts the next shape, resizing a handle gives exactly the picture of drawing that box from the start (hard and smooth, four shape kinds), flipping, no jump when a handle is taken off center, one pixel minimum, moving leaves no ghost, reach in screen units, Escape and Enter, cancel of a handle drag, a replaced picture or Clear leaves the tool inert, a translucent shape stays one coat. Curve: line, Shift snap, bends, second bend commits, Enter, Escape, cancel, tool change. Polygon: double click, Enter and click-on-first-corner close identically, dragged first side, rubber band without ghosts, Shift, Escape, Backspace, tool change, overlay handle, outline/fill/smooth, replaced picture. AppState: Undo drops pending work first, selecting a tool, `guard`, New, Clear and save settle it.
 
+### image_menu.inc  (tag `image`)
+
+The Image menu on the whole picture. Headers: `core/document/page_transform.hpp`, `state/image_commands.hpp`. Helpers `imgPaint` and `imgCorners` (a 4 x 3 picture with a red, a green and a blue corner pixel).
+
+| Case | What it holds |
+|---|---|
+| A turn moves the corners; undo and redo bring it back | exact positions after `RotateRight` and `RotateLeft`, size swaps, one step each |
+| Four turns are the identity, each its own step | four undos restore the original |
+| Flips and a half turn keep the size | `FlipHorizontal`, `FlipVertical`, `Rotate180`: corners and undo |
+| Invert twice is the identity, alpha is kept | white page turns black; alpha 200 stays 200 |
+| A change that changes nothing records nothing | blank page flipped, blank square turned: no step, same revision; a blank page turned a quarter is a step |
+| A same-size change stores only the squares it changed | 1024 x 1024 flip costs under an eighth of the picture; a quarter turn counts one whole bitmap against the budget (D2) |
+| An edit left open is committed first, as its own step | two undos: the transform, then the stroke |
+| No selection turns the whole picture and the view follows | `state.viewport.docW()/docH()` swap, and swap back on undo |
+| With a box selected only the box turns | the page keeps its size; pixels outside the box are untouched |
+| An inverted selection cannot turn, but its colors can invert | `canTransformImage` false for Rotate and Flip, true for Invert Colors |
+| A shape still being edited is committed before the turn | undo goes back through the turn, then the shape; redo returns both |
+| resize: the form links width and height and converts units | keep ratio, percent and pixels |
+| resize: whole-number scaling is exact and skew fills the corners | 2x enlargement, 45 degree skew, a result over 8192 is refused |
+| canvas handles: hit outside the page, resize fills with Color 2, one undo | hit test and drag clamping only, despite the name |
+| properties: units at 96 dpi and the black and white threshold | inches, centimeters, bad text, the threshold keeps alpha |
+| history: a size change holds one bitmap through undo and redo | byte count and exact pixels over two round trips |

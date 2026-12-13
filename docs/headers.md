@@ -49,11 +49,11 @@ Every header sits under `src/`, which is the include root, so a header is always
 |---|---|
 | `src/` | `main.cpp`, `liteui_impl.cpp` |
 | `app/` | `app.hpp` |
-| `state/` | `app_state.hpp`, `document_session.hpp`, `tool_state.hpp`, `ui_state.hpp`, `overlays.hpp`, `popup_state.hpp`, `pending_action.hpp`, `status_text.hpp`, `background_state.hpp`, `file_jobs.hpp`, `ports.hpp` |
+| `state/` | `app_state.hpp`, `image_commands.hpp`, `document_session.hpp`, `tool_state.hpp`, `ui_state.hpp`, `overlays.hpp`, `popup_state.hpp`, `pending_action.hpp`, `status_text.hpp`, `background_state.hpp`, `file_jobs.hpp`, `ports.hpp` |
 | `workers/` | `worker_pool.hpp` |
 | `core/color/` | `rgba.hpp`, `hsv.hpp`, `color_picker.hpp`, `recent_colors.hpp`, `color_state.hpp`, `hsl.hpp`, `palette.hpp`, `color_editor.hpp` |
 | `core/geometry/` | `point.hpp`, `smoothing.hpp` |
-| `core/document/` | `history.hpp`, `changed_region.hpp`, `artwork.hpp`, `page_size.hpp` (see the section list below for the rest) |
+| `core/document/` | `history.hpp`, `changed_region.hpp`, `artwork.hpp`, `page_size.hpp`, `page_transform.hpp` (see the section list below for the rest) |
 | `core/viewport/` | `view_geometry.hpp`, `view_geometry.cpp`, `viewport.hpp`, `viewport.cpp`, `viewport_drag.cpp`, `wheel_mapping.hpp`, `zoom_slider.hpp` |
 | `core/image/` | `raster_image.hpp`, `image_codec.hpp` |
 | `core/clipboard/` | `clipboard_port.hpp` |
@@ -65,7 +65,7 @@ Every header sits under `src/`, which is the include root, so a header is always
 | `ui/` | `color_convert.hpp`, `damage_poller.hpp`, `root_view.hpp`, `window_bindings.hpp`, `file_commands.hpp`, `save_flow.hpp`, `app_menus.hpp` |
 | `ui/platform/` | `liteui_image_codec.hpp`, `liteui_clipboard.hpp` |
 | `ui/widgets/` | `bar.hpp`, `button.hpp`, `swatch.hpp`, `custom_swatch.hpp`, `icon_button.hpp`, `tool_icons.hpp`, `tool_icon_table.hpp`, `slider.hpp`, `color_picker_paint.hpp`, `color_grid.hpp`, `spectrum_views.hpp`, `number_field.hpp`, `brush_preview.hpp`, `tab_bar.hpp`, `group_box.hpp`, `toggle_button.hpp`, `labeled_icon_button.hpp`, `dropdown_button.hpp`, `gallery_grid.hpp`, `popup_panel.hpp`, `size_row.hpp`, `context_menu_panel.hpp`, `topbar.hpp`, `menu_model.hpp`, `menubar.hpp` |
-| `ui/panels/` | `ribbon.hpp`, `ribbon_tools.hpp`, `ribbon_colors.hpp`, `ribbon_view.hpp`, `info_bar.hpp`, `popup_layer.hpp`, `edit_colors_dialog.hpp`, `page_geometry.hpp`, `canvas_damage.hpp`, `canvas_paint.hpp`, `canvas_gesture.hpp`, `canvas_view_input.hpp`, `canvas_drop.hpp`, `canvas_panel.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp`, `page_texture.hpp` |
+| `ui/panels/` | `ribbon.hpp`, `ribbon_image.hpp`, `ribbon_tools.hpp`, `ribbon_colors.hpp`, `ribbon_view.hpp`, `info_bar.hpp`, `popup_layer.hpp`, `edit_colors_dialog.hpp`, `page_geometry.hpp`, `canvas_damage.hpp`, `canvas_paint.hpp`, `canvas_gesture.hpp`, `canvas_view_input.hpp`, `canvas_drop.hpp`, `canvas_panel.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp`, `page_texture.hpp` |
 | `tests/` | `litepainttests.cpp` with `cases/*.inc` (see [testing.md](testing.md)) |
 | `docs/` | `architecture.md`, `headers.md`, `testing.md`, `plan.md`, `decisions.md`, `manual-tests.md`, `file-format.md`, `known-issues.md` |
 | project root | `CMakeLists.txt`, `CMakePresets.json` |
@@ -151,7 +151,7 @@ Private member: `pending_` (a `PendingAction`, the action waiting for the "Save 
 
 **`void syncViewportToArtwork()`**: `viewport.setDocSize(artwork.width(), artwork.height())`. Call it after anything that can change the picture's size.
 
-**`bool undo()` / `bool redo()`**: `artwork.undo()` / `artwork.redo()`, and when one did something, `syncViewportToArtwork()`, because an undo or redo can be a size change (Phase 6). Return whether anything happened. The buttons and the Ctrl+Z / Ctrl+Y shortcuts call these, never `artwork` directly (architecture rule 14).
+**`bool undo()` / `bool redo()`**: `artwork.undo()` / `artwork.redo()`, and when one did something, `syncViewportToArtwork()`, because an undo or redo can be a size change. Return whether anything happened. The buttons and the Ctrl+Z / Ctrl+Y shortcuts call these, never `artwork` directly (architecture rule 14).
 
 **Functions: unsaved changes**
 
@@ -310,6 +310,15 @@ An action that waits for the user's answer to "Save changes?". Knows nothing abo
 
 **`void cancel()`**: drops the held action without running it.
 
+### `state/image_commands.hpp`
+The Image menu and the ribbon's Image group. Free functions of the state (like `state/selection_commands.hpp`), `inline`, global namespace.
+
+**Depends on:** `core/document/page_transform.hpp`, `state/app_state.hpp`, `state/selection_commands.hpp`. No UI. **Test:** `cases/image_menu.inc`.
+
+**`bool canTransformImage(AppState&, Transform)`**: false only for Rotate and Flip while the selection is inverted (everything outside a box has no frame to turn). Invert Colors is always allowed.
+
+**`void transformImage(AppState&, Transform)`**: as in Paint, acts on the selection when there is one (`transformSelection`) and on the whole picture when there is not: the active tool's pending work is committed (`finishToolWork`), then `transformPage`, then `syncViewportToArtwork()` (a quarter turn swaps width and height). One undo step. Does nothing when `canTransformImage` says no.
+
 ### `state/status_text.hpp`
 What the status bar says about the state. Presentation, so it lives beside `AppState` and not in it. Free functions, all `inline`, in the global namespace.
 
@@ -398,7 +407,7 @@ Raw samples drawn as straight segments show corners where the pointer was sample
 
 ---
 
-**`class PathSmoother`** (added in Phase 1): the same path, built one point at a time while a stroke is being drawn. `add(Point, sink)` for each accepted point, then `finish(sink)`; the steps it gives the sink are exactly those `smoothPath` gives for the whole list, in the same order (a test holds this on random lists). A vertex can only be drawn once the point after it is known, so the end of the stroke on screen is about half a segment behind the pointer until `finish`. `reset()` starts over; `count()` is the points added. Both use `smoothing_detail::vertex`, the one place that decides between a corner (a line to the vertex) and a curve (a quad to the midpoint after it). The pen draws these steps through `raster::CapsulePath`, so the stored data does not exist any more: the smoothing is only ever in the pixels.
+**`class PathSmoother`** : the same path, built one point at a time while a stroke is being drawn. `add(Point, sink)` for each accepted point, then `finish(sink)`; the steps it gives the sink are exactly those `smoothPath` gives for the whole list, in the same order (a test holds this on random lists). A vertex can only be drawn once the point after it is known, so the end of the stroke on screen is about half a segment behind the pointer until `finish`. `reset()` starts over; `count()` is the points added. Both use `smoothing_detail::vertex`, the one place that decides between a corner (a line to the vertex) and a curve (a quad to the midpoint after it). The pen draws these steps through `raster::CapsulePath`, so the stored data does not exist any more: the smoothing is only ever in the pixels.
 
 ## Core: color
 
@@ -578,13 +587,20 @@ The undo and redo machinery: a `Command` per kind of edit, and the `History` tha
 
 **Types**
 
-`struct Page { Bitmap bitmap; }`: what an edit changes (Phase 9's layers will grow it).
+`struct Page { Bitmap bitmap; }`: what an edit changes.
 
-`class Command`: abstract. `apply(Page&)` and `revert(Page&)` each return the **box of pixels they changed** (too big is fine, too small is a bug); after `revert` the page must be exactly as before `apply`. `bytes()` is the memory the command holds (default 0). The one command today is `PixelDeltaCommand` (`pixel_delta.hpp`); Phase 6 adds one for size changes.
+`class Command`: abstract. `apply(Page&)` and `revert(Page&)` each return the **box of pixels they changed** (too big is fine, too small is a bug); after `revert` the page must be exactly as before `apply`. `bytes()` is the memory the command holds (default 0). The commands are `PixelDeltaCommand` (`pixel_delta.hpp`) and `ReplaceBitmapCommand` (a size change: holds only the bitmap that is not on the page and swaps on apply and revert).
 
 `class History(byteBudget = 256 MiB)`: two stacks of owned commands. Move-only. **`kMaxSteps`** = 50 undo steps **and** a byte budget; past either, the oldest steps are dropped, **never the newest** (the last thing the user did can always be undone, even when it alone is over the budget). Redo steps are not counted.
 
 **Functions:** `canUndo()`, `canRedo()`, `undoSteps()`, `redoSteps()`, `undoBytes()`, `byteBudget()`; `execute(page, cmd)` (applies, records, discards redo; returns the box), `record(cmd)` (an edit already on the page; discards redo), `discardRedo()`, `undo(page)` / `redo(page)` (`std::optional<IRect>`: the box changed, or nothing when there is no step), `reset()`.
+
+### `core/document/page_transform.hpp`
+The Image menu's exact transforms on the WHOLE picture, as one undo step. Free function, `inline`, global namespace.
+
+**Depends on:** `core/document/artwork.hpp`, `core/selection/transform.hpp`. No UI. **Test:** `cases/image_menu.inc`.
+
+**`bool transformPage(Artwork& art, Transform t)`**: rotates, flips or inverts the colors of the whole picture; true when the picture changed. An open edit is committed first. A turn by 90 degrees changes the size, so it is `Artwork::replaceBitmap` (a `ReplaceBitmapCommand`: the old bitmap is counted against the history budget, D2). Every other transform keeps the size, so it is an ordinary edit (`beginEdit`, `touch`, `blit`, `changed`, `commitEdit`): only the 128 x 128 squares whose pixels really change are stored. A transform that leaves the picture as it was (a blank page flipped, a blank square turned) records no step and keeps `revision()`.
 
 ### `core/document/page_size.hpp`
 The page sizes the New dialog offers, and reading a size the user typed.
@@ -751,7 +767,7 @@ The geometry constants (`kViewMargin`, `kScrollbarSize`, `kMinThumbLen`) are in 
 ## Core: brush and notice
 
 ### `core/brush/brush.hpp`
-**Phase 2:** `Brush` no longer holds a color; `strokeColor(picked)` applies the opacity to the color of the button that draws.
+`Brush` no longer holds a color; `strokeColor(picked)` applies the opacity to the color of the button that draws.
 
 The pen the next stroke uses, the palette and size presets the toolbar offers, and the maths between the sliders and the brush's values.
 
@@ -834,7 +850,7 @@ A short message (open/save results) that disappears by itself. It has no timer a
 `core/` and `io/` cannot include liteui, but liteui owns the PNG/JPEG codecs and the system clipboard. These headers declare what the program needs as interfaces (the "ports"); `App` installs the liteui implementations (`ui/platform/`) into `AppState::ports` and the unit tests install fakes (`cases/ports.inc`). Each port ships with a null object that refuses everything, which is what `Ports` holds until something is installed.
 
 ### `core/image/raster_image.hpp`
-`struct RasterImage { int width; int height; std::vector<uint8_t> rgba; }`: a picture at the edge of a port: RGBA8, straight alpha, rows top to bottom, no padding. `valid()` is true when both sizes are positive and `rgba.size()` is exactly `width * height * 4`. Phase 1's `Bitmap` is the document's own store; this is only the exchange shape. **Depends on:** `<cstdint>`, `<vector>`. No UI. **Test:** `cases/ports.inc`.
+`struct RasterImage { int width; int height; std::vector<uint8_t> rgba; }`: a picture at the edge of a port: RGBA8, straight alpha, rows top to bottom, no padding. `valid()` is true when both sizes are positive and `rgba.size()` is exactly `width * height * 4`. `Bitmap` is the document's own store; this is only the exchange shape. **Depends on:** `<cstdint>`, `<vector>`. No UI. **Test:** `cases/ports.inc`.
 
 ### `core/image/image_codec.hpp`
 `enum class ImageFormat { Png, Jpeg }` and `class ImageCodec`, the port for file bytes <-> picture. Bytes, not paths: `io/` reads and writes the file, the codec converts.
@@ -854,12 +870,12 @@ A tool is an object that turns pointer events into changes of the document. The 
 Plain descriptions of input: `PointerButton`, `PointerMods`, `PointerInfo` (moved here from `tool.hpp`), and `ToolKey` / `ToolKeyEvent` (Escape, Enter, Backspace, Delete). `slotFor(button)` is Paint's rule (right button: Color 2, anything else: Color 1); `colorFor(colors, button)` and `otherColorFor(colors, button)` return the colors. **Depends on:** `core/color/color_state.hpp`. No UI. **Test:** `cases/colors.inc`.
 
 ### `core/tools/overlay.hpp`
-What a tool wants drawn over the picture without changing it, in document units: `OverlayItem` (`DashedRect`, `Line`, `Handle`) collected in a `ToolOverlay` (`dashedRect`, `line`, `handle`, `empty`). **No tool emits one yet and the canvas does not paint it yet**; the first user (Phase 4 shape handles, Phase 5 selection ants) adds the painting and its damage. **Test:** `cases/tool_lifecycle.inc`.
+What a tool wants drawn over the picture without changing it, in document units: `OverlayItem` (`DashedRect`, `Line`, `Handle`) collected in a `ToolOverlay` (`dashedRect`, `line`, `handle`, `empty`). **No tool emits one yet and the canvas does not paint it yet**; the first user adds the painting and its damage. **Test:** `cases/tool_lifecycle.inc`.
 
 ### `core/tools/tool.hpp`
 The tool interface and the small types it speaks, with no liteui types.
 
-**Tool API v2** (all optional, Phase 2): `activate(ctx)`, `deactivate(ctx)` (commit or drop pending work; runs before the next tool's `activate`), `onKey(ctx, ToolKeyEvent)` (true when used), `onDoubleClick(ctx, pos, info)`, `cursor()` (`ToolCursor`: `Crosshair`, `Grab`, `Arrow`), `overlay(ctx, ToolOverlay&)`. `ToolContext` gained `color` and `altColor`: the colors of the button that started the gesture. **Phase 3:** `ToolId` now runs Pen, Pencil, Eraser, Fill, Picker, Magnifier, Line, Rect, Ellipse, Hand. A tool cannot change the colors, the zoom or the selected tool (they are not the document's), so `ToolContext::requests` (a `ToolRequests*`, null in a bare context) is where it leaves a request: `pickColor` (`ColorPick`: slot and color), `zoom` (`ZoomRequest`: document point and in/out) and `backToPreviousTool`. `AppState::applyToolRequests()` carries them out after each event. Not done yet: a `ToolOptions` block (Phase 3/4, when outline and fill styles exist) and `deactivate` on New/Open.
+**Tool API v2** : `activate(ctx)`, `deactivate(ctx)` (commit or drop pending work; runs before the next tool's `activate`), `onKey(ctx, ToolKeyEvent)` (true when used), `onDoubleClick(ctx, pos, info)`, `cursor()` (`ToolCursor`: `Crosshair`, `Grab`, `Arrow`), `overlay(ctx, ToolOverlay&)`. `ToolContext` gained `color` and `altColor`: the colors of the button that started the gesture. `ToolId` now runs Pen, Pencil, Eraser, Fill, Picker, Magnifier, Line, Rect, Ellipse, Hand. A tool cannot change the colors, the zoom or the selected tool (they are not the document's), so `ToolContext::requests` (a `ToolRequests*`, null in a bare context) is where it leaves a request: `pickColor` (`ColorPick`: slot and color), `zoom` (`ZoomRequest`: document point and in/out) and `backToPreviousTool`. `AppState::applyToolRequests()` carries them out after each event. Not done yet: a `ToolOptions` block and `deactivate` on New/Open.
 
 **Depends on:** `core/brush/brush.hpp`, `core/tools/pointer.hpp`, `core/tools/overlay.hpp`, `core/document/artwork.hpp`, `core/geometry/point.hpp`, `<array>`, `<cstddef>`, `<cstdint>`. No UI. **Test:** `cases/tools.inc`.
 
@@ -883,7 +899,7 @@ The tool interface and the small types it speaks, with no liteui types.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `button` | `PointerButton` | `Left` | the button |
-| `pressure` | `float` | 0.5 | 0..1; 0.5 for a mouse. Nothing reads it yet (Phase 2) |
+| `pressure` | `float` | 0.5 | 0..1; 0.5 for a mouse. Nothing reads it yet |
 | `mods` | `PointerMods` | none held | modifier keys at this event |
 | `pointerId` | `uint32_t` | 1 | which pointer (finger, pen, mouse) |
 
@@ -900,7 +916,7 @@ The tool interface and the small types it speaks, with no liteui types.
 | `virtual bool pansView() const` (false) | a left drag with this tool moves the view instead of reaching the tool. Only the Hand tool; the canvas does the panning, and such a tool never receives pointer events |
 | `virtual bool usesColor() const` (true) | the tool paints with the brush's color. False for the eraser and the Hand tool, so they do not count as a color the user drew with |
 
-There is no preview any more: a shape being dragged is painted on the picture itself (see `shape_tool.hpp`). Phase 2 adds an overlay for what is not pixels (a selection's border).
+There is no preview any more: a shape being dragged is painted on the picture itself (see `shape_tool.hpp`). Adds an overlay for what is not pixels (a selection's border).
 
 The name and the letter of each tool are in the registry (`toolName`, `toolKey`: see `core/tools/tool_registry.hpp`).
 
@@ -925,7 +941,7 @@ Paint's Pencil: one pixel wide, hard-edged, fully opaque, in the color of the bu
 **Types:** `class PencilTool final : public Tool`.
 
 ### `core/tools/fill_tool.hpp`
-Paint's "Fill with color": a click floods the contiguous (4-connected) region of exactly the clicked pixel's color with Color 1 (left) or Color 2 (right), fully opaque. A click outside the picture, or on a region that already has the fill color, is **no edit at all** (no undo step, the revision does not move, the redo steps are kept). The whole job happens at the press, in one edit (one undo step), on the UI thread; Phase 10 moves big fills to a worker. **Depends on:** `core/raster/flood_fill.hpp`, `core/document/painter.hpp`, `core/tools/tool.hpp`. No UI. **Test:** `cases/basic_tools.inc` (`[fill]`).
+Paint's "Fill with color": a click floods the contiguous (4-connected) region of exactly the clicked pixel's color with Color 1 (left) or Color 2 (right), fully opaque. A click outside the picture, or on a region that already has the fill color, is **no edit at all** (no undo step, the revision does not move, the redo steps are kept). The whole job happens at the press, in one edit (one undo step), on the UI thread; Moves big fills to a worker. **Depends on:** `core/raster/flood_fill.hpp`, `core/document/painter.hpp`, `core/tools/tool.hpp`. No UI. **Test:** `cases/basic_tools.inc` (`[fill]`).
 
 **Types:** `class FillTool final : public Tool`.
 
@@ -1146,7 +1162,7 @@ A text button. A plain function, not a class: liteui copies a `View` when it is 
 `kToolIcons` (one row per `ToolId`, checked by a `static_assert`) and `toolIconFor(id)`. Moved from the old tool strip. Needs UI.
 
 ### `ui/widgets/tool_icons_basic.hpp`
-`drawPencilIcon`, `drawFillIcon`, `drawPickerIcon`, `drawMagnifierIcon`: glyphs of the Phase 3 tools, in the style of `tool_icons.hpp`. Needs UI.
+`drawPencilIcon`, `drawFillIcon`, `drawPickerIcon`, `drawMagnifierIcon`: glyphs of the tools, in the style of `tool_icons.hpp`. Needs UI.
 
 ### `ui/widgets/tab_bar.hpp`
 `makeTabBar(names, selected, select)`: tabs with the selected one lit; `selected` is read live. Needs UI.
@@ -1185,7 +1201,10 @@ A text button. A plain function, not a class: liteui copies a `View` when it is 
 `NumberField{view, state}` and `makeNumberField(label, lo, hi, onChange, show)`: a labeled whole-number field; digits call `onChange` clamped, Enter restores the shown value. Needs UI.
 
 ### `ui/panels/ribbon.hpp`
-`Ribbon(state, damage)`: tab bar (Home, View) and both tabs' content, the other hidden by `display` (`UiState::ribbonTab`). Replaces the palette bar, brush bar and tool strip (Decision D6). The menus stay. Clipboard and Image groups arrive with Phases 5 and 6.
+`Ribbon(state, damage)`: tab bar (Home, View) and both tabs' content, the other hidden by `display` (`UiState::ribbonTab`). Replaces the palette bar, brush bar and tool strip (Decision D6). The menus stay. Home has Clipboard, Image, Tools, Shapes, Size and Colors.
+
+### `ui/panels/ribbon_image.hpp`
+`makeImageGroup(state)`: the Image group of the Home tab. **Crop** (`cropToSelection`, does nothing without a box selection, like the Clipboard buttons), **Rotate** (opens a context menu under the button: Rotate Right 90, Rotate Left 90, Rotate 180, Flip Vertical, Flip Horizontal; each row is greyed by `canTransformImage`) and **Invert** (`transformImage(InvertColors)`). Every action goes through `transformImage`, so it acts on the selection when there is one and on the whole picture when there is not. **Depends on:** `state/image_commands.hpp`, `ui/widgets/group_box.hpp`, `ui/widgets/labeled_icon_button.hpp`. Checked by hand (manual-tests.md, *The Image menu*).
 
 ### `ui/panels/ribbon_tools.hpp`
 `makeToolsGroup`, `makeShapesGroup` (the icon of the shape in use over a dropdown that opens the gallery), `makeSizeGroup` (brush preview, size dropdown, size and opacity sliders).
@@ -1321,9 +1340,9 @@ At include time a `static_assert` checks `kScrollbarSize == kScrollbarThickness`
 - It only reads. The caller must have reported the display scale to the viewport first (`CanvasPanel` does); until then `vp.dpr()` is 1. The per-frame replay of strokes is gone: drawing costs one textured rectangle per visible tile, however much was drawn.
 
 ### `ui/panels/page_texture.hpp`
-The picture as the GPU sees it (Decision D6): the artwork's pixels in `CanvasTexture`s. The Artwork stays the source of truth; this only copies from it. UI-thread only. **Depends on:** `liteui.hpp`, `core/document/artwork.hpp`, `core/document/changed_region.hpp`, `core/geometry/irect.hpp`; std. Needs UI. **Test:** none; checked by hand (the Phase 1 list in `docs/manual-tests.md`).
+The picture as the GPU sees it (Decision D6): the artwork's pixels in `CanvasTexture`s. The Artwork stays the source of truth; this only copies from it. UI-thread only. **Depends on:** `liteui.hpp`, `core/document/artwork.hpp`, `core/document/changed_region.hpp`, `core/geometry/irect.hpp`; std. Needs UI. **Test:** none; checked by hand (the list in `docs/manual-tests.md`).
 
-The picture is cut into **tiles** of at most `kTile` = 2048 pixels, one texture each, for two reasons that are liteui's: a texture bigger than the graphics card's limit is silently not drawn at all, and shrinking a texture (zoom below 100%) rebuilds its whole mip chain every time a pixel changes, so a stroke should only cost the tile it is in. A default page is one tile. The textures use `TextureAlpha::Premultiplied` because the picture is opaque (so its bytes are already what the texture wants and nothing is converted on upload); switch to `Straight` when transparency arrives (Phase 9).
+The picture is cut into **tiles** of at most `kTile` = 2048 pixels, one texture each, for two reasons that are liteui's: a texture bigger than the graphics card's limit is silently not drawn at all, and shrinking a texture (zoom below 100%) rebuilds its whole mip chain every time a pixel changes, so a stroke should only cost the tile it is in. A default page is one tile. The textures use `TextureAlpha::Premultiplied` because the picture is opaque (so its bytes are already what the texture wants and nothing is converted on upload); switch to `Straight` when transparency arrives.
 
 `class PageTexture`: `width()`, `height()`, `tileCount()`.
 - **`void sync(const Artwork&, const ChangedRegion&)`**: makes the textures match: new textures (and a full copy) when the artwork's size is not the one they have, a full copy when everything changed (or nothing was copied yet), else only the changed box, copied straight from the bitmap into the tiles it reaches (`CanvasTexture::update` with the bitmap's own stride, no intermediate copy). Nothing to do when nothing changed.
@@ -1388,7 +1407,7 @@ A repaint is only ever too big, never too small: when in doubt it reports everyt
 (An edit that is aborted or changes nothing puts `revision()` back; that is safe here because a view that saw an intermediate revision then sees a different one and repaints the box, and a view that did not see it has nothing stale to show.)
 
 ### `ui/panels/canvas_panel.hpp`
-The canvas: it fills everything under the toolbars and right of the tool strip. Since Phase 0 it is only the wiring between liteui's events and three small parts, each with one job, plus the damage tracker: `CanvasViewInput` (view: panning, scrollbars, wheel, Space), `CanvasGesture` (pointer events for the picture, to the active tool) and `CanvasDrop` (files dropped on the canvas). The picture and the view live in `AppState`. Pinned in memory, because its callbacks capture `this`. Behavior is unchanged by the split.
+The canvas: it fills everything under the toolbars and right of the tool strip. Since it is only the wiring between liteui's events and three small parts, each with one job, plus the damage tracker: `CanvasViewInput` (view: panning, scrollbars, wheel, Space), `CanvasGesture` (pointer events for the picture, to the active tool) and `CanvasDrop` (files dropped on the canvas). The picture and the view live in `AppState`. Pinned in memory, because its callbacks capture `this`. Behavior is unchanged by the split.
 
 **Depends on:** `liteui.hpp`, `state/app_state.hpp`, `ui/damage_poller.hpp`, `ui/panels/canvas_damage.hpp`, `ui/panels/canvas_drop.hpp`, `ui/panels/canvas_gesture.hpp`, `ui/panels/canvas_paint.hpp`, `ui/panels/canvas_view_input.hpp`. Needs UI. **Test:** none; the logic it drives is tested through `Drawing`, `Viewport` and the tools.
 
@@ -1461,7 +1480,7 @@ The "New document" dialog: a modal overlay like the confirm dialog (`zIndex` 150
 **Behavior**
 - The fields start at the **current page size** each time the dialog opens. They are refilled by a hidden 1 x 1 canvas whose damage watch runs every frame (the poller runs every watch, shown or not) and compares `state.overlays().openings(Overlay::NewDialog)` (the same trick as the color popup); it never reports damage, it is only a per-frame hook; the width field then takes keyboard focus. The fields can show the previous text for one frame.
 - The message under the fields is live: empty while both fields parse with `parsePageSize`, otherwise `Width and height must be whole numbers from 1 to 8192.`
-- Create (or Enter in a field) does nothing while a field is invalid; otherwise it calls `state.newDocument(w, h)` and closes the dialog. Cancel and Esc close it. There is no background option yet (the page is white; transparency comes with Phase 2).
+- Create (or Enter in a field) does nothing while a field is invalid; otherwise it calls `state.newDocument(w, h)` and closes the dialog. Cancel and Esc close it. There is no background option yet (the page is white).
 
 ---
 
@@ -1639,7 +1658,7 @@ The CI. A build matrix (`windows-latest`: `msvc-debug`, `msvc-release`; `ubuntu-
 
 The window has no native title bar (`App` passes `hideTitlebar = true`). `makeTopBar(title, leading, onDragPress)` builds the 36-pixel bar: the menu headers (`leading`), the title as the window-drag area (double press toggles maximize), and the minimize / maximize / close buttons. `menu_model.hpp` holds the data (`MenuItem`, `Menu`, `MenuState`); `menubar.hpp` turns it into Views (`makeMenuHeaders`, `addMenuOverlay`) and binds accelerators (`installMenuShortcuts`). `app_menus.hpp` declares Paint's menus (File, Edit, View, Tool). An item's `enabled` greys it out and also stops its shortcut. Escape closes an open menu before it closes an overlay (`window_bindings.hpp`). **Depends on:** `liteui.hpp`, `state/app_state.hpp`, `core/tools/tool_registry.hpp`. Needs UI. **Test:** none.
 
-### Phase 4 additions (staged shapes, Curve, Polygon)
+### Additions (staged shapes, Curve, Polygon)
 
 - `core/tools/tool.hpp`: `ToolId::Curve` and `ToolId::Polygon`; `Tool::hover(ctx, pos, info)` (pointer moved with no gesture running) and `Tool::hasPending()` (work that is not an undo step yet).
 - `core/tools/overlay.hpp`: `OverlayItem` and `ToolOverlay` compare with `==`; `ToolOverlay::bounds()`.
@@ -1665,3 +1684,7 @@ The window has no native title bar (`App` passes `hideTitlebar = true`). `makeTo
 - `core/selection/handles.hpp`: the eight stretch handles (`handleAt`, `stretched`); `FloatingSelection::resize` resamples.
 - Right click on the canvas with a selection tool: `openSelectionMenu` (state/selection_commands.hpp).
 - `ui/selection_file_commands.hpp` (Copy To / Paste From pickers) and `ui/panels/ribbon_clipboard.hpp` (Paste, Cut, Copy).
+- `state/image_commands.hpp` and `core/document/page_transform.hpp` (rotate, flip, invert the whole picture or the selection), `ui/panels/ribbon_image.hpp` (Crop, Rotate, Invert).
+- Resize and Skew:** `core/document/resize_skew.hpp` (`ResizeForm`, `resized` by area averaging, `skewed` by whole-pixel shifts), `resizeSkewImage` (state/image_commands.hpp), `ui/panels/resize_dialog.hpp`.
+- Canvas handles:** `core/document/canvas_resize.hpp` (`CanvasResize`: handle hit test and drag size), `beginCanvasResize` / `commitCanvasResize` / `addCanvasResizeOverlay`, wired in `canvas_panel.hpp` and `canvas_damage.hpp`.
+- Properties:** `core/document/properties.hpp` (`Unit`, `showLength`, `readLength`, `blackAndWhite`), `applyProperties`, `ui/panels/properties_dialog.hpp`. None of these three act while there is a selection.

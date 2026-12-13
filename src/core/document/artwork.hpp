@@ -215,7 +215,7 @@ public:
         if (bitmap.empty() || bitmap == page_.bitmap)
             return;
         const int w = width(), h = height();
-        history_.execute(page_, std::make_unique<ReplaceBitmapCommand>(page_.bitmap, std::move(bitmap)));
+        history_.execute(page_, std::make_unique<ReplaceBitmapCommand>(std::move(bitmap)));
         stepped(w, h, page_.bitmap.bounds());
     }
 

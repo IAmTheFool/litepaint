@@ -1,5 +1,6 @@
 #pragma once
 #include <vector>
+#include "state/image_commands.hpp"
 #include "state/selection_commands.hpp"
 #include "ui/selection_file_commands.hpp"
 #include "liteui.hpp"
@@ -99,20 +100,29 @@ inline std::vector<Menu> makeAppMenus(AppState& state)
     edit.items.emplace_back("Clear Canvas", Key::Unknown, KeyModifiers{}, [&state] { state.clearCanvas(); },
                             noDialog);
 
+    // Crop needs a box selection; the rest act on the selection when there is one and
+    // on the whole picture when there is not (state/image_commands.hpp).
     Menu image{"Image", {}};
-    const auto add = [&](const char* label, Transform t, bool anyShape) {
-        image.items.emplace_back(label, Key::Unknown, KeyModifiers{}, [&state, t] { transformSelection(state, t); },
-                                 [&state, noDialog, anyShape] {
-                                     return noDialog() && (anyShape ? hasSelection(state) : canCrop(state));
-                                 });
-    };
-    add("Rotate Right 90", Transform::RotateRight, false);
-    add("Rotate Left 90", Transform::RotateLeft, false);
-    add("Rotate 180", Transform::Rotate180, false);
-    add("Flip Horizontal", Transform::FlipHorizontal, false);
-    add("Flip Vertical", Transform::FlipVertical, false);
+    image.items.emplace_back("Crop", Key::Unknown, KeyModifiers{}, [&state] { cropToSelection(state); },
+                             [&state, noDialog] { return noDialog() && canCrop(state); });
     image.items.push_back(MenuItem::sep());
-    add("Invert Colors", Transform::InvertColors, true);
+    const auto add = [&](const char* label, Transform t) {
+        image.items.emplace_back(label, Key::Unknown, KeyModifiers{}, [&state, t] { transformImage(state, t); },
+                                 [&state, noDialog, t] { return noDialog() && canTransformImage(state, t); });
+    };
+    image.items.emplace_back("Resize and Skew...", Key::Unknown, KeyModifiers{},
+                             [&state] { state.openOverlay(Overlay::ResizeSkew); },
+                             [&state, noDialog] { return noDialog() && !hasSelection(state); });
+    image.items.emplace_back("Properties...", Key::Unknown, KeyModifiers{},
+                             [&state] { state.openOverlay(Overlay::Properties); },
+                             [&state, noDialog] { return noDialog() && !hasSelection(state); });
+    add("Rotate Right 90", Transform::RotateRight);
+    add("Rotate Left 90", Transform::RotateLeft);
+    add("Rotate 180", Transform::Rotate180);
+    add("Flip Horizontal", Transform::FlipHorizontal);
+    add("Flip Vertical", Transform::FlipVertical);
+    image.items.push_back(MenuItem::sep());
+    add("Invert Colors", Transform::InvertColors);
 
     Menu view{"View", {}};
     view.items.emplace_back("Zoom In", Key::Equal, ctrl, [zoomBy] { zoomBy(kButtonZoomStep); });

@@ -29,6 +29,8 @@
 
 #include "state/app_state.hpp"
 #include "state/selection_commands.hpp"
+#include "state/image_commands.hpp"
+#include "core/document/page_transform.hpp"
 #include "state/background_state.hpp"
 #include "state/file_jobs.hpp"
 #include "state/document_session.hpp"
@@ -136,3 +138,4 @@ bool near(float a, float b, float eps = 0.01f) { return std::fabs(a - b) <= eps;
 #include "cases/staged_shapes.inc"
 #include "cases/curve_polygon.inc"
 #include "cases/selection.inc"
+#include "cases/image_menu.inc"

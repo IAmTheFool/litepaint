@@ -68,7 +68,6 @@ cmake --build --preset gcc-debug
 
 Use `msvc-release` or `gcc-release` for an optimized build. On Linux, `cpack --config build/release/CPackConfig.cmake -G DEB` after a release build makes a `.deb`.
 
-So far the app has been built and run on Windows; the Linux build is a target but has not been checked yet (see the [plan](docs/plan.md), Phase 0).
 
 ## Tests
 
@@ -107,6 +106,3 @@ docs/        the documentation below
 | [docs/manual-tests.md](docs/manual-tests.md) | the checks that need a window, a GPU or your eyes |
 | [docs/known-issues.md](docs/known-issues.md) | known gaps |
 
-## Status
-
-Phase 1 of the [plan](docs/plan.md), the raster engine, is built: the picture is a bitmap, drawn with a pixel engine (hard and anti-aliased lines, rectangles and ellipses), undone through rectangle deltas, shown through tiled GPU textures, and saved as PNG or JPEG. **It has been built and tested on Linux without a window**: the engine and all 471 unit tests are checked, but the display (texture upload, tile seams, frame times) needs the checks in [docs/manual-tests.md](docs/manual-tests.md) on a real machine. Next is Phase 2, the two-color model, tool API v2 and the ribbon.

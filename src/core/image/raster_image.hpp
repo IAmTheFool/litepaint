@@ -7,7 +7,7 @@
 // premultiplied) alpha, rows top to bottom with no padding. Plain data, so a
 // codec, the clipboard and a test fake all speak the same thing.
 //
-// Phase 1's Bitmap (core/raster/) is the document's own pixel store; this is only
+// Bitmap (core/raster/) is the document's own pixel store; this is only
 // the exchange shape at the edge, so the ports do not depend on the document.
 struct RasterImage
 {

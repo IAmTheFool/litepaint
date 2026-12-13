@@ -10,7 +10,7 @@
 // picture, or on a region that already has the fill color, is no edit at all (no
 // undo step, the revision does not move). The fill is one edit: one undo step.
 //
-// It runs on the UI thread, in one call (Phase 10 moves big fills to a worker).
+// It runs on the UI thread, in one call.
 class FillTool final : public Tool
 {
 public:

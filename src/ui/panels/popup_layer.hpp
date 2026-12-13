@@ -16,7 +16,7 @@
 //
 //   Shapes   the shape gallery: Line and the catalog's box shapes
 //   Size     the four sizes of Paint's size menu
-//   Context  a context menu at the pointer (Phase 5's selection uses it)
+//   Context  a context menu at the pointer 
 class PopupLayer
 {
 public:

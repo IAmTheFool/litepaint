@@ -8,7 +8,7 @@
 // Rectangles and ellipses as pixels. All of it is integer arithmetic, so a shape
 // is symmetric exactly and is the same on every compiler. A shape is given as a
 // half-open box of whole pixels (IRect): the box [x0, x1) x [y0, y1) of pixels.
-// The catalog of the other shapes (stars, arrows, ...) is Phase 4.
+// The catalog of the other shapes (stars, arrows, ...).
 namespace raster
 {
 

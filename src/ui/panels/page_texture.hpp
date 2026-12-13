@@ -79,9 +79,9 @@ private:
             for (int tx = 0; tx < cols_; ++tx)
             {
                 const IRect r = tileRect(tx, ty);
-                // Premultiplied: the picture is opaque (Decision D5), so its bytes are
+                // Premultiplied: the picture is opaque, so its bytes are
                 // already what the texture wants and nothing is converted. Switch to
-                // Straight when the picture gets transparency (Phase 9).
+                // Straight when the picture gets transparency.
                 tiles_.push_back(std::make_shared<CanvasTexture>(r.width(), r.height(), PixelFormat::RGBA8_UNORM,
                                                                  TextureAlpha::Premultiplied));
             }

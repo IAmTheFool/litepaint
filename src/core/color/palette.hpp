@@ -32,7 +32,7 @@ inline constexpr std::array<Rgba8, 48> kBasicColors{{
 
 // The colors the user saved with "Add to Custom Colors": 16 slots, filled in
 // order and then reused from the first, oldest first. The ribbon shows the first
-// kRibbonShown of them. Kept in memory for now (a settings file comes in Phase 10).
+// kRibbonShown of them. Kept in memory for now.
 class CustomColors
 {
 public:

@@ -1,4 +1,4 @@
-// Phase 4: the shape catalog, the polygon fill and the outline / fill options.
+// the shape catalog, the polygon fill and the outline / fill options.
 
 namespace
 {

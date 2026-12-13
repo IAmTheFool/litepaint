@@ -4,6 +4,7 @@
 #include <utility>
 #include "core/raster/bitmap.hpp"
 #include "core/color/color_state.hpp"
+#include "core/document/canvas_resize.hpp"
 #include "core/notice/notice.hpp"
 #include "state/popup_state.hpp"
 #include "state/overlays.hpp"
@@ -13,6 +14,7 @@
 // document.
 struct UiState
 {
+    CanvasResize canvasResize; // a canvas-size handle being dragged
     Notice notice;
 
     // What the wheel does over the picture (core/viewport/wheel_mapping.hpp). Off:
@@ -101,7 +103,7 @@ struct UiState
     int ribbonTab = 0; // 0 Home, 1 View
 
     // ---- the status bar ----
-    // The size of the selection, when there is one (Phase 5 sets it); nothing hides the field.
+    // The size of the selection, when there is one nothing hides the field.
     std::optional<std::pair<int, int>> selectionSize;
     std::optional<Bitmap> pendingPaste; // waiting for the answer to ConfirmEnlarge
 
