@@ -7,6 +7,7 @@
 #include "ui/panels/canvas_panel.hpp"
 #include "ui/panels/edit_colors_dialog.hpp"
 #include "ui/panels/confirm_dialog.hpp"
+#include "ui/panels/enlarge_dialog.hpp"
 #include "ui/panels/new_document_dialog.hpp"
 #include "ui/panels/info_bar.hpp"
 #include "ui/panels/popup_layer.hpp"
@@ -23,7 +24,7 @@ public:
     RootView(AppState& state, DamagePoller& damage)
         : menus_(makeAppMenus(state))
         , menuState_(std::make_shared<MenuState>(menus_.size()))
-        , ribbon_(state, damage), info_(state, damage), canvas_(state, damage), popups_(state), editColors_(state, damage), newDialog_(state, damage), confirm_(state)
+        , ribbon_(state, damage), info_(state, damage), canvas_(state, damage), popups_(state), editColors_(state, damage), newDialog_(state, damage), confirm_(state), enlarge_(state)
     {
         root_.style.direction = FlexDirection::Column;
         root_.style.width = Size::full();
@@ -52,6 +53,7 @@ public:
         root_.addChild(popups_.view());
         root_.addChild(editColors_.view());
         root_.addChild(newDialog_.view());
+        root_.addChild(enlarge_.view());
         root_.addChild(confirm_.view());
     }
     RootView(const RootView&) = delete;
@@ -71,6 +73,7 @@ private:
     EditColorsDialog editColors_;
     NewDocumentDialog newDialog_;
     ConfirmDialog confirm_;
+    EnlargeDialog enlarge_;
     View body_;
     View root_;
 };

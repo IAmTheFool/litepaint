@@ -208,12 +208,24 @@ public:
         ++revision_;
     }
 
+    // Makes `bitmap` the picture as one undo step (the size may differ).
+    void replaceBitmap(Bitmap bitmap)
+    {
+        commitEdit();
+        if (bitmap.empty() || bitmap == page_.bitmap)
+            return;
+        const int w = width(), h = height();
+        history_.execute(page_, std::make_unique<ReplaceBitmapCommand>(page_.bitmap, std::move(bitmap)));
+        stepped(w, h, page_.bitmap.bounds());
+    }
+
     bool undo()
     {
         if (!canUndo())
             return false;
+        const int w = width(), h = height();
         if (const std::optional<IRect> box = history_.undo(page_))
-            changed(*box);
+            stepped(w, h, *box);
         return true;
     }
 
@@ -221,8 +233,9 @@ public:
     {
         if (!canRedo())
             return false;
+        const int w = width(), h = height();
         if (const std::optional<IRect> box = history_.redo(page_))
-            changed(*box);
+            stepped(w, h, *box);
         return true;
     }
 
@@ -245,6 +258,17 @@ private:
     {
         return page_.bitmap.bounds().intersect(
             IRect{cx * kChunkSize, cy * kChunkSize, (cx + 1) * kChunkSize, (cy + 1) * kChunkSize});
+    }
+
+    // After a history step: a new size needs new squares and a full repaint.
+    void stepped(int oldWidth, int oldHeight, const IRect& box)
+    {
+        if (width() == oldWidth && height() == oldHeight)
+            return changed(box);
+        ++session_;
+        resetChunks();
+        changed_.addAll();
+        ++revision_;
     }
 
     void resetChunks()

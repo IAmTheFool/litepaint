@@ -1,5 +1,7 @@
 #pragma once
 #include <vector>
+#include "state/selection_commands.hpp"
+#include "ui/selection_file_commands.hpp"
 #include "liteui.hpp"
 #include "core/tools/tool_registry.hpp"
 #include "state/app_state.hpp"
@@ -75,8 +77,42 @@ inline std::vector<Menu> makeAppMenus(AppState& state)
     edit.items.emplace_back("Redo", Key::Y, ctrl, [&state] { state.redo(); },
                             [&state, noDialog] { return noDialog() && state.canRedo(); });
     edit.items.push_back(MenuItem::sep());
+    const auto selected = [&state, noDialog] { return noDialog() && hasSelection(state); };
+    edit.items.emplace_back("Cut", Key::X, ctrl, [&state] { cutSelection(state); }, selected);
+    edit.items.emplace_back("Copy", Key::C, ctrl, [&state] { copySelection(state); }, selected);
+    edit.items.emplace_back("Paste", Key::V, ctrl, [&state] { pasteClipboard(state); }, noDialog);
+    edit.items.push_back(MenuItem::sep());
+    edit.items.emplace_back("Copy To File...", Key::Unknown, KeyModifiers{}, [&state] { copyToFileCommand(state); },
+                            selected);
+    edit.items.emplace_back("Paste From File...", Key::Unknown, KeyModifiers{},
+                            [&state] { pasteFromFileCommand(state); }, noDialog);
+    edit.items.push_back(MenuItem::sep());
+    edit.items.emplace_back("Select All", Key::A, ctrl, [&state] { selectAll(state); }, noDialog);
+    edit.items.emplace_back("Invert Selection", Key::Unknown, KeyModifiers{}, [&state] { invertSelection(state); },
+                            noDialog);
+    edit.items.emplace_back("Crop to Selection", Key::Unknown, KeyModifiers{}, [&state] { cropToSelection(state); },
+                            [&state, noDialog] { return noDialog() && canCrop(state); });
+    edit.items.emplace_back("Transparent Selection", Key::Unknown, KeyModifiers{},
+                            [&state] { toggleTransparentSelection(state); }, noDialog,
+                            [&state] { return transparentSelection(state); });
+    edit.items.push_back(MenuItem::sep());
     edit.items.emplace_back("Clear Canvas", Key::Unknown, KeyModifiers{}, [&state] { state.clearCanvas(); },
                             noDialog);
+
+    Menu image{"Image", {}};
+    const auto add = [&](const char* label, Transform t, bool anyShape) {
+        image.items.emplace_back(label, Key::Unknown, KeyModifiers{}, [&state, t] { transformSelection(state, t); },
+                                 [&state, noDialog, anyShape] {
+                                     return noDialog() && (anyShape ? hasSelection(state) : canCrop(state));
+                                 });
+    };
+    add("Rotate Right 90", Transform::RotateRight, false);
+    add("Rotate Left 90", Transform::RotateLeft, false);
+    add("Rotate 180", Transform::Rotate180, false);
+    add("Flip Horizontal", Transform::FlipHorizontal, false);
+    add("Flip Vertical", Transform::FlipVertical, false);
+    image.items.push_back(MenuItem::sep());
+    add("Invert Colors", Transform::InvertColors, true);
 
     Menu view{"View", {}};
     view.items.emplace_back("Zoom In", Key::Equal, ctrl, [zoomBy] { zoomBy(kButtonZoomStep); });
@@ -99,5 +135,5 @@ inline std::vector<Menu> makeAppMenus(AppState& state)
     tool.items.emplace_back("Smooth Edges", Key::Unknown, KeyModifiers{}, [&state] { state.smoothEdges = !state.smoothEdges; },
                             noOverlay, [&state] { return state.smoothEdges; });
 
-    return {std::move(file), std::move(edit), std::move(view), std::move(tool)};
+    return {std::move(file), std::move(edit), std::move(image), std::move(view), std::move(tool)};
 }

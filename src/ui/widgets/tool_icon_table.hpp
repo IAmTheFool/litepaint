@@ -23,6 +23,8 @@ inline constexpr std::array<ToolIconRow, kToolCount> kToolIcons{{
     {ToolId::Curve, drawCurveIcon},
     {ToolId::Shape, drawRectIcon},
     {ToolId::Polygon, drawPolygonIcon},
+    {ToolId::Select, drawSelectIcon},
+    {ToolId::FreeSelect, drawFreeSelectIcon},
     {ToolId::Hand, drawHandIcon},
 }};
 

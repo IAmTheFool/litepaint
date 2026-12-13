@@ -36,6 +36,24 @@ public:
 // default is 256 MiB), dropping the OLDEST first. The newest step is never dropped
 // to meet the budget, even when it alone is bigger: the last thing the user did
 // can always be undone. Redo steps are not counted: they hold what undo steps held.
+// A change of picture size (Crop): both whole bitmaps, counted against the budget.
+class ReplaceBitmapCommand final : public Command
+{
+public:
+    ReplaceBitmapCommand(Bitmap before, Bitmap after) : before_(std::move(before)), after_(std::move(after)) {}
+    IRect apply(Page& page) override { return put(page, after_); }
+    IRect revert(Page& page) override { return put(page, before_); }
+    std::size_t bytes() const override { return before_.byteSize() + after_.byteSize(); }
+
+private:
+    static IRect put(Page& page, const Bitmap& b)
+    {
+        page.bitmap = b;
+        return page.bitmap.bounds();
+    }
+    Bitmap before_, after_;
+};
+
 class History
 {
 public:

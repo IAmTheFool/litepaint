@@ -26,7 +26,7 @@ struct ContextItem
 // window coordinates (under the button that opened it, or at the pointer).
 struct PopupState
 {
-    static constexpr std::size_t kMaxItems = 12; // a context menu shows at most this many rows
+    static constexpr std::size_t kMaxItems = 13; // a context menu shows at most this many rows
 
     PopupId id = PopupId::None;
     float x = 0, y = 0;

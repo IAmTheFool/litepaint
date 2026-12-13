@@ -35,6 +35,7 @@ inline void drawToolOverlay(CanvasContext& ctx, const PageGeometry& pg, const To
     using canvas_overlay_detail::onCanvas;
     const Color dark{0, 0, 0, 200}, light{255, 255, 255};
     ctx.setLineWidth(1);
+    float along = 0; // dashes run on from one segment of a loop to the next
     for (const OverlayItem& it : overlay.items)
     {
         const Point a = onCanvas(pg, it.a), b = onCanvas(pg, it.b);
@@ -46,6 +47,7 @@ inline void drawToolOverlay(CanvasContext& ctx, const PageGeometry& pg, const To
             {
                 ctx.setStrokeColor(top ? light : dark);
                 ctx.setLineDash(top ? std::vector<float>{4, 4} : std::vector<float>{});
+                ctx.setLineDashOffset(std::fmod(along, 8.0f) - static_cast<float>(overlay.phase));
                 if (it.kind == OverlayKind::DashedRect)
                     ctx.strokeRect(std::min(a.x, b.x), std::min(a.y, b.y), std::fabs(b.x - a.x), std::fabs(b.y - a.y));
                 else
@@ -57,6 +59,9 @@ inline void drawToolOverlay(CanvasContext& ctx, const PageGeometry& pg, const To
                 }
             }
             ctx.setLineDash({});
+            ctx.setLineDashOffset(0);
+            if (it.kind == OverlayKind::Line)
+                along += std::hypot(b.x - a.x, b.y - a.y);
             break;
         case OverlayKind::Handle:
         {

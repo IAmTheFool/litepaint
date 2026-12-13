@@ -13,6 +13,7 @@
 #include "core/tools/pen_tool.hpp"
 #include "core/tools/picker_tool.hpp"
 #include "core/tools/polygon_tool.hpp"
+#include "core/tools/select_tool.hpp"
 #include "core/tools/tool.hpp"
 
 // Everything the app knows about each tool, in one table. To add a tool: write
@@ -47,6 +48,8 @@ inline constexpr std::array<ToolInfo, kToolCount> kToolInfos{{
     {ToolId::Curve, "Curve", 'U', makeTool<CurveTool>},
     {ToolId::Shape, "Shapes", 'R', makeTool<BoxShapeTool>},
     {ToolId::Polygon, "Polygon", 'G', makeTool<PolygonTool>},
+    {ToolId::Select, "Select", 'S', makeTool<SelectTool>},
+    {ToolId::FreeSelect, "Free-form select", 'O', makeTool<FreeSelectTool>},
     {ToolId::Hand, "Hand", 'H', makeTool<HandTool>},
 }};
 

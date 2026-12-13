@@ -13,10 +13,11 @@ enum class Overlay : std::uint8_t
                  // an outside click, shortcuts still work. See PopupState
     EditColors,  // a dialog: the Edit Colors window, OK or Cancel
     NewDialog,   // a dialog: it needs an answer first
+    ConfirmEnlarge, // "the pasted picture is larger": enlarge, keep the size or cancel
     ConfirmSave, // the "Save changes?" question: shown over everything else
 };
 
-inline constexpr std::size_t kOverlayCount = 4;
+inline constexpr std::size_t kOverlayCount = 5;
 
 struct AppState;
 
@@ -42,7 +43,8 @@ public:
     // an answer, so the file shortcuts wait. A popup alone does not count.
     bool dialogOpen() const
     {
-        return isOpen(Overlay::NewDialog) || isOpen(Overlay::EditColors) || isOpen(Overlay::ConfirmSave);
+        return isOpen(Overlay::NewDialog) || isOpen(Overlay::EditColors) || isOpen(Overlay::ConfirmSave) ||
+               isOpen(Overlay::ConfirmEnlarge);
     }
 
     // The overlay shown over all the others, if any is open.

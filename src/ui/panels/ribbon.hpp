@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <vector>
+#include "ui/panels/ribbon_clipboard.hpp"
 #include "liteui.hpp"
 #include "ui/damage_poller.hpp"
 #include "state/app_state.hpp"
@@ -37,6 +38,7 @@ public:
         View home;
         home.style.direction = FlexDirection::Row;
         home.style.alignItems = Align::Stretch;
+        home.addChild(makeClipboardGroup(state));
         home.addChild(makeToolsGroup(state));
         home.addChild(makeShapesGroup(state));
         home.addChild(makeSizeGroup(state, damage));

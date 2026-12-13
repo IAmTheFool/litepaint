@@ -64,6 +64,32 @@ inline void drawRectIcon(CanvasContext& ctx, float w, float h)
 }
 
 // Four arrows pointing outward: "move the view".
+inline void drawSelectIcon(CanvasContext& ctx, float w, float h)
+{
+    ctx.setStrokeColor(Color{235, 235, 235});
+    ctx.setLineWidth(1.5f);
+    ctx.setLineDash({3, 3});
+    ctx.strokeRect(w * 0.15f, h * 0.22f, w * 0.70f, h * 0.56f);
+    ctx.setLineDash({});
+}
+
+inline void drawFreeSelectIcon(CanvasContext& ctx, float w, float h)
+{
+    ctx.setStrokeColor(Color{235, 235, 235});
+    ctx.setLineWidth(1.5f);
+    ctx.setLineDash({3, 3});
+    ctx.beginPath();
+    ctx.moveTo(w * 0.20f, h * 0.35f);
+    ctx.lineTo(w * 0.55f, h * 0.18f);
+    ctx.lineTo(w * 0.82f, h * 0.45f);
+    ctx.lineTo(w * 0.62f, h * 0.80f);
+    ctx.lineTo(w * 0.45f, h * 0.55f);
+    ctx.lineTo(w * 0.18f, h * 0.72f);
+    ctx.lineTo(w * 0.20f, h * 0.35f);
+    ctx.stroke();
+    ctx.setLineDash({});
+}
+
 inline void drawHandIcon(CanvasContext& ctx, float w, float h)
 {
     const float cx = w / 2, cy = h / 2, r = w * 0.40f, a = w * 0.15f;

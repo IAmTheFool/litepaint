@@ -24,6 +24,8 @@ enum class ToolId
     Curve,   // a line bent by up to two drags
     Shape,   // every box shape; which one is ToolContext::shapes
     Polygon, // click by click, closed by a double click
+    Select,  // rectangle selection: move, copy, delete
+    FreeSelect,
     Hand,
     Count, // not a tool: how many there are
 };

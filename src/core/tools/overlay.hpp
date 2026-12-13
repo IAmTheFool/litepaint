@@ -35,6 +35,7 @@ struct OverlayBounds
 struct ToolOverlay
 {
     std::vector<OverlayItem> items;
+    int phase = 0; // how far the dashes have marched, in screen units
 
     bool empty() const { return items.empty(); }
     void dashedRect(Point a, Point b) { items.push_back({OverlayKind::DashedRect, a, b}); }
@@ -43,7 +44,7 @@ struct ToolOverlay
 
     // The canvas compares this frame's overlay with the last one to know whether
     // it has to repaint the part of the view that shows it.
-    bool operator==(const ToolOverlay& o) const { return items == o.items; }
+    bool operator==(const ToolOverlay& o) const { return items == o.items && phase == o.phase; }
 
     // The box that holds every point of every item (a handle counts as its center:
     // the canvas adds the handle's size, which is in screen units), or nothing when

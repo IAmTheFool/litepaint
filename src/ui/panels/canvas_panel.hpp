@@ -1,4 +1,5 @@
 #pragma once
+#include "state/selection_commands.hpp"
 #include "liteui.hpp"
 #include "ui/damage_poller.hpp"
 #include "state/app_state.hpp"
@@ -69,6 +70,12 @@ public:
         // arriving here in canvas-local coordinates, even outside the canvas.
         canvas_.onPointerDown = [this](PointerEvent& e) { onDown(e); };
         canvas_.onPointerMove = [this](PointerEvent& e) { onMove(e); };
+        // Right click with a selection tool: its commands.
+        canvas_.onContextMenu = [this](PointerEvent& e) {
+            const float right = e.windowX - e.x + state_.viewport.viewW();
+            const float bottom = e.windowY - e.y + state_.viewport.viewH();
+            openSelectionMenu(state_, e.windowX, e.windowY, right, bottom);
+        };
         canvas_.onPointerLeave = [this](PointerEvent&) { state_.clearHover(); };
         canvas_.onPointerUp = [this](PointerEvent& e) { onUp(e); };
         canvas_.onDoubleClick = [this](PointerEvent& e) { gesture_.doubleClick(e); };

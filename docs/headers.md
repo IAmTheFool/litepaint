@@ -1653,3 +1653,15 @@ The window has no native title bar (`App` passes `hideTitlebar = true`). `makeTo
 - `state/app_state.hpp`: `finishToolWork()`, `canUndo()`, `canRedo()`, `clearCanvas()`, `adoptPicture()` (settles the tool, then adopts a picture loaded on a worker); `undo()` drops pending tool work first.
 - `ui/panels/canvas_overlay.hpp`: `drawToolOverlay`, `overlayDamage`; `CanvasDamageTracker::currentOverlay()`; `CanvasGesture::hover`.
 
+
+## core/selection/
+
+- `selection_mask.hpp`: `SelectionMask`, a clipped box plus one byte per pixel; `rect`, `polygon` (free-form), `inverted`.
+- `floating_selection.hpp`: `FloatingSelection`, lifted or pasted pixels painted into an open `Artwork` edit; `lift`, `paste`, `moveTo`, `stamp` (Ctrl and Shift drag), `setTransparent`, `commit`, `cancel`, `erase`.
+- `core/tools/select_tool.hpp`: `SelectTool`, rectangle selection (move, Ctrl copy, Shift trail, Delete, Enter, Esc).
+- `state/selection_commands.hpp`: Select All, Invert Selection, Crop to Selection, Transparent Selection. `ReplaceBitmapCommand` (history.hpp) and `Artwork::replaceBitmap` make a size change one undo step.
+- `core/selection/transform.hpp`: exact rotate, flip and invert colors (`Transform`, `transformed`).
+- `core/tools/select_tool_commands.hpp`: `SelectTool`'s menu commands (invert, transform, crop, copy, paste). `FreeSelectTool` is the free-form variant.
+- `core/selection/handles.hpp`: the eight stretch handles (`handleAt`, `stretched`); `FloatingSelection::resize` resamples.
+- Right click on the canvas with a selection tool: `openSelectionMenu` (state/selection_commands.hpp).
+- `ui/selection_file_commands.hpp` (Copy To / Paste From pickers) and `ui/panels/ribbon_clipboard.hpp` (Paste, Cut, Copy).

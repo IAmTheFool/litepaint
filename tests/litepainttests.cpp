@@ -28,6 +28,7 @@
 #include <typeinfo>
 
 #include "state/app_state.hpp"
+#include "state/selection_commands.hpp"
 #include "state/background_state.hpp"
 #include "state/file_jobs.hpp"
 #include "state/document_session.hpp"
@@ -39,6 +40,8 @@
 #include "state/tool_state.hpp"
 #include "state/ui_state.hpp"
 #include "core/brush/brush.hpp"
+#include "core/selection/floating_selection.hpp"
+#include "core/tools/select_tool.hpp"
 #include "core/color/color_picker.hpp"
 #include "core/clipboard/clipboard_port.hpp"
 #include "core/color/color_state.hpp"
@@ -132,3 +135,4 @@ bool near(float a, float b, float eps = 0.01f) { return std::fabs(a - b) <= eps;
 #include "cases/shape_catalog.inc"
 #include "cases/staged_shapes.inc"
 #include "cases/curve_polygon.inc"
+#include "cases/selection.inc"

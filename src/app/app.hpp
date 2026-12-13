@@ -1,4 +1,5 @@
 #pragma once
+#include "state/selection_commands.hpp"
 #include "liteui.hpp"
 #include "state/app_state.hpp"
 #include "ui/damage_poller.hpp"
@@ -19,6 +20,10 @@ public:
         // before LiteUI reads any source, and turn a change into damage.
         ui_.setPollHandler([this] { damage_.poll(); });
         ui_.setRoot(rootView_.view());
+        // Marching ants: nothing is repainted unless a selection is showing.
+        ui_.addInterval(100, [this] {
+            tickSelection(state_);
+        });
         installWindowBindings(ui_, state_, rootView_.menus(), rootView_.menuState());
 
         // The platform services core/ cannot reach itself: liteui's PNG/JPEG codecs

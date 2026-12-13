@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <optional>
 #include <utility>
+#include "core/raster/bitmap.hpp"
 #include "core/color/color_state.hpp"
 #include "core/notice/notice.hpp"
 #include "state/popup_state.hpp"
@@ -102,6 +103,7 @@ struct UiState
     // ---- the status bar ----
     // The size of the selection, when there is one (Phase 5 sets it); nothing hides the field.
     std::optional<std::pair<int, int>> selectionSize;
+    std::optional<Bitmap> pendingPaste; // waiting for the answer to ConfirmEnlarge
 
     // Where the pointer is over the canvas, in the canvas's own coordinates (what
     // the pointer events report), or nothing when it is elsewhere. Stored this
