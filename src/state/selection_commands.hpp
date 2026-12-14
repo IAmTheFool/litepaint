@@ -82,6 +82,8 @@ inline bool hasSelection(AppState& s)
 // False when there was nothing to copy or it could not be stored.
 inline bool copySelection(AppState& s)
 {
+    if (s.editingText())
+        return s.textKey(TextKeyEvent{TextKey::Copy});
     SelectTool* t = activeSelection(s);
     if (!t)
         return false;
@@ -99,6 +101,11 @@ inline bool copySelection(AppState& s)
 
 inline void cutSelection(AppState& s)
 {
+    if (s.editingText())
+    {
+        s.textKey(TextKeyEvent{TextKey::Cut});
+        return;
+    }
     if (copySelection(s))
         s.toolKey(ToolKeyEvent{ToolKey::Delete, PointerMods{}});
 }
@@ -155,6 +162,11 @@ inline void answerEnlarge(AppState& s, bool enlarge)
 
 inline void pasteClipboard(AppState& s)
 {
+    if (s.editingText()) // the Paste button, while typing, pastes text
+    {
+        s.textKey(TextKeyEvent{TextKey::Paste});
+        return;
+    }
     const std::optional<RasterImage> in = s.ports.clipboard().getImage();
     Bitmap image = in ? Bitmap::fromImage(*in) : Bitmap();
     if (image.empty())

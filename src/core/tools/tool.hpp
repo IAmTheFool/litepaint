@@ -3,15 +3,22 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <utility>
 #include "core/brush/brush.hpp"
 #include "core/document/artwork.hpp"
 #include "core/geometry/point.hpp"
 #include "core/shapes/shape_kind.hpp"
+#include "core/text/text_key.hpp"
+#include "core/text/text_options.hpp"
 #include "core/tools/overlay.hpp"
 #include "core/tools/pointer.hpp"
 
 // The tools the toolbox offers. Add a new tool before `Count`; the table in
 // core/tools/tool_registry.hpp (one row per tool, in this order) says the rest.
+class ClipboardPort;
+class TextEngine;
+
 enum class ToolId
 {
     Pen,
@@ -25,7 +32,8 @@ enum class ToolId
     Shape,   // every box shape; which one is ToolContext::shapes
     Polygon, // click by click, closed by a double click
     Select,  // rectangle selection: move, copy, delete
-    FreeSelect,
+    FreeSelect,
+    Text,
     Hand,
     Count, // not a tool: how many there are
 };
@@ -66,6 +74,7 @@ struct ToolRequests
     std::optional<ColorPick> pickColor;  // set Color 1 or Color 2
     std::optional<ZoomRequest> zoom;     // one magnifier step
     bool backToPreviousTool = false;     // select the tool that was used before this one
+    std::optional<std::string> notice;   // a short message for the status bar
 };
 
 // What a tool may touch while it handles an event. Built by the caller for each
@@ -88,6 +97,9 @@ struct ToolContext
     ToolRequests* requests = nullptr;
     // What the Shape tool draws.
     ShapeOptions shapes{};
+    TextOptions textOptions{};           // the Text tool's font and style
+    TextEngine* text = nullptr;          // text layout (a port; may be a null object)
+    ClipboardPort* clipboard = nullptr;  // for cutting and pasting text
 };
 
 // The mouse cursor a tool wants over the picture. ui/ maps it to the real one.
@@ -96,6 +108,8 @@ enum class ToolCursor
     Crosshair,
     Grab,
     Arrow,
+    Text, // the I-beam
+    Move,
 };
 
 // A tool turns pointer events into changes of the picture. Positions are in
@@ -155,4 +169,16 @@ public:
     // Whether the tool paints with the brush's color. The eraser does not, so
     // its stroke does not count as a color the user drew with.
     virtual bool usesColor() const { return true; }
+
+    // Text entry. While editingText() the keyboard belongs to the tool: the
+    // window's one-letter shortcuts are held back.
+    virtual bool editingText() const { return false; }
+    virtual void onText(ToolContext&, const std::string&) {} // typed characters, UTF-8
+    virtual bool onTextKey(ToolContext&, const TextKeyEvent&) { return false; }
+    // Input methods: text still being composed (empty = none), and the caret's
+    // top and bottom in picture coordinates, to place their window.
+    virtual void onPreedit(ToolContext&, const std::string&, int /*cursorBegin*/) {}
+    virtual std::optional<std::pair<Point, Point>> textCaret() const { return std::nullopt; }
+    // Once per frame: an option or color the tool is showing may have changed.
+    virtual void refresh(ToolContext&) {}
 };

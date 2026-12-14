@@ -4,6 +4,7 @@
 #include "liteui.hpp"
 #include "state/app_state.hpp"
 #include "state/file_jobs.hpp"
+#include "ui/text_input.hpp"
 #include "ui/widgets/menu_model.hpp"
 #include "ui/widgets/menubar.hpp"
 
@@ -28,7 +29,8 @@ inline void installWindowBindings(LiteUI& ui, AppState& state, const std::vector
         });
 
     // The accelerators of the menu items.
-    installMenuShortcuts(ui, menus, menuState);
+    installMenuShortcuts(ui, menus, menuState,
+                         [&state](Key k, const KeyModifiers& m) { return routeTextKey(state, k, m); });
 
     // Escape closes an open menu first, then the overlay on top, then goes to the
     // active tool (it cancels a polygon half drawn, for one).
@@ -40,6 +42,14 @@ inline void installWindowBindings(LiteUI& ui, AppState& state, const std::vector
                    });
 
     // Not in a menu: the brush size steps.
-    ui.addShortcut(KeyModifiers{}, Key::LeftBracket, [&state] { state.brush.stepWidth(-1); });
-    ui.addShortcut(KeyModifiers{}, Key::RightBracket, [&state] { state.brush.stepWidth(+1); });
+    ui.addShortcut(KeyModifiers{}, Key::LeftBracket, [&state]
+                   {
+                       if (!state.editingText()) // then "[" is a character
+                           state.brush.stepWidth(-1);
+                   });
+    ui.addShortcut(KeyModifiers{}, Key::RightBracket, [&state]
+                   {
+                       if (!state.editingText())
+                           state.brush.stepWidth(+1);
+                   });
 }

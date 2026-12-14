@@ -41,6 +41,10 @@ public:
             return Cursor::Grab;
         case ToolCursor::Arrow:
             return Cursor::Default;
+        case ToolCursor::Text:
+            return Cursor::Text;
+        case ToolCursor::Move:
+            return Cursor::Move;
         case ToolCursor::Crosshair:
             break;
         }

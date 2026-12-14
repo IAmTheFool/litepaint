@@ -7,6 +7,7 @@
 #include "ui/widgets/popup_panel.hpp"
 #include "ui/widgets/shape_icon.hpp"
 #include "ui/widgets/size_row.hpp"
+#include "ui/widgets/text_menus.hpp"
 #include "ui/widgets/tool_icon_table.hpp"
 
 // The generic popup (Overlay::Popup): a full-window backdrop that closes the popup
@@ -39,6 +40,8 @@ public:
         overlay_.addChild(makePopupPanel(state, PopupId::Shapes, shapeGallery(state)));
         overlay_.addChild(makePopupPanel(state, PopupId::Size, sizeList(state)));
         overlay_.addChild(makePopupPanel(state, PopupId::Context, makeContextMenuRows(state)));
+        overlay_.addChild(makePopupPanel(state, PopupId::Fonts, makeFontList(state)));
+        overlay_.addChild(makePopupPanel(state, PopupId::TextSize, makeTextSizeList(state)));
     }
     PopupLayer(const PopupLayer&) = delete;
     PopupLayer& operator=(const PopupLayer&) = delete;

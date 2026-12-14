@@ -21,6 +21,7 @@ struct ToolState
     // Anti-alias the eraser and the shapes (Decision D3). Off by default: hard pixels,
     // like classic Paint. The pen always smooths. Toggled in the Tool menu.
     bool smoothEdges = false;
+    TextOptions textOptions; // the Text tool's font and style
 
     Tool& currentTool() { return tools.get(activeTool); }
 };

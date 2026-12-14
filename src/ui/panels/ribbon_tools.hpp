@@ -58,7 +58,7 @@ inline View makeToolsGroup(AppState& state)
     row.style.direction = FlexDirection::Row;
     row.style.gap = 4;
     for (const ToolId id : {ToolId::Pencil, ToolId::Fill, ToolId::Eraser, ToolId::Picker, ToolId::Magnifier,
-                            ToolId::Pen, ToolId::Select, ToolId::FreeSelect, ToolId::Hand})
+                            ToolId::Pen, ToolId::Text, ToolId::Select, ToolId::FreeSelect, ToolId::Hand})
         row.addChild(makeLabeledIconButton(
             56, toolName(id),
             [id](CanvasContext& ctx, float w, float h) { toolIconFor(id)(ctx, w, h); },

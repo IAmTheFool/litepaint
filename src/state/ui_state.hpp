@@ -100,7 +100,8 @@ struct UiState
     ColorSlot editSlot() const { return editSlot_; }
 
     // ---- the ribbon ----
-    int ribbonTab = 0; // 0 Home, 1 View
+    static constexpr int kTextTab = 2;
+    int ribbonTab = 0; // 0 Home, 1 View, 2 Text
 
     // ---- the status bar ----
     // The size of the selection, when there is one nothing hides the field.

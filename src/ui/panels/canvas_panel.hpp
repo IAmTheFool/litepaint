@@ -9,6 +9,7 @@
 #include "ui/panels/canvas_paint.hpp"
 #include "ui/panels/page_texture.hpp"
 #include "ui/panels/canvas_view_input.hpp"
+#include "ui/text_input.hpp"
 
 // The canvas: fills everything under the toolbars, right of the tool strip. It is
 // the wiring between liteui's events and three small parts, each with one job:
@@ -40,13 +41,26 @@ public:
         canvas_.focusable = true;
         canvas_.onKeyDown = [this](KeyEvent e)
         {
+            if (routeTextKey(state_, e.key, e.mods))
+                return; // typing: Space is a space, not a pan
             if (e.key == Key::Escape && state_.canvasResize.active())
                 return state_.canvasResize.end();
             viewInput_.keyDown(e);
             gesture_.key(e);
         };
         canvas_.onKeyUp = [this](KeyEvent e) { viewInput_.keyUp(e); };
-        canvas_.onBlur = [this] { viewInput_.blur(); };
+        canvas_.onTextInput = [this](uint32_t cp) { typeCodepoint(state_, cp); };
+        canvas_.onTextPreedit = [this](const std::string& s, int cursorBegin, int) { state_.textPreedit(s, cursorBegin); };
+        canvas_.textInputArea = [this] { return textInputArea(); };
+        canvas_.onFocus = [this] { focused_ = true; };
+        canvas_.onBlur = [this]
+        {
+            focused_ = false;
+            viewInput_.blur();
+        };
+        // Pressing a ribbon button takes the focus away; an open text box takes
+        // it back, so that typing carries on.
+        canvas_.wantsFocus = [this] { return !focused_ && state_.editingText() && !state_.overlays().any(); };
 
         canvas_.onPaint = [this](CanvasContext& ctx)
         {
@@ -166,8 +180,21 @@ private:
             gesture_.release(e);
     }
 
+    // Where the input method should put its window; nothing unless typing.
+    std::optional<TextInputArea> textInputArea()
+    {
+        if (!state_.editingText() || state_.overlays().any())
+            return std::nullopt;
+        const auto caret = state_.currentTool().textCaret();
+        if (!caret)
+            return std::nullopt;
+        const Point top = state_.viewport.toLocal(caret->first), bottom = state_.viewport.toLocal(caret->second);
+        return TextInputArea{top.x, top.y, 1.0f, bottom.y - top.y};
+    }
+
     AppState& state_;
     View canvas_;
+    bool focused_ = false; // the canvas has the keyboard
 
     CanvasViewInput viewInput_;
     CanvasGesture gesture_;

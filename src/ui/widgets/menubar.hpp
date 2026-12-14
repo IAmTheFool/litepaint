@@ -222,7 +222,10 @@ inline void addMenuOverlay(View& root, const std::vector<Menu>& menus, std::shar
 // disabled at that moment ignores its key, so `enabled` is the one place that
 // decides both the grey look and whether the key works. (Escape is not bound
 // here: window_bindings.hpp closes the menu first, then the overlays.)
-inline void installMenuShortcuts(LiteUI& ui, const std::vector<Menu>& menus, std::shared_ptr<MenuState> st)
+// `taken` sees each accelerator first and returns true to keep it (an open text
+// box keeps Ctrl+V, and every letter).
+inline void installMenuShortcuts(LiteUI& ui, const std::vector<Menu>& menus, std::shared_ptr<MenuState> st,
+                                 std::function<bool(Key, const KeyModifiers&)> taken = {})
 {
     for (const Menu& m : menus)
         for (const MenuItem& it : m.items)
@@ -230,8 +233,10 @@ inline void installMenuShortcuts(LiteUI& ui, const std::vector<Menu>& menus, std
             if (it.key == Key::Unknown || !it.action)
                 continue;
             ui.addShortcut(it.mods, it.key,
-                           [st, it]
+                           [st, it, taken]
                            {
+                               if (taken && taken(it.key, it.mods))
+                                   return;
                                if (!menu_detail::isEnabled(it))
                                    return;
                                st->close();

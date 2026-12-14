@@ -73,6 +73,23 @@ inline void drawSelectIcon(CanvasContext& ctx, float w, float h)
     ctx.setLineDash({});
 }
 
+// A capital T with its serifs.
+inline void drawTextIcon(CanvasContext& ctx, float w, float h)
+{
+    ctx.setStrokeColor(Color{235, 235, 235});
+    ctx.setLineWidth(1.8f);
+    ctx.beginPath();
+    ctx.moveTo(w * 0.22f, h * 0.32f);
+    ctx.lineTo(w * 0.22f, h * 0.20f);
+    ctx.lineTo(w * 0.78f, h * 0.20f);
+    ctx.lineTo(w * 0.78f, h * 0.32f);
+    ctx.moveTo(w * 0.50f, h * 0.20f);
+    ctx.lineTo(w * 0.50f, h * 0.80f);
+    ctx.moveTo(w * 0.38f, h * 0.80f);
+    ctx.lineTo(w * 0.62f, h * 0.80f);
+    ctx.stroke();
+}
+
 inline void drawFreeSelectIcon(CanvasContext& ctx, float w, float h)
 {
     ctx.setStrokeColor(Color{235, 235, 235});

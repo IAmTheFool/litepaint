@@ -44,6 +44,7 @@ public:
     // UI thread.
     void report(CanvasDamage& damage)
     {
+        state_.refreshTool(); // first: it may change pixels, which are read below
         const unsigned drawRev = state_.artwork.revision();
         const unsigned viewRev = state_.viewport.revision();
         const ChangedRegion changed = state_.artwork.takeChanged(); // always drain it

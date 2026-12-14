@@ -5,6 +5,7 @@
 #include "ui/damage_poller.hpp"
 #include "ui/platform/liteui_clipboard.hpp"
 #include "ui/platform/liteui_image_codec.hpp"
+#include "ui/platform/liteui_text_engine.hpp"
 #include "ui/root_view.hpp"
 #include "ui/window_bindings.hpp"
 #include "workers/worker_pool.hpp"
@@ -24,12 +25,18 @@ public:
         ui_.addInterval(100, [this] {
             tickSelection(state_);
         });
+        ui_.addInterval(500, [this] { // the text caret blinks
+            if (state_.editingText())
+                if (auto* text = dynamic_cast<TextTool*>(&state_.currentTool()))
+                    text->blink();
+        });
         installWindowBindings(ui_, state_, rootView_.menus(), rootView_.menuState());
 
         // The platform services core/ cannot reach itself: liteui's PNG/JPEG codecs
         // and clipboard, behind the ports of core/image and core/clipboard.
         state_.ports.useImageCodec(&imageCodec_);
         state_.ports.useClipboard(&clipboard_);
+        state_.ports.useTextEngine(&textEngine_);
 
         // Background jobs (file save and open). A worker thread finishes a job and
         // calls wake(), the one liteui call that is safe off the UI thread; the
@@ -60,6 +67,7 @@ private:
     // implementations come first, so they outlive the state that points at them.
     LiteuiImageCodec imageCodec_; // before state_: the state's ports point at these
     LiteuiClipboard clipboard_;
+    LiteuiTextEngine textEngine_;
     AppState state_;
     DamagePoller damage_; // before rootView_ and ui_: both use it, and it is destroyed after them
     RootView rootView_;

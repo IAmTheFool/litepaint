@@ -12,6 +12,8 @@ enum class OverlayKind
     DashedRect, // the rectangle with opposite corners a and b
     Line,       // a rubber band from a to b
     Handle,     // a small square centered on a
+    Highlight,  // a see-through wash over the rectangle a..b (selected text)
+    Caret,      // the text cursor, from a down to b
 };
 
 struct OverlayItem
@@ -41,6 +43,8 @@ struct ToolOverlay
     void dashedRect(Point a, Point b) { items.push_back({OverlayKind::DashedRect, a, b}); }
     void line(Point a, Point b) { items.push_back({OverlayKind::Line, a, b}); }
     void handle(Point at) { items.push_back({OverlayKind::Handle, at, at}); }
+    void highlight(Point a, Point b) { items.push_back({OverlayKind::Highlight, a, b}); }
+    void caret(Point a, Point b) { items.push_back({OverlayKind::Caret, a, b}); }
 
     // The canvas compares this frame's overlay with the last one to know whether
     // it has to repaint the part of the view that shows it.

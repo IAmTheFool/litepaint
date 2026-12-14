@@ -6,14 +6,9 @@
 #include <utility>
 #include <vector>
 #include "state/background_state.hpp"
-#include "state/document_session.hpp"
 #include "state/overlays.hpp"
 #include "state/pending_action.hpp"
-#include "state/ports.hpp"
-#include "state/tool_state.hpp"
-#include "state/ui_state.hpp"
-#include "core/viewport/viewport.hpp"
-#include "core/viewport/zoom_steps.hpp"
+#include "state/tool_actions.hpp"
 
 // Single source of truth for the app. UI code gets this by reference.
 //
@@ -35,11 +30,9 @@
 // `state.notice` and so on stay as they are; PendingAction is a private member
 // reached through guard() and friends. What the user is told about the state
 // (status bar text) is in state/status_text.hpp, not here.
-struct AppState : DocumentSession, ToolState, UiState
+struct AppState : ToolActions
 {
-    Viewport viewport{kPageW, kPageH};
     BackgroundState background;
-    Ports ports;
 
     // The document point under the pointer (meaningful only if hoverValid()).
     Point hoverDoc() const { return viewport.toDoc(hoverX(), hoverY()); }
@@ -58,11 +51,13 @@ struct AppState : DocumentSession, ToolState, UiState
     // polygon half drawn). Undo drops that first, as Paint does, and only the next
     // Undo goes back a step; canUndo() counts it, because artwork.canUndo() is false
     // while the tool's edit is open.
-    bool canUndo() { return currentTool().hasPending() || artwork.canUndo(); }
-    bool canRedo() { return !currentTool().hasPending() && artwork.canRedo(); }
+    bool canUndo() { return editingText() || currentTool().hasPending() || artwork.canUndo(); }
+    bool canRedo() { return editingText() || (!currentTool().hasPending() && artwork.canRedo()); }
 
     bool undo()
     {
+        if (editingText())
+            return textKey(TextKeyEvent{TextKey::Undo}); // the typing, not the picture
         if (currentTool().hasPending())
             return toolKey(ToolKeyEvent{ToolKey::Escape, PointerMods{}}); // drops it
         const bool done = artwork.undo();
@@ -72,6 +67,8 @@ struct AppState : DocumentSession, ToolState, UiState
     }
     bool redo()
     {
+        if (editingText())
+            return textKey(TextKeyEvent{TextKey::Redo});
         const bool done = artwork.redo();
         if (done)
             syncViewportToArtwork();
@@ -90,75 +87,6 @@ struct AppState : DocumentSession, ToolState, UiState
     // The context a tool gets for an event of `button`: the document, the brush, the
     // zoom, and the colors that button draws with (left: Color 1, right: Color 2;
     // `altColor` is the other one). Built per event, so the values are current.
-    ToolContext toolContext(PointerButton button = PointerButton::Left)
-    {
-        return ToolContext{artwork,  brush,  viewport.pxScale(), smoothEdges,
-                           colorFor(colors, button), otherColorFor(colors, button), &toolRequests_, shapes};
-    }
-
-    // Picking a shape in the gallery also selects the Shape tool.
-    void selectShape(ShapeKind kind)
-    {
-        shapes.kind = kind;
-        selectTool(ToolId::Shape);
-    }
-
-    // Carries out what a tool asked for during the last event (ToolRequests): a
-    // picked color, one magnifier step, going back to the previous tool. The canvas
-    // calls this after every event it hands to a tool; it does nothing when the
-    // tool asked for nothing.
-    void applyToolRequests()
-    {
-        const ToolRequests r = std::exchange(toolRequests_, ToolRequests{});
-        if (r.pickColor)
-        {
-            colors.get(r.pickColor->slot) = r.pickColor->color;
-            colors.active = r.pickColor->slot;
-        }
-        if (r.zoom)
-        {
-            const Point at = viewport.toLocal(r.zoom->at);
-            viewport.zoomAbout(nextMagnifierZoom(viewport.zoom(), r.zoom->zoomIn), at.x, at.y);
-        }
-        if (r.backToPreviousTool)
-            selectTool(previousTool);
-    }
-
-    // Makes `id` the active tool: the old tool is deactivated first (it commits or
-    // drops what it still holds), then the new one is activated. Selecting the
-    // active tool again, or a value that is not a tool, does nothing. A gesture
-    // already running still belongs to the tool that started it.
-    void selectTool(ToolId id)
-    {
-        if (id == activeTool || static_cast<std::size_t>(id) >= kToolCount)
-            return;
-        ToolContext ctx = toolContext();
-        tools.get(activeTool).deactivate(ctx);
-        previousTool = activeTool;
-        activeTool = id;
-        tools.get(id).activate(ctx);
-    }
-
-    // Tells the active tool to commit what it still holds (deactivate, see Tool): called
-    // before anything that saves the picture, replaces it or asks what to do with it.
-    // The tool stays the active one.
-    void finishToolWork()
-    {
-        ToolContext ctx = toolContext();
-        currentTool().deactivate(ctx);
-    }
-
-    // A key for the active tool. True when the tool used it.
-    bool toolKey(const ToolKeyEvent& e)
-    {
-        ToolContext ctx = toolContext();
-        return currentTool().onKey(ctx, e);
-    }
-
-    // ---- unsaved changes ----
-    // Runs `action` now when there is nothing to lose; otherwise it waits for
-    // the answer to "Save changes?" (see PendingAction), and the ConfirmSave
-    // overlay is open exactly as long as it waits.
     void guard(std::function<void()> action)
     {
         finishToolWork(); // a shape still being edited counts as work to save
@@ -291,5 +219,4 @@ private:
     }
 
     PendingAction pending_;
-    ToolRequests toolRequests_; // what the tool of the current event asked for; see applyToolRequests
 };

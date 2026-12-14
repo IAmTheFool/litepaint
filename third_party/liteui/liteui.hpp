@@ -605,6 +605,12 @@ enum class TextAlign { Start, Center, End, Justify };
 enum class TextOverflow { Clip, Ellipsis };
 enum class TextWrap { Wrap, NoWrap };
 
+// Where a view that takes typed text wants the system's input method: the
+// caret's rectangle, in the view's own coordinates. See View::textInputArea.
+struct TextInputArea {
+  float x = 0, y = 0, width = 1, height = 16;
+};
+
 // Internal mirror of Text's styling fields, stored on the View a Text
 // flattens into (see View::toView below). Kept as its own struct so View
 // doesn't have to duplicate every Text field under a different name.
@@ -1369,6 +1375,138 @@ namespace liteui_text {
 size_t caretIndexForX(const std::string &text, const TextStyle &style,
                       float fontSize, FontWeight fontWeight,
                       FontStyle fontStyleVal, float clickX);
+} // namespace liteui_text
+
+// ---------------- Text layout for editors ----------------
+//
+// TextLayout answers what a text editor has to know about a block of text:
+// where the lines break, where the caret goes, which character was clicked and
+// which rectangles a selection covers. It needs no window and no Canvas.
+//
+//   liteui_text::TextFont font;
+//   font.size = 24;
+//   liteui_text::TextLayout layout("Hello world", font, {200.0f});
+//   liteui_text::TextPosition pos = layout.hitTest(mouseX, mouseY);
+//   liteui_text::TextRect caret = layout.caretRect(pos);
+//
+// Indexes are BYTE offsets into the UTF-8 text, so text.insert(pos.index, ...)
+// works directly. Positions returned here never fall inside a character. All
+// coordinates are logical pixels from the layout box's top-left corner.
+//
+// A TextLayout is an immutable value: after the text, font or width changes,
+// build a new one. It requires the LITEUI_IMPLEMENTATION translation unit.
+namespace liteui_text {
+
+struct TextFont {
+  std::string family; // empty = platform default UI font
+  float size = 16.0f;
+  FontWeight weight = FontWeight::Regular;
+  FontStyle style = FontStyle::Normal;
+  bool underline = false;
+  bool strikethrough = false;
+  float letterSpacing = 0;
+  float lineHeight = 0; // pixels from one line to the next; 0 = from the font
+};
+
+struct TextLayoutOptions {
+  float width = -1; // wrap at this width; negative = break only at newlines
+  TextAlign align = TextAlign::Start;
+};
+
+struct TextRect {
+  float x = 0, y = 0, width = 0, height = 0;
+};
+
+// A caret position. Where a line wraps, one index has two places on screen: the
+// end of the upper line and the start of the lower one. atLineEnd picks the
+// upper one.
+struct TextPosition {
+  size_t index = 0;
+  bool atLineEnd = false;
+  bool operator==(const TextPosition &) const = default;
+};
+
+// One character as the user sees it (an accented letter or an emoji is one).
+// `leading` is the x of the edge where it starts and `trailing` where it ends;
+// in right-to-left text leading is the larger of the two.
+struct TextCluster {
+  size_t start = 0, end = 0;
+  float leading = 0, trailing = 0;
+};
+
+struct TextLine {
+  size_t start = 0, end = 0; // bytes [start, end), without the newline
+  float x = 0, y = 0, width = 0, height = 0;
+  float baseline = 0; // y of the baseline, from the top of the layout
+  size_t firstCluster = 0, clusterCount = 0;
+  bool wraps = false; // broken by the width, not by a newline
+};
+
+// Rendered text. image holds straight-alpha RGBA pixels (LiteUI's CanvasImage),
+// trimmed to what was actually drawn. (x, y) is where its top-left pixel goes,
+// in pixels from the layout's origin; either can be negative, because italics
+// and accents may reach outside the layout box.
+struct TextBitmap {
+  int x = 0, y = 0;
+  CanvasImage image;
+};
+
+// Names of the installed font families, sorted, for a font picker.
+std::vector<std::string> fontFamilies();
+
+class TextLayout {
+public:
+  TextLayout() : TextLayout(std::string(), TextFont{}) {}
+  // Bytes that are not valid UTF-8 (and NUL) are replaced by '?', one for one,
+  // so indexes into the caller's string stay correct.
+  TextLayout(std::string utf8, TextFont font, TextLayoutOptions options = {});
+
+  const std::string &text() const { return text_; }
+  const TextFont &font() const { return font_; }
+  const TextLayoutOptions &options() const { return options_; }
+  float width() const { return width_; }   // right edge of the widest line
+  float height() const { return height_; } // bottom edge of the last line
+  const std::vector<TextLine> &lines() const { return lines_; }
+  const std::vector<TextCluster> &clusters() const { return clusters_; }
+
+  size_t lineOf(TextPosition pos) const;
+  TextRect caretRect(TextPosition pos, float caretWidth = 1.0f) const;
+  TextPosition hitTest(float x, float y) const;
+  // Highlight rectangles between two indexes, given in either order.
+  std::vector<TextRect> selectionRects(size_t a, size_t b) const;
+
+  // Keyboard movement. next/previous follow the order of the text (not the
+  // screen order), which differs only in right-to-left text.
+  TextPosition next(TextPosition pos) const;
+  TextPosition previous(TextPosition pos) const;
+  TextPosition nextWord(TextPosition pos) const;
+  TextPosition previousWord(TextPosition pos) const;
+  TextPosition lineHome(TextPosition pos) const;
+  TextPosition lineEnd(TextPosition pos) const;
+  // Up (delta -1) or down (+1). Pass the caret x from when vertical movement
+  // began as preferredX, so passing through a short line keeps the column.
+  TextPosition moveLines(TextPosition pos, int delta, float preferredX) const;
+
+  // Draws the text in `color` on a transparent background. scale is pixels per
+  // layout unit; with antialias off every pixel is fully on or fully off. Color
+  // emoji keep their own colors. Throws std::length_error if the picture would
+  // exceed 64 megapixels.
+  TextBitmap rasterize(Color color, float scale = 1.0f,
+                       bool antialias = true) const;
+
+private:
+  TextStyle style() const;
+  float caretX(const TextLine &line, size_t index) const;
+
+  std::string text_;
+  TextFont font_;
+  TextLayoutOptions options_;
+  std::vector<TextLine> lines_;
+  std::vector<TextCluster> clusters_;
+  std::vector<size_t> stops_; // every index the caret may rest on, sorted
+  float width_ = 0, height_ = 0;
+};
+
 } // namespace liteui_text
 
 namespace liteui_image {
@@ -2482,6 +2620,8 @@ struct Canvas {
   std::function<void()> onBlur;
   std::function<void(KeyEvent)> onKeyDown;
   std::function<void(uint32_t)> onTextInput;
+  std::function<std::optional<TextInputArea>()> textInputArea; // see View
+  std::function<void(const std::string &, int, int)> onTextPreedit;
 };
 
 // Mutable state for an Image with a dynamic (callback) source, held by
@@ -2733,6 +2873,18 @@ public:
   // onKeyDown because "what character was typed" depends on shift/layout/
   // dead keys in a way a raw Key never captures.
   std::function<void(uint32_t codepoint)> onTextInput;
+
+  // Input methods (Chinese, Japanese, Hindi, on-screen keyboards, ...). A view
+  // takes part while it has focus and textInputArea returns a value: the
+  // method's window is placed there. Return nullopt while not editing text, so
+  // that plain keys stay shortcuts. Finished text arrives through onTextInput.
+  std::function<std::optional<TextInputArea>()> textInputArea;
+
+  // Linux: the text still being composed, to show at the caret without keeping
+  // it. An empty string removes it. The two numbers are the byte range of the
+  // method's cursor within it (-1 = hidden). Windows shows this text itself.
+  std::function<void(const std::string &utf8, int cursorBegin, int cursorEnd)>
+      onTextPreedit;
 
   // isCanvas nodes only. Polled the same way as the sources above; return
   // true once to make the next paint/render pass re-invoke onPaint (see
@@ -3121,6 +3273,7 @@ private:
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -3156,6 +3309,8 @@ private:
 #define WM_DPICHANGED 0x02E0
 #endif
 #include <windowsx.h> // GET_X_LPARAM/GET_Y_LPARAM/GET_WHEEL_DELTA_WPARAM, used by the mouse-wheel handlers
+#include <imm.h> // input method window placement
+
 #pragma comment(lib, "user32")
 #pragma comment(lib, "gdi32")
 #pragma comment(lib, "d2d1")
@@ -3165,8 +3320,10 @@ private:
 #pragma comment(lib, "windowscodecs")
 #pragma comment(lib, "ole32")
 #pragma comment(lib, "shell32")
+#pragma comment(lib, "imm32")
 #else
 #include "xdg-decoration-client-protocol.h" // Generated client bindings for the xdg-decoration protocol (server-side vs client-side decorations).
+#include "text-input-unstable-v3-client-protocol.h" // Generated bindings for input methods.
 #include "xdg-shell-client-protocol.h" // Generated client bindings for the xdg-shell protocol (toplevel windows, configure events).
 #include "tablet-client-protocol.h" // Generated client bindings for tablet-unstable-v2 (pen pressure/tilt/eraser/barrel buttons).
 #include "viewporter-client-protocol.h" // Generated client bindings for wp_viewporter (decouples buffer size from surface size: HiDPI).
@@ -3194,6 +3351,7 @@ private:
 #include <wayland-cursor.h> // wl_cursor_theme_load / wl_cursor_theme_get_cursor, for showing resize/arrow cursors.
 #include <wayland-egl.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
+#include <xkbcommon/xkbcommon-compose.h>
 #include <xkbcommon/xkbcommon.h>
 #endif
 
@@ -8871,6 +9029,8 @@ View View::toView(Canvas c) {
   v.onBlur = std::move(c.onBlur);
   v.onKeyDown = std::move(c.onKeyDown);
   v.onTextInput = std::move(c.onTextInput);
+  v.textInputArea = std::move(c.textInputArea);
+  v.onTextPreedit = std::move(c.onTextPreedit);
   return v;
 }
 
@@ -8879,6 +9039,50 @@ View View::toView(Canvas c) {
 // liteui_layout::measureNatural (for sizing) and LiteUI's renderers (for
 // painting) call into this.
 namespace liteui_text {
+
+// Converts a row of premultiplied BGRA (what Direct2D and, on little-endian
+// machines, Cairo produce) to the straight RGBA of CanvasImage.
+inline void unpremultiplyBgra(const uint8_t *src, uint8_t *dst, int count) {
+  for (int i = 0; i < count; ++i, src += 4, dst += 4) {
+    const unsigned a = src[3];
+    for (int c = 0; c < 3; ++c)
+      dst[c] = a ? static_cast<uint8_t>(
+                       std::min(255u, (src[2 - c] * 255u + a / 2) / a))
+                 : 0;
+    dst[3] = static_cast<uint8_t>(a);
+  }
+}
+
+// Decodes the code point at text[i] and reports its length in bytes. A byte
+// that does not begin a valid UTF-8 sequence gives 0xFFFFFFFF, length 1.
+inline uint32_t decodeUtf8(const std::string &text, size_t i, size_t &len) {
+  const auto byte = [&](size_t k) { return static_cast<uint8_t>(text[k]); };
+  const uint8_t b0 = byte(i);
+  len = 1;
+  if (b0 < 0x80)
+    return b0;
+  size_t n = 0;
+  uint32_t cp = 0, lowest = 0;
+  if ((b0 & 0xE0) == 0xC0) {
+    n = 2, cp = b0 & 0x1F, lowest = 0x80;
+  } else if ((b0 & 0xF0) == 0xE0) {
+    n = 3, cp = b0 & 0x0F, lowest = 0x800;
+  } else if ((b0 & 0xF8) == 0xF0) {
+    n = 4, cp = b0 & 0x07, lowest = 0x10000;
+  }
+  if (n == 0 || i + n > text.size())
+    return 0xFFFFFFFFu;
+  for (size_t k = 1; k < n; ++k) {
+    if ((byte(i + k) & 0xC0) != 0x80)
+      return 0xFFFFFFFFu;
+    cp = (cp << 6) | (byte(i + k) & 0x3F);
+  }
+  if (cp < lowest || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
+    return 0xFFFFFFFFu;
+  len = n;
+  return cp;
+}
+
 
 struct Measurement {
   float width, height;
@@ -8946,6 +9150,9 @@ inline IDWriteTextLayout *makeLayout(const std::string &text,
   }
 
   std::wstring wtext = toWide(text);
+  // toWide() keeps the terminating NUL; it is not a character of the text.
+  if (!wtext.empty() && wtext.back() == L'\0')
+    wtext.pop_back();
   IDWriteTextLayout *layout = nullptr;
   factory()->CreateTextLayout(wtext.c_str(), static_cast<UINT32>(wtext.size()),
                               format, availWidth, availHeight, &layout);
@@ -9008,24 +9215,220 @@ inline Measurement measure(const std::string &text, const TextStyle &style,
   return result;
 }
 
-// Finds the character boundary whose x-position is closest to clickX
-// (clickX measured from the text's own left edge). O(n) — fine for
-// typical single-line field text.
-size_t caretIndexForX(const std::string &text, const TextStyle &style,
-                      float fontSize, FontWeight fontWeight,
-                      FontStyle fontStyleVal, float clickX) {
-  float best = 1e9f;
-  size_t bestIdx = 0;
-  for (size_t i = 0; i <= text.size(); ++i) {
-    Measurement m = measure(text.substr(0, i), style, fontSize, fontWeight,
-                            fontStyleVal, -1);
-    float d = std::abs(m.width - clickX);
-    if (d < best) {
-      best = d;
-      bestIdx = i;
+// The one layout builder for both measuring and drawing.
+inline IDWriteTextLayout *makeEditorLayout(const std::string &text,
+                                           const TextFont &font,
+                                           const TextLayoutOptions &options,
+                                           const TextStyle &style) {
+  const bool wrap = options.width >= 0;
+  TextStyle ts = style;
+  if (!wrap)
+    ts.align = TextAlign::Start; // aligned below, once the width is known
+  IDWriteTextLayout *layout =
+      makeLayout(text, ts, font.size, font.weight, font.style,
+                 wrap ? std::max(1.0f, options.width) : 1.0e7f, 1.0e7f);
+  if (!wrap && options.align != TextAlign::Start) {
+    DWRITE_TEXT_METRICS tm{};
+    layout->GetMetrics(&tm);
+    layout->SetMaxWidth(std::max(1.0f, tm.widthIncludingTrailingWhitespace));
+    layout->SetTextAlignment(
+        options.align == TextAlign::Center ? DWRITE_TEXT_ALIGNMENT_CENTER
+        : options.align == TextAlign::End  ? DWRITE_TEXT_ALIGNMENT_TRAILING
+                                           : DWRITE_TEXT_ALIGNMENT_JUSTIFIED);
+  }
+  if (font.lineHeight > 0) {
+    UINT32 count = 0;
+    layout->GetLineMetrics(nullptr, 0, &count);
+    std::vector<DWRITE_LINE_METRICS> lm(count);
+    if (count && SUCCEEDED(layout->GetLineMetrics(lm.data(), count, &count))) {
+      const float baseline =
+          lm[0].baseline + (font.lineHeight - lm[0].height) / 2;
+      layout->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,
+                             font.lineHeight, std::max(0.0f, baseline));
     }
   }
-  return bestIdx;
+  return layout;
+}
+
+
+// Fills the line and cluster geometry that TextLayout is built on.
+inline void shapeText(const std::string &text, const TextFont &font,
+                      const TextLayoutOptions &options, const TextStyle &style,
+                      std::vector<TextLine> &lines,
+                      std::vector<TextCluster> &clusters) {
+  IDWriteTextLayout *layout = makeEditorLayout(text, font, options, style);
+
+  // DirectWrite counts UTF-16 units; map each one back to a UTF-8 byte.
+  std::vector<size_t> byteAt;
+  std::vector<uint32_t> cpAt;
+  for (size_t i = 0; i < text.size();) {
+    size_t len = 0;
+    const uint32_t cp = decodeUtf8(text, i, len);
+    for (int u = 0; u < (cp >= 0x10000 ? 2 : 1); ++u) {
+      byteAt.push_back(i);
+      cpAt.push_back(cp);
+    }
+    i += len;
+  }
+  byteAt.push_back(text.size());
+
+  UINT32 lineCount = 0, clusterCount = 0;
+  layout->GetLineMetrics(nullptr, 0, &lineCount);
+  std::vector<DWRITE_LINE_METRICS> lm(lineCount);
+  if (lineCount)
+    layout->GetLineMetrics(lm.data(), lineCount, &lineCount);
+  layout->GetClusterMetrics(nullptr, 0, &clusterCount);
+  std::vector<DWRITE_CLUSTER_METRICS> cm(clusterCount);
+  if (clusterCount)
+    layout->GetClusterMetrics(cm.data(), clusterCount, &clusterCount);
+
+  auto edgeX = [&](UINT32 position, BOOL trailing) {
+    FLOAT x = 0, y = 0;
+    DWRITE_HIT_TEST_METRICS hm{};
+    layout->HitTestTextPosition(position, trailing, &x, &y, &hm);
+    return x;
+  };
+
+  // Never index past the text, whatever DirectWrite reports.
+  const UINT32 units = static_cast<UINT32>(byteAt.size() - 1);
+  UINT32 pos = 0;
+  size_t c = 0;
+  float y = 0;
+  for (UINT32 i = 0; i < lineCount; ++i) {
+    const UINT32 end =
+        std::min(units, pos + lm[i].length - lm[i].newlineLength);
+    TextLine line;
+    line.start = byteAt[pos];
+    line.end = byteAt[end];
+    line.y = y;
+    line.height = lm[i].height;
+    line.baseline = y + lm[i].baseline;
+    line.firstCluster = clusters.size();
+
+    UINT32 at = pos;
+    for (; c < cm.size() && at < end; at += cm[c].length, ++c) {
+      const UINT32 n = std::min<UINT32>(cm[c].length, units - at);
+      const float a = edgeX(at, FALSE), b = edgeX(at + n - 1, TRUE);
+      // A Latin ligature ("fi") is one DirectWrite cluster but two characters
+      // to the user: share its width between them.
+      bool ligature = n > 1;
+      for (UINT32 k = 0; k < n && ligature; ++k)
+        ligature = cpAt[at + k] >= 0x20 && cpAt[at + k] < 0x300;
+      const UINT32 parts = ligature ? n : 1;
+      for (UINT32 k = 0; k < parts; ++k) {
+        TextCluster tc;
+        tc.start = byteAt[at + (ligature ? k : 0)];
+        tc.end = byteAt[ligature ? at + k + 1 : at + n];
+        tc.leading = a + (b - a) * static_cast<float>(k) / parts;
+        tc.trailing = a + (b - a) * static_cast<float>(k + 1) / parts;
+        clusters.push_back(tc);
+      }
+    }
+    line.clusterCount = clusters.size() - line.firstCluster;
+    if (line.clusterCount == 0) {
+      line.x = edgeX(pos, FALSE);
+    } else {
+      float lo = std::numeric_limits<float>::max(), hi = -lo;
+      for (size_t k = line.firstCluster; k < clusters.size(); ++k) {
+        lo = std::min({lo, clusters[k].leading, clusters[k].trailing});
+        hi = std::max({hi, clusters[k].leading, clusters[k].trailing});
+      }
+      line.x = lo;
+      line.width = hi - lo;
+    }
+    lines.push_back(line);
+
+    // Skip the newline's own clusters.
+    for (; c < cm.size() && at < pos + lm[i].length; at += cm[c].length, ++c) {
+    }
+    pos = std::min(units, pos + lm[i].length);
+    y += lm[i].height;
+  }
+  layout->Release();
+}
+
+// Draws into `out`, whose top-left pixel is (originX, originY). Uses a CPU
+// bitmap, so it needs no window or GPU device.
+inline void drawShapedText(const std::string &text, const TextFont &font,
+                           const TextLayoutOptions &options,
+                           const TextStyle &style,
+                           const std::vector<TextLine> &, Color color,
+                           float scale, int originX, int originY,
+                           CanvasImage &out) {
+  liteui_image::codec_detail::WicCom com; // declared first: released after everything else
+  liteui_image::codec_detail::ComRef<IWICImagingFactory> wic;
+  liteui_image::codec_detail::ComRef<IWICBitmap> bitmap;
+  liteui_image::codec_detail::ComRef<ID2D1Factory> d2d;
+  liteui_image::codec_detail::ComRef<ID2D1RenderTarget> target;
+  liteui_image::codec_detail::ComRef<ID2D1SolidColorBrush> brush;
+  auto check = [](HRESULT hr) {
+    if (FAILED(hr))
+      throw std::runtime_error("TextLayout: cannot draw the text");
+  };
+  std::string error;
+  if (!liteui_image::codec_detail::wicFactory(wic, &error))
+    throw std::runtime_error(error);
+  check(wic->CreateBitmap(out.width, out.height, GUID_WICPixelFormat32bppPBGRA,
+                          WICBitmapCacheOnLoad, bitmap.put()));
+  check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.put()));
+  check(d2d->CreateWicBitmapRenderTarget(
+      bitmap.get(),
+      D2D1::RenderTargetProperties(
+          D2D1_RENDER_TARGET_TYPE_DEFAULT,
+          D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
+                            D2D1_ALPHA_MODE_PREMULTIPLIED),
+          96.0f * scale, 96.0f * scale),
+      target.put()));
+  // ClearType's colored fringes make no sense on a transparent background.
+  target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+  check(target->CreateSolidColorBrush(
+      D2D1::ColorF(color.r / 255.0f, color.g / 255.0f, color.b / 255.0f),
+      brush.put()));
+
+  IDWriteTextLayout *layout = makeEditorLayout(text, font, options, style);
+  target->BeginDraw();
+  target->Clear(D2D1::ColorF(0, 0, 0, 0));
+  target->DrawTextLayout(
+      D2D1::Point2F(-originX / scale, -originY / scale), layout, brush.get(),
+      static_cast<D2D1_DRAW_TEXT_OPTIONS>(0x4)); // ENABLE_COLOR_FONT
+  const HRESULT drawn = target->EndDraw();
+  layout->Release();
+  check(drawn);
+
+  std::vector<uint8_t> bgra(out.pixels.size());
+  check(bitmap->CopyPixels(nullptr, out.width * 4,
+                           static_cast<UINT>(bgra.size()), bgra.data()));
+  unpremultiplyBgra(bgra.data(), out.pixels.data(), out.width * out.height);
+}
+
+inline void listFontFamilies(std::vector<std::string> &names) {
+  liteui_image::codec_detail::ComRef<IDWriteFontCollection> fonts;
+  if (FAILED(factory()->GetSystemFontCollection(fonts.put(), FALSE)))
+    return;
+  for (UINT32 i = 0; i < fonts->GetFontFamilyCount(); ++i) {
+    liteui_image::codec_detail::ComRef<IDWriteFontFamily> family;
+    liteui_image::codec_detail::ComRef<IDWriteLocalizedStrings> all;
+    if (FAILED(fonts->GetFontFamily(i, family.put())) ||
+        FAILED(family->GetFamilyNames(all.put())))
+      continue;
+    UINT32 index = 0, length = 0;
+    BOOL exists = FALSE;
+    all->FindLocaleName(L"en-us", &index, &exists);
+    if (!exists)
+      index = 0;
+    if (FAILED(all->GetStringLength(index, &length)))
+      continue;
+    std::wstring wide(length + 1, L'\0');
+    if (FAILED(all->GetString(index, wide.data(), length + 1)))
+      continue;
+    const int bytes = WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), length,
+                                          nullptr, 0, nullptr, nullptr);
+    std::string name(bytes, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), length, name.data(), bytes,
+                        nullptr, nullptr);
+    if (!name.empty())
+      names.push_back(std::move(name));
+  }
 }
 
 #else // Linux — Pango/Cairo
@@ -9139,29 +9542,433 @@ inline Measurement measure(const std::string &text, const TextStyle &style,
   return result;
 }
 
-// Finds the character boundary whose x-position is closest to clickX
-// (clickX measured from the text's own left edge). O(n) — fine for
-// typical single-line field text. Mirrors the Windows/DirectWrite
-// implementation above; only depends on measure(), so the logic is
-// identical on both platforms.
-size_t caretIndexForX(const std::string &text, const TextStyle &style,
-                      float fontSize, FontWeight fontWeight,
-                      FontStyle fontStyleVal, float clickX) {
-  float best = 1e9f;
-  size_t bestIdx = 0;
-  for (size_t i = 0; i <= text.size(); ++i) {
-    Measurement m = measure(text.substr(0, i), style, fontSize, fontWeight,
-                            fontStyleVal, -1);
-    float d = std::abs(m.width - clickX);
-    if (d < best) {
-      best = d;
-      bestIdx = i;
-    }
+// The one layout builder for both measuring and drawing.
+inline PangoLayout *makeEditorLayout(const std::string &text,
+                                     const TextFont &font,
+                                     const TextLayoutOptions &options,
+                                     const TextStyle &style) {
+  PangoLayout *layout = makeLayout(text, style, font.size, font.weight,
+                                   font.style, options.width, measureCr());
+  // Unhinted, unrounded positions: the same layout at every zoom level.
+  PangoContext *context = pango_layout_get_context(layout);
+  cairo_font_options_t *fo = cairo_font_options_create();
+  cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_OFF);
+  cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_NONE);
+  pango_cairo_context_set_font_options(context, fo);
+  cairo_font_options_destroy(fo);
+  pango_context_set_round_glyph_positions(context, FALSE);
+  pango_layout_context_changed(layout);
+  return layout;
+}
+
+
+// Fills the line and cluster geometry that TextLayout is built on.
+inline void shapeText(const std::string &text, const TextFont &font,
+                      const TextLayoutOptions &options, const TextStyle &style,
+                      std::vector<TextLine> &lines,
+                      std::vector<TextCluster> &clusters) {
+  PangoLayout *layout = makeEditorLayout(text, font, options, style);
+
+  // Pango describes each CHARACTER (code point); note where each one starts.
+  std::vector<size_t> byteAt;
+  for (size_t i = 0; i < text.size();) {
+    size_t len = 0;
+    decodeUtf8(text, i, len);
+    byteAt.push_back(i);
+    i += len;
   }
-  return bestIdx;
+  byteAt.push_back(text.size());
+  int attrCount = 0;
+  const PangoLogAttr *attrs =
+      pango_layout_get_log_attrs_readonly(layout, &attrCount);
+  const double unit = PANGO_SCALE;
+
+  PangoLayoutIter *iter = pango_layout_get_iter(layout);
+  size_t ch = 0;
+  do {
+    PangoLayoutLine *pl = pango_layout_iter_get_line_readonly(iter);
+    PangoRectangle logical;
+    pango_layout_iter_get_line_extents(iter, nullptr, &logical);
+    TextLine line;
+    line.start = static_cast<size_t>(pl->start_index);
+    line.end = line.start + static_cast<size_t>(pl->length);
+    line.x = static_cast<float>(logical.x / unit);
+    line.y = static_cast<float>(logical.y / unit);
+    line.width = static_cast<float>(logical.width / unit);
+    line.height = static_cast<float>(logical.height / unit);
+    line.baseline =
+        static_cast<float>(pango_layout_iter_get_baseline(iter) / unit);
+    line.firstCluster = clusters.size();
+
+    auto edgeX = [&](size_t index, gboolean trailing) {
+      int x = 0;
+      pango_layout_line_index_to_x(pl, static_cast<int>(index), trailing, &x);
+      return line.x + static_cast<float>(x / unit);
+    };
+    while (byteAt[ch] < line.start)
+      ++ch;
+    while (byteAt[ch] < line.end) {
+      size_t stop = ch + 1;
+      while (byteAt[stop] < line.end &&
+             static_cast<int>(stop) < attrCount && !attrs[stop].is_cursor_position)
+        ++stop;
+      TextCluster tc;
+      tc.start = byteAt[ch];
+      tc.end = byteAt[stop];
+      tc.leading = edgeX(tc.start, FALSE);
+      tc.trailing = edgeX(byteAt[stop - 1], TRUE);
+      clusters.push_back(tc);
+      ch = stop;
+    }
+    line.clusterCount = clusters.size() - line.firstCluster;
+    lines.push_back(line);
+  } while (pango_layout_iter_next_line(iter));
+  pango_layout_iter_free(iter);
+  g_object_unref(layout);
+}
+
+// Draws into `out`, whose top-left pixel is (originX, originY).
+inline void drawShapedText(const std::string &text, const TextFont &font,
+                           const TextLayoutOptions &options,
+                           const TextStyle &style,
+                           const std::vector<TextLine> &lines, Color color,
+                           float scale, int originX, int originY,
+                           CanvasImage &out) {
+  cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,
+                                                        out.width, out.height);
+  if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
+    cairo_surface_destroy(surface);
+    throw std::runtime_error("TextLayout: cannot create the text surface");
+  }
+  cairo_t *cr = cairo_create(surface);
+  PangoLayout *layout = makeEditorLayout(text, font, options, style);
+  cairo_translate(cr, -originX, -originY);
+  cairo_scale(cr, scale, scale);
+  cairo_set_source_rgb(cr, color.r / 255.0, color.g / 255.0, color.b / 255.0);
+  for (size_t i = 0; i < lines.size(); ++i) {
+    cairo_move_to(cr, lines[i].x, lines[i].baseline);
+    pango_cairo_show_layout_line(
+        cr, pango_layout_get_line_readonly(layout, static_cast<int>(i)));
+  }
+  cairo_surface_flush(surface);
+  const uint8_t *data = cairo_image_surface_get_data(surface);
+  const int stride = cairo_image_surface_get_stride(surface);
+  for (int y = 0; y < out.height; ++y)
+    unpremultiplyBgra(data + size_t(y) * stride,
+                      &out.pixels[size_t(y) * out.width * 4], out.width);
+  g_object_unref(layout);
+  cairo_destroy(cr);
+  cairo_surface_destroy(surface);
+}
+
+inline void listFontFamilies(std::vector<std::string> &names) {
+  PangoFontFamily **families = nullptr;
+  int count = 0;
+  pango_font_map_list_families(pango_cairo_font_map_get_default(), &families,
+                               &count);
+  for (int i = 0; i < count; ++i)
+    names.emplace_back(pango_font_family_get_name(families[i]));
+  g_free(families);
 }
 
 #endif
+
+// ---- TextLayout: everything below is the same on every platform ----
+
+// For word movement: 0 = space, 1 = punctuation, 2 = part of a word,
+// 3 = line break.
+inline int wordClass(uint32_t cp) {
+  if (cp == '\n' || cp == '\r' || cp == 0x2028 || cp == 0x2029)
+    return 3;
+  if (cp == ' ' || cp == '\t' || cp == 0xA0 || cp == 0x3000)
+    return 0;
+  if ((cp < 0x80 && std::ispunct(static_cast<int>(cp)) && cp != '_' &&
+       cp != '\'') ||
+      (cp >= 0x2010 && cp <= 0x205E) || (cp >= 0x3001 && cp <= 0x303F) ||
+      cp == 0x964 || cp == 0x965) // danda, the Devanagari full stop
+    return 1;
+  return 2;
+}
+
+TextLayout::TextLayout(std::string utf8, TextFont font,
+                       TextLayoutOptions options)
+    : text_(std::move(utf8)), font_(std::move(font)), options_(options) {
+  for (size_t i = 0; i < text_.size();) {
+    size_t len = 0;
+    const uint32_t cp = decodeUtf8(text_, i, len);
+    if (cp == 0 || cp == 0xFFFFFFFFu)
+      text_[i] = '?';
+    i += len;
+  }
+  font_.size = std::max(1.0f, font_.size);
+  shapeText(text_, font_, options_, style(), lines_, clusters_);
+
+  stops_ = {0, text_.size()};
+  for (const TextCluster &c : clusters_) {
+    stops_.push_back(c.start);
+    stops_.push_back(c.end);
+  }
+  for (size_t i = 0; i < lines_.size(); ++i) {
+    TextLine &line = lines_[i];
+    line.wraps = i + 1 < lines_.size() && lines_[i + 1].start == line.end;
+    // An explicit line height is applied here, identically on every platform,
+    // with the text centered in its row.
+    if (font_.lineHeight > 0) {
+      const float top = static_cast<float>(i) * font_.lineHeight;
+      line.baseline += top - line.y + (font_.lineHeight - line.height) / 2;
+      line.y = top;
+      line.height = font_.lineHeight;
+    }
+    stops_.push_back(line.start);
+    stops_.push_back(line.end);
+    width_ = std::max(width_, line.x + line.width);
+    height_ = std::max(height_, line.y + line.height);
+  }
+  std::sort(stops_.begin(), stops_.end());
+  stops_.erase(std::unique(stops_.begin(), stops_.end()), stops_.end());
+}
+
+TextStyle TextLayout::style() const {
+  TextStyle style;
+  style.fontFamily = font_.family;
+  style.align = options_.align;
+  style.wrap = options_.width >= 0 ? TextWrap::Wrap : TextWrap::NoWrap;
+  style.letterSpacing = font_.letterSpacing;
+  style.underline = font_.underline;
+  style.strikethrough = font_.strikethrough;
+  return style;
+}
+
+TextBitmap TextLayout::rasterize(Color color, float scale,
+                                 bool antialias) const {
+  TextBitmap out;
+  if (text_.empty() || !(scale > 0) || color.a == 0)
+    return out;
+
+  // A canvas with a generous margin for overhangs; trimmed afterwards.
+  float left = 0, right = width_;
+  for (const TextLine &line : lines_)
+    left = std::min(left, line.x);
+  const double margin = std::ceil(double(font_.size) * scale) + 2;
+  const double x0 = std::floor(double(left) * scale) - margin;
+  const double y0 = -margin;
+  const double w = std::ceil(double(right) * scale) + margin - x0;
+  const double h = std::ceil(double(height_) * scale) + margin - y0;
+  if (!(w * h <= 64.0 * 1024 * 1024))
+    throw std::length_error("TextLayout::rasterize: text is too large");
+
+  CanvasImage full(static_cast<int>(w), static_cast<int>(h));
+  drawShapedText(text_, font_, options_, style(), lines_,
+                 Color{color.r, color.g, color.b, 255}, scale,
+                 static_cast<int>(x0), static_cast<int>(y0), full);
+
+  int minX = full.width, minY = full.height, maxX = -1, maxY = -1;
+  for (int y = 0; y < full.height; ++y)
+    for (int x = 0; x < full.width; ++x) {
+      uint8_t &a = full.pixels[(size_t(y) * full.width + x) * 4 + 3];
+      if (!antialias)
+        a = a >= 128 ? 255 : 0;
+      a = static_cast<uint8_t>((a * color.a + 127) / 255);
+      if (a) {
+        minX = std::min(minX, x), maxX = std::max(maxX, x);
+        minY = std::min(minY, y), maxY = std::max(maxY, y);
+      }
+    }
+  if (maxX < 0)
+    return out; // only spaces
+
+  out.x = static_cast<int>(x0) + minX;
+  out.y = static_cast<int>(y0) + minY;
+  out.image = CanvasImage(maxX - minX + 1, maxY - minY + 1);
+  for (int y = 0; y < out.image.height; ++y)
+    std::memcpy(&out.image.pixels[size_t(y) * out.image.width * 4],
+                &full.pixels[(size_t(y + minY) * full.width + minX) * 4],
+                size_t(out.image.width) * 4);
+  return out;
+}
+
+std::vector<std::string> fontFamilies() {
+  std::vector<std::string> names;
+  listFontFamilies(names);
+  std::sort(names.begin(), names.end());
+  names.erase(std::unique(names.begin(), names.end()), names.end());
+  return names;
+}
+
+size_t TextLayout::lineOf(TextPosition pos) const {
+  size_t found = 0;
+  for (size_t i = 1; i < lines_.size() && lines_[i].start <= pos.index; ++i)
+    found = i;
+  if (pos.atLineEnd && found > 0 && lines_[found - 1].wraps &&
+      lines_[found - 1].end == pos.index)
+    --found;
+  return found;
+}
+
+float TextLayout::caretX(const TextLine &line, size_t index) const {
+  float x = line.x; // empty line
+  for (size_t i = line.firstCluster;
+       i < line.firstCluster + line.clusterCount; ++i) {
+    const TextCluster &c = clusters_[i];
+    if (index >= c.start && index < c.end)
+      return c.leading;
+    if (c.end == line.end)
+      x = c.trailing;
+  }
+  return x;
+}
+
+TextRect TextLayout::caretRect(TextPosition pos, float caretWidth) const {
+  if (lines_.empty())
+    return {};
+  const TextLine &line = lines_[lineOf(pos)];
+  return {caretX(line, pos.index), line.y, caretWidth, line.height};
+}
+
+TextPosition TextLayout::hitTest(float x, float y) const {
+  if (lines_.empty())
+    return {};
+  size_t i = 0;
+  while (i + 1 < lines_.size() && y >= lines_[i].y + lines_[i].height)
+    ++i;
+  const TextLine &line = lines_[i];
+  const TextCluster *best = nullptr;
+  float bestDistance = std::numeric_limits<float>::max();
+  for (size_t k = line.firstCluster;
+       k < line.firstCluster + line.clusterCount; ++k) {
+    const TextCluster &c = clusters_[k];
+    const float lo = std::min(c.leading, c.trailing);
+    const float hi = std::max(c.leading, c.trailing);
+    const float d = x < lo ? lo - x : x > hi ? x - hi : 0.0f;
+    if (d <= bestDistance) { // a later, zero-width cluster wins a tie
+      bestDistance = d;
+      best = &c;
+    }
+  }
+  if (!best)
+    return {line.start, false};
+  // A tie goes to the end: Pango gives the space at a wrap no width.
+  if (std::abs(x - best->leading) < std::abs(x - best->trailing))
+    return {best->start, false};
+  return {best->end, line.wraps && best->end == line.end};
+}
+
+std::vector<TextRect> TextLayout::selectionRects(size_t a, size_t b) const {
+  if (a > b)
+    std::swap(a, b);
+  std::vector<TextRect> out;
+  if (a == b)
+    return out;
+  for (const TextLine &line : lines_) {
+    std::vector<std::pair<float, float>> spans;
+    for (size_t k = line.firstCluster;
+         k < line.firstCluster + line.clusterCount; ++k) {
+      const TextCluster &c = clusters_[k];
+      if (c.start < b && c.end > a)
+        spans.emplace_back(std::min(c.leading, c.trailing),
+                           std::max(c.leading, c.trailing));
+    }
+    // A selected newline shows as a short stub after the line.
+    if (!line.wraps && line.end < text_.size() && a <= line.end &&
+        b > line.end) {
+      const float x = caretX(line, line.end);
+      spans.emplace_back(x, x + font_.size * 0.3f);
+    }
+    std::sort(spans.begin(), spans.end());
+    const size_t firstOfLine = out.size();
+    for (const auto &[lo, hi] : spans) {
+      if (out.size() > firstOfLine &&
+          lo <= out.back().x + out.back().width + 0.5f)
+        out.back().width = std::max(out.back().width, hi - out.back().x);
+      else
+        out.push_back({lo, line.y, hi - lo, line.height});
+    }
+  }
+  return out;
+}
+
+TextPosition TextLayout::next(TextPosition pos) const {
+  const auto it = std::upper_bound(stops_.begin(), stops_.end(), pos.index);
+  return {it == stops_.end() ? text_.size() : *it, false};
+}
+
+TextPosition TextLayout::previous(TextPosition pos) const {
+  const auto it = std::lower_bound(stops_.begin(), stops_.end(), pos.index);
+  return {it == stops_.begin() ? size_t{0} : *(it - 1), false};
+}
+
+TextPosition TextLayout::nextWord(TextPosition pos) const {
+  const auto classAt = [&](size_t i) {
+    size_t len = 0;
+    return wordClass(decodeUtf8(text_, i, len));
+  };
+  if (pos.index >= text_.size())
+    return {text_.size(), false};
+  TextPosition p = next(pos);
+  const int first = classAt(pos.index);
+  if (first == 3)
+    return p;
+  while (p.index < text_.size() && classAt(p.index) == first)
+    p = next(p);
+  while (p.index < text_.size() && classAt(p.index) == 0)
+    p = next(p);
+  return p;
+}
+
+TextPosition TextLayout::previousWord(TextPosition pos) const {
+  const auto classBefore = [&](TextPosition p) {
+    size_t len = 0;
+    return wordClass(decodeUtf8(text_, previous(p).index, len));
+  };
+  TextPosition p{std::min(pos.index, text_.size()), false};
+  while (p.index > 0 && classBefore(p) == 0)
+    p = previous(p);
+  if (p.index == 0)
+    return p;
+  const int kind = classBefore(p);
+  if (kind == 3)
+    return p.index == pos.index ? previous(p) : p;
+  while (p.index > 0 && classBefore(p) == kind)
+    p = previous(p);
+  return p;
+}
+
+TextPosition TextLayout::lineHome(TextPosition pos) const {
+  if (lines_.empty())
+    return {};
+  return {lines_[lineOf(pos)].start, false};
+}
+
+TextPosition TextLayout::lineEnd(TextPosition pos) const {
+  if (lines_.empty())
+    return {};
+  const TextLine &line = lines_[lineOf(pos)];
+  return {line.end, line.wraps};
+}
+
+TextPosition TextLayout::moveLines(TextPosition pos, int delta,
+                                   float preferredX) const {
+  const long long target = static_cast<long long>(lineOf(pos)) + delta;
+  if (target < 0)
+    return {0, false};
+  if (target >= static_cast<long long>(lines_.size()))
+    return {text_.size(), false};
+  const TextLine &line = lines_[static_cast<size_t>(target)];
+  return hitTest(preferredX, line.y + line.height / 2);
+}
+
+size_t caretIndexForX(const std::string &text, const TextStyle &style,
+                      float fontSize, FontWeight fontWeight,
+                      FontStyle fontStyleVal, float clickX) {
+  TextFont font;
+  font.family = style.fontFamily;
+  font.size = fontSize;
+  font.weight = fontWeight;
+  font.style = fontStyleVal;
+  font.letterSpacing = style.letterSpacing;
+  return TextLayout(text, font).hitTest(clickX, 0).index;
+}
+
 } // namespace liteui_text
 
 // ---------------- Canvas 2D context: Direct2D (Windows) / Cairo (Linux) ----
@@ -16713,6 +17520,7 @@ private:
     dropDisp_.forget();
     scrollDrag_ = {};
     focusedView_ = nullptr;
+    preeditShown_ = false; // its view may be gone
     hideTooltip(); // clears tooltipTarget_ and cancels its timer
   }
 
@@ -16759,6 +17567,15 @@ private:
   // there's exactly one keyboard focus at a time, independent of mouse
   // button state.
   View *focusedView_ = nullptr;
+  bool preeditShown_ = false; // focusedView_ is showing composing text
+
+  void clearPreedit() {
+    if (!preeditShown_)
+      return;
+    preeditShown_ = false;
+    if (focusedView_ && focusedView_->onTextPreedit)
+      focusedView_->onTextPreedit(std::string(), -1, -1);
+  }
   View *pendingFocusRequest_ = nullptr;
 
   TooltipStyle tooltipStyle_;
@@ -16837,6 +17654,7 @@ private:
   void setFocus(View *v) {
     if (v == focusedView_)
       return;
+    clearPreedit(); // the old view must not keep half-composed text
     if (focusedView_ && focusedView_->onBlur)
       focusedView_->onBlur();
     focusedView_ = v;
@@ -17347,6 +18165,29 @@ private:
   // Rounds a logical coordinate to the nearest whole device pixel.
   float snapPx(float v) const { return std::round(v * scale_) / scale_; }
   float toLogical(float px) const { return px / scale_; }
+
+  void placeImeWindow() {
+    if (!hwnd_ || !focusedView_ || !focusedView_->textInputArea)
+      return;
+    const std::optional<TextInputArea> area = focusedView_->textInputArea();
+    HIMC imc = area ? ImmGetContext(hwnd_) : nullptr;
+    if (!imc)
+      return;
+    const float x = (focusedView_->computed.x + area->x) * scale_;
+    const float y = (focusedView_->computed.y + area->y) * scale_;
+    COMPOSITIONFORM composition{};
+    composition.dwStyle = CFS_POINT;
+    composition.ptCurrentPos = {static_cast<LONG>(x), static_cast<LONG>(y)};
+    ImmSetCompositionWindow(imc, &composition);
+    CANDIDATEFORM candidates{};
+    candidates.dwStyle = CFS_EXCLUDE; // below (or above) the caret, not over it
+    candidates.ptCurrentPos = composition.ptCurrentPos;
+    candidates.rcArea = {static_cast<LONG>(x), static_cast<LONG>(y),
+                         static_cast<LONG>(x + area->width * scale_),
+                         static_cast<LONG>(y + area->height * scale_)};
+    ImmSetCandidateWindow(imc, &candidates);
+    ImmReleaseContext(hwnd_, imc);
+  }
   int toPhysical(float logical) const {
     return static_cast<int>(std::lround(logical * scale_));
   }
@@ -18180,6 +19021,14 @@ private:
     // Window lost OS-level focus entirely (alt-tab, clicking another app)
     // — blur our own focused view so a background window doesn't keep
     // silently eating keystrokes meant for something else.
+    // An input method is composing: put its windows at the caret, then let
+      // the default handling draw them.
+    case WM_IME_STARTCOMPOSITION:
+    case WM_IME_COMPOSITION:
+      if (self)
+        self->placeImeWindow();
+      return DefWindowProcW(hwnd, msg, wp, lp);
+
     case WM_KILLFOCUS:
       if (self) {
         self->setFocus(nullptr);
@@ -20170,6 +21019,195 @@ private:
 #endif
   };
 
+  // ---- Dead keys and the Compose key (xkbcommon) ----
+
+  xkb_compose_table *composeTable_ = nullptr;
+  xkb_compose_state *composeState_ = nullptr;
+
+  void createCompose() {
+    if (composeState_ || !xkbContext_)
+      return;
+    const char *locale = nullptr;
+    for (const char *name : {"LC_ALL", "LC_CTYPE", "LANG"})
+      if ((locale = std::getenv(name)) && *locale)
+        break;
+    // The C locale defines no sequences; English has the usual ones.
+    if (!locale || !*locale || strcmp(locale, "C") == 0 ||
+        strcmp(locale, "POSIX") == 0)
+      locale = "en_US.UTF-8";
+    composeTable_ = xkb_compose_table_new_from_locale(
+        xkbContext_, locale, XKB_COMPOSE_COMPILE_NO_FLAGS);
+    if (!composeTable_)
+      composeTable_ = xkb_compose_table_new_from_locale(
+          xkbContext_, "en_US.UTF-8", XKB_COMPOSE_COMPILE_NO_FLAGS);
+    if (composeTable_)
+      composeState_ =
+          xkb_compose_state_new(composeTable_, XKB_COMPOSE_STATE_NO_FLAGS);
+  }
+
+  // Feeds a pressed key to the compose engine. True when the key was part of a
+  // sequence, so it must not be handled as an ordinary key; `composed` then
+  // holds the finished text, if this key finished one.
+  bool composeKey(xkb_keysym_t sym, std::string &composed) {
+    if (!composeState_)
+      return false;
+    if (!focusedView_ || !focusedView_->onTextInput || modState_.ctrl ||
+        modState_.alt || modState_.super) {
+      xkb_compose_state_reset(composeState_);
+      return false;
+    }
+    if (xkb_compose_state_feed(composeState_, sym) == XKB_COMPOSE_FEED_IGNORED)
+      return false; // Shift and other modifiers
+    switch (xkb_compose_state_get_status(composeState_)) {
+    case XKB_COMPOSE_COMPOSING:
+    case XKB_COMPOSE_CANCELLED:
+      return true;
+    case XKB_COMPOSE_COMPOSED: {
+      char buffer[64];
+      const int n = xkb_compose_state_get_utf8(composeState_, buffer,
+                                               sizeof(buffer));
+      if (n > 0)
+        composed.assign(buffer, std::min<size_t>(n, sizeof(buffer) - 1));
+      xkb_compose_state_reset(composeState_);
+      return true;
+    }
+    case XKB_COMPOSE_NOTHING:
+      break;
+    }
+    return false;
+  }
+
+  // Sends UTF-8 to the focused view, one code point at a time.
+  bool dispatchUtf8(const std::string &text) {
+    bool changed = false;
+    for (size_t i = 0; i < text.size();) {
+      size_t len = 0;
+      const uint32_t cp = liteui_text::decodeUtf8(text, i, len);
+      i += len;
+      if (cp != 0xFFFFFFFFu && (cp >= 0x20 || cp == '\t' || cp == '\n'))
+        changed |= dispatchTextInput(cp);
+    }
+    return changed;
+  }
+
+  // ---- Input methods (zwp_text_input_v3) ----
+
+  zwp_text_input_manager_v3 *textInputManager_ = nullptr;
+  zwp_text_input_v3 *textInput_ = nullptr;
+  bool textInputEntered_ = false; // the compositor's text focus is on us
+  bool textInputEnabled_ = false;
+  std::array<int, 4> textInputRect_{};
+  std::string pendingPreedit_, pendingCommit_; // applied on `done`
+  int pendingCursorBegin_ = -1, pendingCursorEnd_ = -1;
+
+  void maybeCreateTextInput() {
+    if (textInput_ || !textInputManager_ || !seat_)
+      return;
+    textInput_ = zwp_text_input_manager_v3_get_text_input(textInputManager_,
+                                                          seat_);
+    zwp_text_input_v3_add_listener(textInput_, &textInputListener, this);
+  }
+
+  // Turns the input method on for a view that asks, and keeps it told where
+  // the caret is. Called once per event-loop turn.
+  void syncTextInput() {
+    if (!textInput_ || !textInputEntered_)
+      return;
+    std::optional<TextInputArea> area;
+    if (focusedView_ && focusedView_->textInputArea)
+      area = focusedView_->textInputArea();
+    if (!area) {
+      if (textInputEnabled_) {
+        zwp_text_input_v3_disable(textInput_);
+        zwp_text_input_v3_commit(textInput_);
+        textInputEnabled_ = false;
+        clearPreedit();
+        redraw();
+      }
+      return;
+    }
+    const std::array<int, 4> rect{
+        static_cast<int>(focusedView_->computed.x + area->x),
+        static_cast<int>(focusedView_->computed.y + area->y),
+        std::max(1, static_cast<int>(area->width)),
+        std::max(1, static_cast<int>(area->height))};
+    if (textInputEnabled_ && rect == textInputRect_)
+      return;
+    if (!textInputEnabled_) {
+      zwp_text_input_v3_enable(textInput_);
+      zwp_text_input_v3_set_content_type(
+          textInput_, ZWP_TEXT_INPUT_V3_CONTENT_HINT_NONE,
+          ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_NORMAL);
+      textInputEnabled_ = true;
+    }
+    textInputRect_ = rect;
+    zwp_text_input_v3_set_cursor_rectangle(textInput_, rect[0], rect[1],
+                                           rect[2], rect[3]);
+    zwp_text_input_v3_commit(textInput_);
+  }
+
+  static void textInputEnter(void *data, zwp_text_input_v3 *, wl_surface *) {
+    static_cast<LiteUIImpl *>(data)->textInputEntered_ = true;
+  }
+
+  static void textInputLeave(void *data, zwp_text_input_v3 *input,
+                             wl_surface *) {
+    auto *self = static_cast<LiteUIImpl *>(data);
+    self->textInputEntered_ = false;
+    if (self->textInputEnabled_) {
+      zwp_text_input_v3_disable(input);
+      zwp_text_input_v3_commit(input);
+      self->textInputEnabled_ = false;
+    }
+    self->pendingPreedit_.clear();
+    self->pendingCommit_.clear();
+    self->clearPreedit();
+    self->redraw();
+  }
+
+  static void textInputPreedit(void *data, zwp_text_input_v3 *,
+                               const char *text, int32_t begin, int32_t end) {
+    auto *self = static_cast<LiteUIImpl *>(data);
+    self->pendingPreedit_ = text ? text : "";
+    self->pendingCursorBegin_ = begin;
+    self->pendingCursorEnd_ = end;
+  }
+
+  static void textInputCommit(void *data, zwp_text_input_v3 *,
+                              const char *text) {
+    static_cast<LiteUIImpl *>(data)->pendingCommit_ = text ? text : "";
+  }
+
+  // Only asked for by methods that were sent the surrounding text; we send none.
+  static void textInputDelete(void *, zwp_text_input_v3 *, uint32_t, uint32_t) {
+  }
+
+  // One complete update: drop the old composing text, insert the committed
+  // text, then show the new composing text (the order the protocol requires).
+  static void textInputDone(void *data, zwp_text_input_v3 *, uint32_t) {
+    auto *self = static_cast<LiteUIImpl *>(data);
+    const std::string commit = std::exchange(self->pendingCommit_, {});
+    const std::string preedit = std::exchange(self->pendingPreedit_, {});
+    const int begin = std::exchange(self->pendingCursorBegin_, -1);
+    const int end = std::exchange(self->pendingCursorEnd_, -1);
+    if (!commit.empty()) {
+      self->clearPreedit();
+      self->dispatchUtf8(commit);
+    }
+    if (preedit.empty()) {
+      self->clearPreedit();
+    } else if (self->focusedView_ && self->focusedView_->onTextPreedit) {
+      self->preeditShown_ = true;
+      self->focusedView_->onTextPreedit(preedit, begin, end);
+    }
+    self->pollAndRelayout();
+    self->redraw();
+  }
+
+  static constexpr zwp_text_input_v3_listener textInputListener = {
+      textInputEnter,  textInputLeave,  textInputPreedit,
+      textInputCommit, textInputDelete, textInputDone};
+
   static void keyboardKeymap(void *data, wl_keyboard *, uint32_t format,
                              int32_t fd, uint32_t size) {
     auto *self = static_cast<LiteUIImpl *>(data);
@@ -20184,6 +21222,7 @@ private:
       return;
     if (!self->xkbContext_)
       self->xkbContext_ = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+    self->createCompose();
     if (self->xkbKeymap_)
       xkb_keymap_unref(self->xkbKeymap_);
     self->xkbKeymap_ = xkb_keymap_new_from_string(self->xkbContext_, map,
@@ -20230,6 +21269,13 @@ private:
     KeyEvent e{xkbKeysymToKey(sym), self->modState_};
     bool changed = false;
     if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+      std::string composed;
+      if (self->composeKey(sym, composed)) {
+        self->repeatKeycode_ = 0;
+        if (self->dispatchUtf8(composed))
+          self->redraw();
+        return;
+      }
       changed = self->dispatchKeyDown(e);
       uint32_t cp = xkb_state_key_get_utf32(self->xkbState_, xkbCode);
       if ((cp >= 0x20 || cp == '\t') && !self->modState_.alt)
@@ -20367,6 +21413,14 @@ private:
       wl_seat_add_listener(self->seat_, &seatListener, self);
       self->maybeCreateTabletSeat();
       self->wlClip_.setSeat(self->seat_);
+      self->maybeCreateTextInput();
+    }
+    // Input methods, where the compositor offers them.
+    else if (strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0) {
+      self->textInputManager_ =
+          static_cast<zwp_text_input_manager_v3 *>(wl_registry_bind(
+              registry, name, &zwp_text_input_manager_v3_interface, 1));
+      self->maybeCreateTextInput();
     }
     // If instead this global is the data-device manager (the clipboard)...
     else if (strcmp(interface, wl_data_device_manager_interface.name) == 0) {
@@ -22069,6 +23123,14 @@ inline LiteUIImpl::~LiteUIImpl() {
 #endif
       wl_keyboard_destroy(keyboard_);
   }
+  if (textInput_)
+    zwp_text_input_v3_destroy(textInput_);
+  if (textInputManager_)
+    zwp_text_input_manager_v3_destroy(textInputManager_);
+  if (composeState_)
+    xkb_compose_state_unref(composeState_);
+  if (composeTable_)
+    xkb_compose_table_unref(composeTable_);
   if (xkbState_)
     xkb_state_unref(xkbState_);
   if (xkbKeymap_)
@@ -22766,6 +23828,7 @@ inline void LiteUIImpl::run() {
     // prepare_read/read_events window below — see flushPendingMotion.
     flushPendingMotion();
     flushPendingPen(); // parked pen/touch motion, with all its samples
+    syncTextInput();   // after input was handled, before the display flush
     while (wl_display_prepare_read(display_) != 0)
       wl_display_dispatch_pending(display_);
     // Events dispatched by the loop above may have recorded fresh motion.

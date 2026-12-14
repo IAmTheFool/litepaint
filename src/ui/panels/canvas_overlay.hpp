@@ -63,6 +63,16 @@ inline void drawToolOverlay(CanvasContext& ctx, const PageGeometry& pg, const To
             if (it.kind == OverlayKind::Line)
                 along += std::hypot(b.x - a.x, b.y - a.y);
             break;
+        case OverlayKind::Highlight:
+            ctx.setFillColor(Color{60, 140, 240, 90});
+            ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+            break;
+        case OverlayKind::Caret: // dark with a light edge: visible on any picture
+            ctx.setFillColor(light);
+            ctx.fillRect(a.x - 1.0f, a.y, 3.0f, b.y - a.y);
+            ctx.setFillColor(Color{0, 0, 0});
+            ctx.fillRect(a.x, a.y, 1.0f, b.y - a.y);
+            break;
         case OverlayKind::Handle:
         {
             const float h = kHandleDrawSize / 2;

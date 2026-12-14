@@ -12,6 +12,8 @@ enum class PopupId : std::uint8_t
     Shapes,  // the shape gallery
     Size,    // the stroke size presets
     Context, // a context menu at the pointer: the items are in PopupState::items
+    Fonts,    // the Text tab's font list
+    TextSize, // and its size list
 };
 
 // One row of a context menu. `enabled` may be empty (always enabled).

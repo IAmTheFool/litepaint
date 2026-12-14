@@ -3,6 +3,7 @@
 #include <vector>
 #include "ui/panels/ribbon_clipboard.hpp"
 #include "ui/panels/ribbon_image.hpp"
+#include "ui/panels/ribbon_text.hpp"
 #include "liteui.hpp"
 #include "ui/damage_poller.hpp"
 #include "state/app_state.hpp"
@@ -33,7 +34,7 @@ public:
         root_.style.backgroundColor = Color{45, 45, 48};
         root_.style.padding = EdgeInsets{4, 10, 0, 10};
 
-        root_.addChild(makeTabBar({"Home", "View"}, [&state] { return state.ribbonTab; },
+        root_.addChild(makeTabBar({"Home", "View", "Text"}, [&state] { return state.ribbonTab; },
                                   [&state](int i) { state.ribbonTab = i; }));
 
         View home;
@@ -47,6 +48,7 @@ public:
         home.addChild(makeColorsGroup(state));
         root_.addChild(tab(state, 0, std::move(home)));
         root_.addChild(tab(state, 1, makeViewTab(state)));
+        root_.addChild(tab(state, AppState::kTextTab, makeTextTab(state)));
     }
     Ribbon(const Ribbon&) = delete;
     Ribbon& operator=(const Ribbon&) = delete;

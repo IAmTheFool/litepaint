@@ -25,12 +25,9 @@ else()
     pkg_check_modules(PNG            REQUIRED IMPORTED_TARGET libpng)
     pkg_check_modules(JPEG           REQUIRED IMPORTED_TARGET libjpeg)
 
-    # Vendored Wayland protocol glue. Every wayland-protocols/<name>-protocol.c
-    # is picked up automatically (currently: xdg-shell, xdg-decoration, tablet,
-    # fractional-scale, viewporter). To add a protocol, drop its generated
-    # <name>-protocol.c and <name>-client-protocol.h into that folder.
     set(_proto "${CMAKE_CURRENT_SOURCE_DIR}/wayland-protocols")
     file(GLOB _proto_sources CONFIGURE_DEPENDS ${_proto}/*-protocol.c)
+
     if(NOT _proto_sources)
         message(FATAL_ERROR "liteui: no *-protocol.c files found in ${_proto}")
     endif()
@@ -46,3 +43,7 @@ else()
         PkgConfig::EGL PkgConfig::GLES
         PkgConfig::XKBCOMMON PkgConfig::PNG PkgConfig::JPEG)
 endif()
+
+# Text layout test
+add_executable(text_layout_test text_layout_test.cpp)
+target_link_libraries(text_layout_test PRIVATE liteui::liteui)

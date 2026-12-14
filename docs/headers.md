@@ -1058,6 +1058,22 @@ One instance of every tool, made from the rows of `kToolInfos`, so a tool's stat
 
 ---
 
+## Text
+
+| File | Holds |
+|---|---|
+| `core/text/text_options.hpp` | `TextOptions` (font, size, styles, opaque) and the size presets |
+| `core/text/text_engine.hpp` | the `TextEngine` / `TextShape` port and its null object |
+| `core/text/text_editor.hpp` | `TextEditor`: the typed text, caret, selection, its own undo |
+| `core/text/text_key.hpp` | the editing keys |
+| `core/tools/text_tool.hpp` | the Text tool: pointer and keys |
+| `core/tools/text_session.hpp` | the open box: text, composing text, drawing, commit |
+| `core/tools/text_box.hpp`, `text_preview.hpp`, `text_overlay.hpp`, `text_tool_keys.hpp` | box geometry; the preview pixels; caret and handles; what each key does |
+| `state/tool_actions.hpp` | the half of `AppState` that drives tools and text entry |
+| `ui/platform/liteui_text_engine.hpp` | the port on `liteui_text::TextLayout` |
+| `ui/text_input.hpp` | keeps keys for an open text box |
+| `ui/panels/ribbon_text.hpp`, `ui/widgets/text_menus.hpp` | the Text tab; the font and size lists |
+
 ## IO
 
 ### `io/file_name.hpp`
