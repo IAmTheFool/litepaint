@@ -63,6 +63,29 @@ inline std::vector<Menu> makeAppMenus(AppState& state)
                             noDialog);
     file.items.emplace_back("Save", Key::S, ctrl, [&state] { saveCommand(state); }, noDialog);
     file.items.emplace_back("Save As...", Key::S, ctrlShift, [&state] { saveAsCommand(state); }, noDialog);
+    // The files opened or saved last (state/recent_files.hpp), newest first, numbered. Empty slots
+    // and the separator above them are not shown, so with no history the menu is as it was.
+    {
+        MenuItem above = MenuItem::sep();
+        above.visible = [&state] { return !state.recent.empty(); };
+        file.items.push_back(std::move(above));
+        for (std::size_t i = 0; i < RecentFiles::kMax; ++i)
+        {
+            MenuItem item("", Key::Unknown, KeyModifiers{},
+                          [&state, i]
+                          {
+                              if (i >= state.recent.size())
+                                  return;
+                              const std::string path = state.recent.paths()[i]; // a copy: opening moves the list
+                              state.closeOverlay(Overlay::Popup);
+                              openRecentGuarded(state, path);
+                          },
+                          noDialog);
+            item.labelFn = [&state, i] { return state.recent.label(i); };
+            item.visible = [&state, i] { return i < state.recent.size(); };
+            file.items.push_back(std::move(item));
+        }
+    }
     file.items.push_back(MenuItem::sep());
     file.items.emplace_back("Exit", Key::Unknown, KeyModifiers{},
                             []
@@ -129,6 +152,18 @@ inline std::vector<Menu> makeAppMenus(AppState& state)
     view.items.emplace_back("Zoom Out", Key::Minus, ctrl, [zoomBy] { zoomBy(1.0f / kButtonZoomStep); });
     view.items.emplace_back("Actual Size (100%)", Key::N1, ctrl, [&state] { state.viewport.zoomAboutCenter(1.0f); });
     view.items.emplace_back("Fit to Window", Key::N0, ctrl, [&state] { state.viewport.requestFit(); });
+    view.items.push_back(MenuItem::sep());
+    // The same switches as the ribbon's Show or hide group (state/view_options.hpp).
+    const auto showItem = [&](const char* label, Key key, ViewOption which)
+    {
+        view.items.emplace_back(label, key, key == Key::Unknown ? KeyModifiers{} : ctrl,
+                                [&state, which] { state.viewOptions.toggle(which); }, noOverlay,
+                                [&state, which] { return state.viewOptions.get(which); });
+    };
+    showItem("Rulers", Key::R, ViewOption::Rulers);
+    showItem("Gridlines", Key::G, ViewOption::Gridlines);
+    showItem("Status Bar", Key::Unknown, ViewOption::StatusBar);
+    showItem("Thumbnail", Key::Unknown, ViewOption::Thumbnail);
     view.items.push_back(MenuItem::sep());
     // Off: the wheel scrolls and Ctrl+wheel zooms, as in Paint.
     view.items.emplace_back("Wheel Zooms", Key::Unknown, KeyModifiers{}, [&state] { state.wheelZooms = !state.wheelZooms; },

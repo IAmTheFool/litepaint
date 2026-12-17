@@ -67,18 +67,21 @@ inline bool saveFileAsync(AppState& s, const std::string& path, JobDone onDone =
     const unsigned revision = snap.revision;
     const unsigned gen = s.generation();
     ImageCodec* codec = &s.ports.imageCodec();
+    const SaveSettings settings = s.saveSettings; // as they are now: a later change does not reach this save
     s.notice.set("Saving " + baseName(path) + "...");
     s.background.run(
         BackgroundState::Job::Saving,
-        [snap = std::move(snap), path, codec]
+        [snap = std::move(snap), path, codec, settings]
         {
             std::string error;
-            const bool ok = imagefile::save(snap.bitmap, path, *codec, error);
+            const bool ok = imagefile::save(snap.bitmap, path, *codec, settings, error);
             return SaveOutcome{ok, std::move(error)};
         },
         [&s, path, revision, gen, onDone = std::move(onDone)](workers::Outcome<SaveOutcome> r)
         {
             const bool ok = r && r->ok;
+            if (ok)
+                s.noteRecent(path); // the file exists, whichever document is open now
             if (!ok)
                 s.notice.set(AppState::couldNot("save", path, r ? r->error : std::string()));
             else if (gen != s.generation())
@@ -96,11 +99,11 @@ inline bool saveFileAsync(AppState& s, const std::string& path, JobDone onDone =
     return true;
 }
 
-// Ctrl+S: false, and nothing started, when the document has no path yet (the
-// caller asks where).
+// Ctrl+S: false, and nothing started, when the document has no path yet or its path is not a
+// file we write (the caller asks where).
 inline bool saveToCurrentAsync(AppState& s, JobDone onDone = {})
 {
-    return !s.currentPath.empty() && saveFileAsync(s, s.currentPath, std::move(onDone));
+    return s.hasSavePath() && saveFileAsync(s, s.currentPath, std::move(onDone));
 }
 
 inline bool openFileAsync(AppState& s, const std::string& path, JobDone onDone = {})
@@ -176,4 +179,21 @@ inline void openDroppedAsync(AppState& s, std::vector<std::string> paths)
 inline void openDroppedGuarded(AppState& s, const std::vector<std::string>& paths)
 {
     s.guard([&s, paths] { openDroppedAsync(s, paths); });
+}
+
+// An entry of the File menu's recent list: asks "Save changes?" first when there is unsaved
+// work, then opens the file. A file that cannot be opened (moved, deleted, damaged) is taken off
+// the list, and the notice says why; the open picture is left as it was.
+inline void openRecentGuarded(AppState& s, const std::string& path)
+{
+    s.guard(
+        [&s, path]
+        {
+            openFileAsync(s, path,
+                          [&s, path](JobResult result)
+                          {
+                              if (result == JobResult::Failed)
+                                  s.recent.remove(path);
+                          });
+        });
 }

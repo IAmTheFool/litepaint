@@ -10,10 +10,12 @@
 #include "ui/panels/enlarge_dialog.hpp"
 #include "ui/panels/resize_dialog.hpp"
 #include "ui/panels/properties_dialog.hpp"
+#include "ui/panels/save_options_dialog.hpp"
 #include "ui/panels/new_document_dialog.hpp"
 #include "ui/panels/info_bar.hpp"
 #include "ui/panels/popup_layer.hpp"
 #include "ui/panels/ribbon.hpp"
+#include "ui/panels/rulers.hpp"
 #include "ui/app_menus.hpp"
 #include "ui/widgets/menu_model.hpp"
 #include "ui/widgets/menubar.hpp"
@@ -26,7 +28,7 @@ public:
     RootView(AppState& state, DamagePoller& damage)
         : menus_(makeAppMenus(state))
         , menuState_(std::make_shared<MenuState>(menus_.size()))
-        , ribbon_(state, damage), info_(state, damage), canvas_(state, damage), popups_(state), editColors_(state, damage), newDialog_(state, damage), confirm_(state), enlarge_(state), resize_(state), properties_(state)
+        , ribbon_(state, damage), info_(state, damage), canvas_(state, damage), rulers_(state, damage), popups_(state), editColors_(state, damage), newDialog_(state, damage), confirm_(state), enlarge_(state), resize_(state), properties_(state), saveOptions_(state, damage)
     {
         root_.style.direction = FlexDirection::Column;
         root_.style.width = Size::full();
@@ -36,10 +38,13 @@ public:
         root_.addChild(makeTopBar("Paint", makeMenuHeaders(menus_, menuState_), [st = menuState_] { st->close(); }));
         root_.addChild(ribbon_.view());
 
-        // Under the ribbon: the canvas taking the rest.
+        // Under the ribbon: the horizontal ruler (the View tab's Rulers, hidden by default),
+        // then the vertical ruler and the canvas, which takes the rest.
+        root_.addChild(rulers_.top());
         body_.style.direction = FlexDirection::Row;
         body_.style.width = Size::full();
         body_.style.flexGrow = 1;
+        body_.addChild(rulers_.left());
         body_.addChild(canvas_.view());
         root_.addChild(body_);
 
@@ -51,7 +56,7 @@ public:
 
         // The overlays, last children: each paints and hit-tests above everything
         // before it. The popup layer (zIndex 120, its panels 121), Edit Colors
-        // (140), the New dialog (150), the "Save changes?" question (200).
+        // (140), the New dialog (150), the "Save changes?" question (200), the Save options (210).
         root_.addChild(popups_.view());
         root_.addChild(editColors_.view());
         root_.addChild(newDialog_.view());
@@ -59,6 +64,7 @@ public:
         root_.addChild(resize_.view());
         root_.addChild(properties_.view());
         root_.addChild(confirm_.view());
+        root_.addChild(saveOptions_.view()); // above the question (210): it can open over it
     }
     RootView(const RootView&) = delete;
     RootView& operator=(const RootView&) = delete;
@@ -73,6 +79,7 @@ private:
     Ribbon ribbon_;
     InfoBar info_;
     CanvasPanel canvas_;
+    Rulers rulers_;
     PopupLayer popups_;
     EditColorsDialog editColors_;
     NewDocumentDialog newDialog_;
@@ -80,6 +87,7 @@ private:
     EnlargeDialog enlarge_;
     ResizeDialog resize_;
     PropertiesDialog properties_;
+    SaveOptionsDialog saveOptions_;
     View body_;
     View root_;
 };

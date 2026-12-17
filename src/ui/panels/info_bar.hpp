@@ -13,12 +13,14 @@
 // results) or else the title; then, in fixed-width fields so nothing jitters, the
 // pointer position, the selection size (only while something is selected), the
 // picture size, and the zoom: a percentage and a slider. All of it is read live
-// from AppState.
+// from AppState. The View tab can hide the whole bar.
 class InfoBar
 {
 public:
     InfoBar(AppState& state, DamagePoller& damage) : bar_(makeBar(28))
     {
+        // The View tab's Status bar switch; a hidden bar gives its height back to the canvas.
+        bar_.style.display = [&state] { return state.viewOptions.statusBar() ? Display::Flex : Display::None; };
         bar_.addChild(makeText(
             [&state]
             {

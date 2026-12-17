@@ -49,23 +49,23 @@ Every header sits under `src/`, which is the include root, so a header is always
 |---|---|
 | `src/` | `main.cpp`, `liteui_impl.cpp` |
 | `app/` | `app.hpp` |
-| `state/` | `app_state.hpp`, `image_commands.hpp`, `document_session.hpp`, `tool_state.hpp`, `ui_state.hpp`, `overlays.hpp`, `popup_state.hpp`, `pending_action.hpp`, `status_text.hpp`, `background_state.hpp`, `file_jobs.hpp`, `ports.hpp` |
+| `state/` | `app_state.hpp`, `image_commands.hpp`, `document_session.hpp`, `tool_state.hpp`, `ui_state.hpp`, `overlays.hpp`, `popup_state.hpp`, `pending_action.hpp`, `status_text.hpp`, `background_state.hpp`, `file_jobs.hpp`, `save_commands.hpp`, `recent_files.hpp`, `ports.hpp` |
 | `workers/` | `worker_pool.hpp` |
 | `core/color/` | `rgba.hpp`, `hsv.hpp`, `color_picker.hpp`, `recent_colors.hpp`, `color_state.hpp`, `hsl.hpp`, `palette.hpp`, `color_editor.hpp` |
 | `core/geometry/` | `point.hpp`, `smoothing.hpp` |
 | `core/document/` | `history.hpp`, `changed_region.hpp`, `artwork.hpp`, `page_size.hpp`, `page_transform.hpp` (see the section list below for the rest) |
-| `core/viewport/` | `view_geometry.hpp`, `view_geometry.cpp`, `viewport.hpp`, `viewport.cpp`, `viewport_drag.cpp`, `wheel_mapping.hpp`, `zoom_slider.hpp` |
-| `core/image/` | `raster_image.hpp`, `image_codec.hpp` |
+| `core/viewport/` | `view_geometry.hpp`, `view_geometry.cpp`, `viewport.hpp`, `viewport.cpp`, `viewport_drag.cpp`, `wheel_mapping.hpp`, `zoom_slider.hpp`, `ruler_ticks.hpp`, `grid.hpp`, `navigator.hpp` |
+| `core/image/` | `raster_image.hpp`, `image_codec.hpp`, `image_color.hpp`, `bmp_format.hpp`, `bmp_decode.hpp`, `bmp_encode.hpp`, `gif_lzw.hpp`, `gif_quantize.hpp`, `gif_encode.hpp`, `gif_decode.hpp`, `tiff_format.hpp`, `tiff_encode.hpp`, `tiff_decode.hpp`, `builtin_formats_codec.hpp`, `save_settings.hpp` |
 | `core/clipboard/` | `clipboard_port.hpp` |
 | `core/brush/` | `brush.hpp` |
 | `core/notice/` | `notice.hpp` |
 | `core/shapes/` | `shape_kind.hpp`, `shape_paths.hpp`, `shape_catalog.hpp` |
 | `core/tools/` | `pointer.hpp`, `overlay.hpp`, `tool.hpp`, `freehand_tool.hpp`, `pen_tool.hpp`, `eraser_tool.hpp`, `hand_tool.hpp`, `shape_geometry.hpp`, `shape_tool.hpp`, `line_tool.hpp`, `box_shape_tool.hpp`, `box_shape_paint.hpp`, `box_handles.hpp`, `shape_style.hpp`, `staged_edit.hpp`, `curve_tool.hpp`, `polygon_tool.hpp`, `tool_registry.hpp`, `tool_set.hpp` |
-| `io/` | `file_name.hpp`, `text_numbers.hpp`, `atomic_file.hpp`, `image_file.hpp`, `litepaint_import.hpp` |
+| `io/` | `file_name.hpp`, `text_numbers.hpp`, `atomic_file.hpp`, `image_file.hpp`, `file_types.hpp`, `recent_files_file.hpp`, `litepaint_import.hpp` |
 | `ui/` | `color_convert.hpp`, `damage_poller.hpp`, `root_view.hpp`, `window_bindings.hpp`, `file_commands.hpp`, `save_flow.hpp`, `app_menus.hpp` |
 | `ui/platform/` | `liteui_image_codec.hpp`, `liteui_clipboard.hpp` |
 | `ui/widgets/` | `bar.hpp`, `button.hpp`, `swatch.hpp`, `custom_swatch.hpp`, `icon_button.hpp`, `tool_icons.hpp`, `tool_icon_table.hpp`, `slider.hpp`, `color_picker_paint.hpp`, `color_grid.hpp`, `spectrum_views.hpp`, `number_field.hpp`, `brush_preview.hpp`, `tab_bar.hpp`, `group_box.hpp`, `toggle_button.hpp`, `labeled_icon_button.hpp`, `dropdown_button.hpp`, `gallery_grid.hpp`, `popup_panel.hpp`, `size_row.hpp`, `context_menu_panel.hpp`, `topbar.hpp`, `menu_model.hpp`, `menubar.hpp` |
-| `ui/panels/` | `ribbon.hpp`, `ribbon_image.hpp`, `ribbon_tools.hpp`, `ribbon_colors.hpp`, `ribbon_view.hpp`, `info_bar.hpp`, `popup_layer.hpp`, `edit_colors_dialog.hpp`, `page_geometry.hpp`, `canvas_damage.hpp`, `canvas_paint.hpp`, `canvas_gesture.hpp`, `canvas_view_input.hpp`, `canvas_drop.hpp`, `canvas_panel.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp`, `page_texture.hpp` |
+| `ui/panels/` | `ribbon.hpp`, `ribbon_image.hpp`, `ribbon_tools.hpp`, `ribbon_colors.hpp`, `ribbon_view.hpp`, `rulers.hpp`, `canvas_view_aids.hpp`, `info_bar.hpp`, `popup_layer.hpp`, `edit_colors_dialog.hpp`, `page_geometry.hpp`, `canvas_damage.hpp`, `canvas_paint.hpp`, `canvas_gesture.hpp`, `canvas_view_input.hpp`, `canvas_drop.hpp`, `canvas_panel.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp`, `page_texture.hpp` |
 | `tests/` | `litepainttests.cpp` with `cases/*.inc` (see [testing.md](testing.md)) |
 | `docs/` | `architecture.md`, `headers.md`, `testing.md`, `plan.md`, `decisions.md`, `manual-tests.md`, `file-format.md`, `known-issues.md` |
 | project root | `CMakeLists.txt`, `CMakePresets.json` |
@@ -192,9 +192,9 @@ The guarded drop is no longer a member: it is `openDroppedGuarded(state, paths)`
 - Details: empty list: notice `Drop a picture file, not text`. Otherwise it tries the paths in order with `openFile` and stops at the first that loads (that file's `Opened <n>` notice stays; earlier failures' notices are overwritten). If none loads and there was more than one path, the notice becomes `None of the N dropped files could be opened`; with exactly one path, that file's own `Could not open <n>: <reason>` notice stays.
 
 ### `state/document_session.hpp`
-The document being edited and where it lives on disk: the picture, its name and path, and whether it has unsaved changes. It knows nothing about the view or about messages to the user.
+The document being edited and where it lives on disk: the picture, its name and path, and whether it has unsaved changes. It knows nothing about the view or about messages to the user. `saveTo(path, codec, error, settings = {})` writes with the JPEG quality and BMP type of `settings` (AppState passes `saveSettings`). **`hasSavePath()`** is whether `currentPath` is a file we write (`imagefile::canSaveTo`): Ctrl+S saves over it only then. An old `.litepaint` file, or a picture opened from a name like `photo.dat`, has a path but not a savable one, so Save goes to Save As instead of writing a picture into a file of another kind.
 
-**Depends on:** `core/document/artwork.hpp`, `core/image/image_codec.hpp`, `io/file_name.hpp`, `io/image_file.hpp`; std: `<new>`, `<string>`. No UI. **Test:** `cases/state.inc`, `cases/app_state.inc`.
+**Depends on:** `core/document/artwork.hpp`, `core/image/image_codec.hpp`, `core/image/save_settings.hpp`, `io/file_name.hpp`, `io/image_file.hpp`; std: `<new>`, `<string>`. No UI. **Test:** `cases/state.inc`, `cases/app_state.inc`.
 
 **Types**
 
@@ -246,7 +246,7 @@ What the user draws with.
 **`Tool& currentTool()`**: `tools.get(activeTool)`. Select a tool through `AppState::selectTool`, not by assigning `activeTool`: it runs the lifecycle hooks.
 
 ### `state/ui_state.hpp`
-State that only matters to what is on screen. None of it is part of the document.
+State that only matters to what is on screen. None of it is part of the document. It also holds what the file commands remember: **`saveSettings`** (the JPEG quality and BMP type of the last Save As, reused by every save, so Ctrl+S never asks), **`pendingSave`** (a Save As whose name was picked and that waits for the Save options: path, kind, the draft settings, and `onDone`; `cancelPendingSave()` drops it and closes the dialog) and **`recent`** (the File menu's list, `state/recent_files.hpp`).
 
 **Depends on:** `core/notice/notice.hpp`, `state/overlays.hpp`. No UI. **Test:** `cases/state.inc`, `cases/overlays.inc`, `cases/app_state.inc`, `cases/hsv.inc`.
 
@@ -274,6 +274,8 @@ Protected member: `overlays_` (an `Overlays`; `AppState` also writes `ConfirmSav
 Which popups and dialogs are open. Several can be open at once (the "Save changes?" question comes up over an open New dialog when the window is closed), so this is a set with a fixed priority, not a single value.
 
 **Depends on:** std: `<array>`, `<cstddef>`, `<cstdint>`, `<optional>`. No UI. **Test:** `cases/overlays.inc`, `cases/state.inc`.
+
+**`SaveOptions`** is the eighth and last overlay (`kOverlayCount` = 8): the JPEG quality / BMP type dialog. It is last so it is shown over `ConfirmSave`, because the "Save changes?" question can be what asked for the save; Escape closes it and leaves the question. It counts as a dialog (`dialogOpen()`), so the file shortcuts wait while it is up.
 
 **Types**
 
@@ -344,15 +346,22 @@ What the status bar says about the state. Presentation, so it lives beside `AppS
 
 `class Ports` (a member of `AppState`, `state.ports`; not copyable): the platform services as interfaces, `imageCodec()` (an `ImageCodec&`, see [Core: ports](#core-ports-image-codec-and-clipboard)) and `clipboard()` (a `ClipboardPort&`). It starts holding a `NullImageCodec` and a `NullClipboard` of its own, so a caller never checks for a missing port. `useImageCodec(ptr)` and `useClipboard(ptr)` install an implementation (the installed object must outlive every use; `App` declares them before the state); `nullptr` puts the null object back. **Depends on:** `core/image/image_codec.hpp`, `core/clipboard/clipboard_port.hpp`. No UI. **Test:** `cases/ports.inc`.
 
+### `state/recent_files.hpp`
+`class RecentFiles` (`UiState::recent`): the files opened or saved last, newest first, at most `kMax` (10). `add(path)` moves a path to the top (a repeat is not listed twice; empty paths are ignored), `remove(path)`, `clear()`, `load(paths)` (cleans what the file held; does not call `onChange`), `paths()`, `size()`, `revision()` (changes only when the list does), and `onChange(paths)` (called after a change that came from the user's actions: App writes the config file there). `label(i)` is the menu text, "1  name.png" (the file name only, a long one cut in the middle by `shorten` so the extension stays visible, never inside a UTF-8 character). AppState adds a file after a successful open or save. No liteui, no disk. **Test:** `cases/recent_files.inc` (`[recent]`).
+
+### `state/save_commands.hpp`
+Save As after the file name was picked, as free functions over `AppState` (no liteui, so the whole flow is tested; with no worker pool the write runs before they return). **`bool beginSave(state, path, onDone = {})`**: a PNG, GIF or TIFF name is saved at once (`saveFileAsync`); a JPEG or BMP name stores `AppState::pendingSave` (path, kind, the last answer as the draft, `onDone`) and opens `Overlay::SaveOptions`. False only when another file job is running. **`bool confirmSaveOptions(state, chosen)`**: closes the dialog, remembers the answer in `AppState::saveSettings` (quality clamped to 1 to 100, BMP type to one of the four) and saves; `onDone` runs when the file is written, so a "Save changes?" question that asked for the save goes on. **`void cancelSaveOptions(state)`**: nothing is written, `onDone` is not called, the question stays. Escape and a new `guard` request do the same. **Test:** `cases/save_as.inc` (`[saveas][flow]`).
+
 ### `state/file_jobs.hpp`
 
 Free functions over `AppState` (the document operations with the slow part on a worker; see rule 18). `JobDone = std::function<void(JobResult)>`.
 
 - `bool saveFileAsync(state, path, onDone = {})`: refuses (false, notice "Still saving..." or "Still opening...", `onDone` not called) while a job runs. Otherwise takes `artwork.snapshot()`, notes the generation, sets the notice "Saving X...", and writes on the worker. The completion: on failure "Could not save X: reason"; if the document was replaced meanwhile, "Saved X" and nothing else; otherwise `markSavedAt(snapshot revision)`, sets path and title, "Saved X". Then `onDone(Ok or Failed)`.
-- `bool saveToCurrentAsync(state, onDone = {})`: false when there is no path yet.
+- `bool saveToCurrentAsync(state, onDone = {})`: false when `hasSavePath()` is false: no path yet, or a path that is not a file we write (an old `.litepaint`). The caller then asks where.
 - `bool openFileAsync(state, path, onDone = {})`: reads and decodes on the worker (`imagefile::open`, through the codec port). The completion replaces the document (`adoptLoaded`, re-sync the view, "Opened X") only if the generation and the artwork's revision are those from the start; otherwise "Did not open X: the document changed while it loaded" and `Discarded`; a bad file is `Failed` ("Could not open X: reason").
 - `void openDroppedAsync(state, paths)`: like `AppState::openDropped`: empty list gives the "not text" notice; tries the files in turn, a failure goes to the next, a discard stops, and all failing gives "None of the N dropped files could be opened".
 - `void openDroppedGuarded(state, paths)`: `guard` + `openDroppedAsync`. What the canvas and the window use for a drop.
+- `void openRecentGuarded(state, path)`: a File menu recent entry. `guard` (asks "Save changes?" first), then `openFileAsync`; a file that cannot be opened (moved, deleted, damaged) is taken off the recent list and the notice says why. `saveFileAsync` now writes with `state.saveSettings` as they are when it starts, and a file that was written is added to `state.recent`, whichever document is open by then.
 
 ## Workers
 
@@ -660,6 +669,15 @@ The arithmetic behind the scrollbars and the page's place in the view, with no s
 - Inputs: the track length, the content length along it, the current scroll (0..`maxScroll`) and the largest scroll.
 - Returns: the thumb: `len` is `track^2 / content`, but never shorter than `kMinThumbLen` and never longer than the track; `pos` runs from 0 to `track - len` as the scroll goes from 0 to `maxScroll` (0 when `maxScroll` is 0, so there is nothing to scroll).
 
+### `core/viewport/ruler_ticks.hpp`
+Where the ticks of the View tab's pixel rulers go. **`RulerScale rulerScale(float k)`**: for `k` logical units per document pixel, the smallest step of 1, 2, 5, 10, 20, 50, ... that keeps `kRulerLabelGap` (64) units between two labels (`major`), with `minor` a tenth of it (every pixel for steps 1, 2, 5) and a taller `mid` tick at the half from a step of 10 up. **`std::vector<RulerTick> rulerTicks(float origin, float k, float length)`**: the ticks inside 0..`length` for a ruler whose pixel 0 is at `origin`, in increasing order, each with its position, its pixel value (negative left of the page) and its level (`Minor`, `Mid`, `Major`; only majors are labelled). A `k`, `origin` or `length` that is not a finite positive size gives no ticks, and at most `kMaxRulerTicks` are made. Pure. No UI. **Test:** `cases/view_aids.inc` (`[ruler]`).
+
+### `core/viewport/grid.hpp`
+The pixel grid of the View tab's Gridlines. `gridVisible(zoom)`: true from 400% (`kGridMinZoom`), like Paint. **`GridSpan gridSpan(origin, k, visLo, visHi, docLen)`**: the first and last pixel boundary (0 to `docLen`) whose place on screen falls inside the visible range; empty (`first > last`) when none, and safe for a huge or tiny `k`. Pure. No UI. **Test:** `cases/view_aids.inc` (`[grid]`).
+
+### `core/viewport/navigator.hpp`
+The thumbnail panel of the View tab. **`NavigatorLayout navigatorLayout(docW, docH, availW, availH)`**: the panel in the bottom right corner of the visible canvas (10 units from the edges), the picture shrunk into a 160 x 120 box and never enlarged, `shown` false when the canvas is too small. The layout answers `contains(x, y)`, `toDoc(x, y)` (the document point a position means, held inside the picture so a drag that leaves the panel means the nearest edge) and `toCanvas(DocBox)` (for the frame of the visible part). `DocBox` is a box of document units. Pure. No UI. **Test:** `cases/view_aids.inc` (`[navigator]`).
+
 ### `core/viewport/zoom_steps.hpp`
 The zoom levels the Magnifier steps through, like Paint's: `kMagnifierSteps` (12.5% to 3200%, as `zoom`, 1.0 = 100%) and **`float nextMagnifierZoom(float zoom, bool zoomIn)`**: the smallest step clearly above `zoom` going in, the largest clearly below it going out ("clearly" is 0.5%, so a zoom that is a step to within rounding moves on), the end step at either end. Pure. **Depends on:** `core/viewport/viewport.hpp`. No UI. **Test:** `cases/basic_tools.inc` (`[magnifier]`).
 
@@ -667,7 +685,7 @@ The zoom levels the Magnifier steps through, like Paint's: `kMagnifierSteps` (12
 `wheelAction(ctrl, shift, wheelZooms)` returns `WheelAction::Zoom`, `ScrollY` or `ScrollX`. Default: wheel scrolls, Shift sideways, Ctrl zooms; with `wheelZooms` Ctrl swaps the two. **Test:** `cases/wheel.inc`.
 
 ### `core/viewport/viewport.hpp`
-Zoom, scrolling and scrollbar math for a page shown in a canvas. Pure arithmetic: no liteui, so it is unit-tested without a window. The header declares the class with its accessors, `toDoc` and the scrollbar thumbs; the rest is defined in two `.cpp` files split by responsibility: `viewport.cpp` (zoom, fit, `setViewSize`, `setDpr`, `clampScroll`) and `viewport_drag.cpp` (`pressScrollbar`, `beginPan`, `dragTo`). The code is the same as when it was all inline; the split only keeps each file well under the 300-line limit. The canvas panel feeds it three things (its size, the display scale, pointer positions) and reads back the geometry to paint.
+Zoom, scrolling and scrollbar math for a page shown in a canvas. Pure arithmetic: no liteui, so it is unit-tested without a window. The header declares the class with its accessors, `toDoc` and the scrollbar thumbs; the rest is defined in two `.cpp` files split by responsibility: `viewport.cpp` (zoom, fit, `setViewSize`, `setDpr`, `clampScroll`) and `viewport_drag.cpp` (`pressScrollbar`, `beginPan`, `dragTo`, and the thumbnail's `pressNavigator` and `centerOn`). `visibleDocBox()` and `navigator()` (inline) give the part of the page the canvas shows and where the thumbnail sits; a press in the thumbnail starts a `ViewDrag::Navigator` drag that keeps centering the view on the point under the pointer, and ends by itself if the window shrinks until the panel no longer fits. The code is the same as when it was all inline; the split only keeps each file well under the 300-line limit. The canvas panel feeds it three things (its size, the display scale, pointer positions) and reads back the geometry to paint.
 
 **Units.** `zoom` is device pixels per document unit (1.0 is pixel-exact on any display, and the toolbar's "100%"). `dpr` is device pixels per logical unit, reported by the canvas on paint. `pxScale() = zoom / dpr` is logical units per document unit. `scrollX/Y` are the top-left of the visible part in zoomed-content logical units.
 
@@ -852,8 +870,47 @@ A short message (open/save results) that disappears by itself. It has no timer a
 ### `core/image/raster_image.hpp`
 `struct RasterImage { int width; int height; std::vector<uint8_t> rgba; }`: a picture at the edge of a port: RGBA8, straight alpha, rows top to bottom, no padding. `valid()` is true when both sizes are positive and `rgba.size()` is exactly `width * height * 4`. `Bitmap` is the document's own store; this is only the exchange shape. **Depends on:** `<cstdint>`, `<vector>`. No UI. **Test:** `cases/ports.inc`.
 
+### `core/image/image_color.hpp`
+`imgcolor::Rgb` (r, g, b bytes) and `imgcolor::overWhite(c, a)` (a channel with alpha laid over the white page, D5), shared by the picture formats. `bmp::Rgb` and `bmp::overWhite` are aliases of them. No dependencies.
+
+### `core/image/bmp_format.hpp`
+What the BMP reader and writer share, in `namespace bmp`: `kMaxPixels` (2^26, 8192 x 8192: a header that claims more is refused before anything is allocated), `enum class Depth { Mono1, Color4, Color8, True24 }`, `looksLikeBmp(bytes)` (starts with `BM`), the little-endian helpers `le16`, `le32`, `put16`, `put32`, `rowStride(width, bpp)` (bytes per row, padded to 4) and the fixed palettes: `kWindows16` with `nearestWindows16(r, g, b)` (16 colors, nearest by squared distance), and the 256-color 3-3-2 cube `rgb332Entry(i)` / `rgb332Index(r, g, b)` (rounded, so white and black stay exact). `overWhite(c, a)` lays a channel with alpha over the white page. Pure. **Test:** `cases/bmp.inc`.
+
+### `core/image/bmp_encode.hpp`
+**`bool bmp::encode(const RasterImage&, Depth, std::vector<uint8_t>& out, std::string& error)`**: writes a BMP like Paint's save types: monochrome (luminance 128 and up is white), 16 colors, 256 colors (the 3-3-2 cube) and 24 bits. Plain 40-byte header, no compression, rows bottom to top, padded to 4. The palettes are fixed and nothing is dithered, so the bytes are a function of the picture. Transparent pixels go over white. False with a reason (and `out` untouched) for an empty picture or a file past 4 GB. **Test:** `cases/bmp.inc`.
+
+### `core/image/bmp_decode.hpp`
+**`std::optional<RasterImage> bmp::decode(std::span<const uint8_t>, std::string& error)`**: reads 1, 4 and 8 bits with a palette, 16, 24 and 32 bits, bottom-up and top-down, the old 12-byte header and the 40, 52, 56, 108 and 124-byte ones, and the bit-field masks of 16 and 32-bit files (5-5-5 by default). Refused with a reason: RLE and embedded JPEG/PNG compression, other depths, bad masks, a palette index past the palette, and any file that does not hold every byte its header promises. **All or nothing**: the headers are checked and the whole pixel area is proven to be in the file before memory is made, so a lying header cannot ask for more than the file and `kMaxPixels` allow, and nothing reads past the input. Alpha only when an alpha mask is given (the fourth byte of a plain 32-bit file is padding), and an alpha that is zero everywhere is taken as opaque. **Test:** `cases/bmp.inc` (`[bmp][robust]`: every shorter file, thousands of corrupted ones, hostile headers).
+
+### `core/image/gif_lzw.hpp`
+`namespace gif`, the LZW coding inside a GIF. **`std::vector<uint8_t> lzwEncode(span<const uint8_t> pixels, int minSize)`**: the LZW bytes (not yet cut into sub-blocks) for palette indices below `1 << minSize` (2 to 8): clear code, variable-width codes of `minSize + 1` up to 12 bits packed least significant bit first, a table reset when it fills, end code. Deterministic, and for the GIF89a specification's own sample it makes the very bytes the specification lists. **`bool lzwDecode(span<const uint8_t> data, int minSize, size_t total, vector<uint8_t>& out, string& error)`**: exactly `total` indices, or false with a reason and `out` empty: a first code that is not an index, a code past the next free one, a bad code size, data that ends early. A missing end code is accepted once `total` pixels are made, and pixels past `total` are ignored. **Bombs:** a code makes at most 4096 pixels, so `total` above `(data bits / (minSize + 1) + 1) * 4096` is refused as cut off **before anything is allocated**. The header comment states the code-width rule (the writer widens when the entry it just added is the first that no longer fits; the reader a code later, when its next free index reaches the limit; and the writer applies the reader's test once more before the end code). Pure. **Test:** `cases/gif.inc` (`[gif][lzw]`).
+
+### `core/image/gif_quantize.hpp`
+**`gif::Quantized quantize(const RasterImage&, int maxColors = 256)`** (`palette` of 1 to `maxColors` colours, `indices` one per pixel): a picture with no more colours than that gets exactly its own colours (in order of first appearance); otherwise median cut: the colours counted in 32768 bins (5 bits a channel), the box with most pixels split along its widest channel at the middle of its pixels until there are `maxColors` boxes (or no box has two bins), each box one colour (the average of its pixels). No dithering (D15). Transparent pixels go over white first. Deterministic. Measured: a 256 x 256 gradient has a mean error of 3.6 and a worst of 8 per channel. Pure. **Test:** `cases/gif.inc` (`[gif][quantize]`).
+
+### `core/image/gif_encode.hpp`
+**`bool gif::encode(const RasterImage&, std::vector<uint8_t>& out, std::string& error)`**: one frame, GIF89a, a global colour table of 2 to 256 entries (a power of two, padded with black), the picture as one frame over the whole screen with no transparency and no interlacing, data in sub-blocks of 255 bytes, trailer. False with a reason (and `out` untouched) for an empty picture or one over 65535 pixels a side. 8192 x 8192 takes about 1 s. **Test:** `cases/gif.inc` (`[gif]`).
+
+### `core/image/gif_decode.hpp`
+**`std::optional<RasterImage> gif::decode(std::span<const uint8_t>, std::string& error)`**: the **first picture** of a GIF87a or GIF89a, with a global or local colour table, interlaced or not, and its transparent colour (alpha 0; everything the frame does not cover is alpha 0 too, and opening paints that over the white page). Extensions are skipped, later frames are ignored. The result is the logical screen's size, or larger if the frame reaches past it. **All or nothing:** the picture data must be complete and valid, every index must be in the palette, and the pixel limit (`bmp::kMaxPixels`) and the LZW bomb check come before any big allocation. A file without the trailer after a complete picture is accepted. 8192 x 8192 takes about 0.4 s. **Test:** `cases/gif.inc` (`[gif][robust]`: every shorter file, thousands of corrupted ones, hostile headers).
+
+### `core/image/tiff_format.hpp`
+`namespace tiff`: what the reader and writer share. `looksLikeTiff(bytes)` (`II*\0` or `MM\0*`, and the BigTIFF versions, so they can be named and refused), the tag numbers we use (`enum Tag`), `struct Reader` (16 and 32-bit numbers in the file's byte order; the caller has checked the bounds), and the directory: **`readIfd(reader, ifdAt, entries)`** reads the entries of one image file directory (false when the directory does not fit in the file) and **keeps out any entry whose values are not inside the file**, so a later lookup cannot read them; `find(entries, tag)`; **`values(reader, entry, out)`** reads a byte, short or long entry's numbers (false for other types). Nothing is allocated from what an entry claims before its bytes are proven to be in the file. Pure. **Test:** `cases/tiff.inc`.
+
+### `core/image/tiff_encode.hpp`
+**`bool tiff::encode(const RasterImage&, std::vector<uint8_t>& out, std::string& error)`**: baseline TIFF, little-endian, uncompressed **24-bit RGB**, one IFD of 12 entries in tag order (width, length, bits per sample, compression, photometric, strip offsets, samples per pixel, rows per strip, strip byte counts, the two resolutions at 72 dpi, resolution unit), the pixels in strips of about 64 KB (at least one row), data on a word boundary. Transparent pixels go over white (D5). False with a reason (and `out` untouched) for an empty picture or a file past 4 GB. 8192 x 8192 (a 201 MB file) takes about 0.3 s. **Test:** `cases/tiff.inc` (`[tiff]`).
+
+### `core/image/tiff_decode.hpp`
+**`std::optional<RasterImage> tiff::decode(std::span<const uint8_t>, std::string& error)`**: the first IFD of a baseline, **uncompressed** TIFF in either byte order. Reads RGB (8 or 16 bits a sample, the high byte kept), grey (1, 2, 4, 8, 16 bits; black-is-zero or white-is-zero), palette (1, 2, 4, 8 bits with the colour map), an **alpha channel** when ExtraSamples says so (associated alpha is undone, so the result is straight alpha), strips of any height in any order in the file, and **Orientation 1 to 8** (5 to 8 turn the picture). Refused, each with its own message: compression, tiles, separate colour planes, BigTIFF, CMYK / YCbCr / Lab, signed and floating-point samples, FillOrder 2, samples of different sizes, a missing or wrong colour map. **All or nothing:** every strip is proven to be inside the file before any pixel memory is made, and no table is sized from the header, so a header cannot ask for more than the file holds (uncompressed data cannot be a decompression bomb: what it claims must be there) and the pixel limit (`bmp::kMaxPixels`) allows. 8192 x 8192 takes about 0.7 s. **Test:** `cases/tiff.inc` (`[tiff][robust]`: every shorter file, thousands of corrupted ones, hostile directories).
+
+### `core/image/builtin_formats_codec.hpp`
+`class BuiltinFormatsCodec : ImageCodec`, built on another codec (`explicit BuiltinFormatsCodec(const ImageCodec& base)`; `base` must outlive it): the formats LitePaint reads and writes itself, in front of the platform's PNG/JPEG codec. `decode` sends a file that starts with `BM` to `bmp::decode`, one that starts with `GIF87a` or `GIF89a` to `gif::decode`, a TIFF (either byte order) to `tiff::decode` and everything else to `base`; `encode` writes the four BMP formats, Gif and Tiff itself and passes Png and Jpeg (with the quality) to `base`. `App` installs it over `LiteuiImageCodec`. **Test:** `cases/bmp.inc` (`[bmp][codec]`) `cases/gif.inc` (`[gif][codec]`) and `cases/tiff.inc` (`[tiff][codec]`), with the fake codec as `base`.
+
+### `core/image/save_settings.hpp`
+`struct SaveSettings`: how a picture is written when the file name alone does not say. `jpegQuality` (default 90) and `bmpFormat` (default `Bmp24`; one of the four BMP types). `quality()` is always 1 to 100 whatever was stored, `bmp()` always a BMP format, `resolve(formatByName)` gives a BMP name the chosen type and leaves every other format alone. `bmpTypeName(format)` ("24-bit", "256 colors", "16 colors", "Monochrome") and the quality slider's mapping `qualityToSlider` / `sliderToQuality` (exact round trip for 1 to 100; any float, NaN included, gives a valid quality). Remembered for the session in `UiState::saveSettings`. Pure. **Test:** `cases/save_as.inc` (`[saveas][settings]`).
+
 ### `core/image/image_codec.hpp`
-`enum class ImageFormat { Png, Jpeg }` and `class ImageCodec`, the port for file bytes <-> picture. Bytes, not paths: `io/` reads and writes the file, the codec converts.
+`enum class ImageFormat { Png, Jpeg, Bmp1, Bmp4, Bmp8, Bmp24, Gif, Tiff }` (the four BMP values are Paint's Save As depths; `isBmp(format)`) and `class ImageCodec`, the port for file bytes <-> picture. Bytes, not paths: `io/` reads and writes the file, the codec converts.
 - `std::optional<RasterImage> decode(std::span<const uint8_t> bytes, std::string& error) const`: the format comes from the bytes, never a file name. `nullopt` plus a reason in `error` on failure; `error` cleared on success.
 - `bool encode(const RasterImage&, ImageFormat, int jpegQuality, std::vector<uint8_t>& out, std::string& error) const`: replaces `out`; `jpegQuality` (1 to 100) is used for Jpeg only; false plus a reason on failure, `out` untouched.
 
@@ -1089,14 +1146,20 @@ One instance of every tool, made from the rows of `kToolInfos`, so a tool's stat
 ### `io/atomic_file.hpp`
 `namespace fileio`: writing a file so that a failed or interrupted save never leaves a half-written file where the old one was. `writeAtomically(path, writeTo)` writes to `<path>.tmp` through `writeTo(std::ostream&)` and renames it over `path` only when everything was written; false (and the `.tmp` removed, the old file untouched) otherwise. `writeBytesAtomically(path, bytes)`. **Depends on:** std only. **Test:** `cases/image_file.inc`.
 
+### `io/file_types.hpp`
+The file types the Open and Save dialogs list, as plain `FileType { name, pattern }`: `saveFileTypes()` (the "Save as type" list: PNG, JPEG, Bitmap, GIF, TIFF; the first is the default), `openFileTypes()` ("All pictures" first, then each type, then "Old LitePaint files"), and `kDefaultSaveExtension` ("png"). `ui/save_flow.hpp` turns them into the picker's filters. A test checks them against what `imagefile` really reads and writes, so a new format cannot be added without being listed. Pure. **Test:** `cases/save_as.inc` (`[saveas][filetypes]`).
+
+### `io/recent_files_file.hpp`
+`namespace recentfile`: the recent-files list on disk. `serialize(paths)` / `parse(text)`: a header line `LITEPAINT-RECENT 1` and one path a line; reading is forgiving (LF or CRLF, blank lines, over-long lines and NULs skipped, no header means no list, never more than `kMaxEntries` = 10) and writing leaves out what a line cannot hold. `configFile(env)` (the only place the environment is read: its default overload calls `std::getenv` once from the `App` constructor, before any worker thread exists, under one justified `NOLINTNEXTLINE(concurrency-mt-unsafe)`): `%APPDATA%\LitePaint\recent.txt`, else `$XDG_CONFIG_HOME/litepaint/recent.txt`, else `~/.config/litepaint/recent.txt`, else nothing (the environment is passed in so it is tested; `configFile()` uses `getenv`). `load(file)`: the list, or an empty one when the file is missing, unreadable, over 1 MB or damaged. `save(file, paths)`: makes the folder, writes atomically; false on failure (callers ignore it: the list is only a convenience). **Test:** `cases/recent_files.inc` (`[recent][file]`).
+
 ### `io/image_file.hpp`
-Opening and saving the picture as a file. The bytes of a PNG or JPEG are made and read by the `ImageCodec` port; this file reads and writes the file around them. Pure (no globals), so it runs on a worker thread. **Depends on:** `core/document/artwork.hpp`, `core/image/image_codec.hpp`, `core/raster/bitmap.hpp`, `core/raster/blend.hpp`, `io/atomic_file.hpp`, `io/litepaint_import.hpp`; std. **Test:** `cases/image_file.inc`.
+Opening and saving the picture as a file. The bytes of a PNG, JPEG, BMP, GIF or TIFF are made and read by the `ImageCodec` port; `formatForPath` picks Jpeg for `.jpg`/`.jpeg`, Bmp24 for `.bmp`/`.dib`, Gif for `.gif`, Tiff for `.tif`/`.tiff` and Png for the rest; this file reads and writes the file around them. Pure (no globals), so it runs on a worker thread. **Depends on:** `core/document/artwork.hpp`, `core/image/image_codec.hpp`, `core/raster/bitmap.hpp`, `core/raster/blend.hpp`, `io/atomic_file.hpp`, `io/litepaint_import.hpp`; std. **Test:** `cases/image_file.inc`.
 
 `namespace imagefile`: `kJpegQuality` = 90; `kMaxFileBytes` = 1 GiB (a mistaken pick of a huge file is refused); `formatForPath(path)` (`Jpeg` for `.jpg` / `.jpeg` in any case, `Png` for everything else).
 
 **`std::optional<Bitmap> open(path, codec, error)`**: reads the file; if its bytes begin with `LITEPAINT` it is an old drawing (parsed and rasterized, the codec is not asked), otherwise the codec decodes it. Refused, with the reason in `error`: unreadable (`The file cannot be read`), over 1 GiB, not a picture (the codec's reason, or `Not a picture LitePaint can open`), a damaged old file (`Not a valid LitePaint file`), or bigger than 8192 on a side. Transparent and translucent pixels are painted over the white page (Decision D5).
 
-**`bool save(bitmap, path, codec, error)`**: encodes (PNG or JPEG by the name) and writes atomically. False, with `error` (`The file cannot be written`, or the encoder's reason), and the old file intact.
+**`bool save(bitmap, path, codec, settings, error)`**: encodes in the format the name says, with `settings.resolve(...)` (a BMP name takes the chosen type) and `settings.quality()` (always 1 to 100), and writes atomically. The overload without `settings` uses the defaults. **`canSaveTo(path)`**: the name ends in an extension of a format we write (`.png .jpg .jpeg .bmp .dib .gif .tif .tiff`, any case). **`suggestedSaveName(currentPath)`**: what Save As offers: the document's own name when we write it, the same name with `.png` for one we do not (`drawing.litepaint` gives `drawing.png`), `untitled.png` when there is no path. **`saveKindFor(path)`**: `Jpeg` (asks the quality), `Bmp` (asks the type) or `Direct`. Encodes (PNG or JPEG by the name) and writes atomically. False, with `error` (`The file cannot be written`, or the encoder's reason), and the old file intact.
 
 ### `io/litepaint_import.hpp`
 Opening the old `.litepaint` files (Decision D4): it only READS the format and turns the strokes into a bitmap; nothing writes it. The format is in [file-format.md](file-format.md). **Depends on:** `core/color/rgba.hpp`, `core/document/artwork.hpp`, `core/document/painter.hpp`, `core/geometry/point.hpp`, `core/geometry/smoothing.hpp`, `core/raster/bitmap.hpp`, `core/raster/lines.hpp`, `io/text_numbers.hpp`; std. **Test:** `cases/litepaint_import.inc`, `cases/litepaint_robust.inc`, `cases/golden.inc`.
@@ -1229,7 +1292,16 @@ A text button. A plain function, not a class: liteui copies a `View` when it is 
 `makeColorsGroup`: Color 1 / Color 2 selectors, the default palette (2 rows), the custom colors (first `CustomColors::kRibbonShown`), and Edit colors.
 
 ### `ui/panels/ribbon_view.hpp`
-`makeViewTab`: Zoom (in, out, 100%, Fit) and Options (Wheel zooms, Smooth edges).
+`makeViewTab(state, damage)`: Zoom (in, out, 100%, Fit, a slider and the percentage, so zoom stays within reach while the status bar is hidden), Show or hide (Rulers, Gridlines, Status bar, Thumbnail: `ViewOptions`) and Options (Wheel zooms, Smooth edges). The slider reports no damage unless the View tab is the one showing.
+
+### `ui/panels/rulers.hpp`
+`Rulers(state, damage)`: the pixel rulers. `top()` is a row (a corner square and the horizontal ruler) that goes above the row holding the canvas; `left()` is the vertical ruler, first in that row. Each ruler is its own small canvas drawn from the viewport (ticks from `core/viewport/ruler_ticks.hpp`, labels on the majors, vertical labels read bottom to top, a line where the pointer is) and repaints when the viewport changed, the page size changed or the pointer moved to another pixel; while Rulers is off it is hidden (`Style::display`) and reports no damage. **Check:** by hand, *View tab* in [manual-tests.md](manual-tests.md).
+
+### `ui/panels/canvas_view_aids.hpp`
+What Gridlines and Thumbnail add to the canvas, as drawing only: `drawGrid` (one device-pixel line per pixel boundary over the repainted part of the page), `drawNavigator` (the panel, the picture from the same textures as the canvas, and a frame around the visible part) and `navigatorDamage` (the panel's box, which `CanvasDamageTracker` adds to the damage while the picture changes under a thumbnail). **Check:** by hand.
+
+### `state/view_options.hpp`
+`ViewOptions` (`UiState::viewOptions`): which view aids show (`rulers()`, `gridlines()`, `statusBar()`, `thumbnail()`; defaults: only the status bar), changed with `set` / `toggle` by `ViewOption`. `revision()` moves only when a value really changes, so the canvas repaints by comparing revisions (rule 8). A view setting: New and Open keep it, and it is not an edit. No dependencies. **Test:** `cases/view_aids.inc` (`[viewoptions]`).
 
 ### `ui/panels/popup_layer.hpp`
 `PopupLayer(state)`: the backdrop of `Overlay::Popup` (closes on an outside press) and the panels for `PopupId::Shapes`, `Size` and `Context`.
@@ -1238,7 +1310,7 @@ A text button. A plain function, not a class: liteui copies a `View` when it is 
 `EditColorsDialog(state, damage)`: the modal Edit Colors window (`Overlay::EditColors`): basic and custom colors, spectrum, RGB and HSL fields, hex, Add to Custom Colors, OK and Cancel. Edits a working `ColorEditor`; only OK writes Color 1 or 2. A probe canvas restarts the editor when the dialog opens and refills fields that are not being typed in.
 
 ### `ui/panels/info_bar.hpp`
-`InfoBar(state, damage)`: the status bar: notice or title, pointer position, selection size (only while set), picture size, zoom percentage and a zoom slider (`core/viewport/zoom_slider.hpp`).
+`InfoBar(state, damage)`: the status bar: notice or title, pointer position, selection size (only while set), picture size, zoom percentage and a zoom slider (`core/viewport/zoom_slider.hpp`). The View tab's Status bar switch hides the whole bar.
 
 ### `core/color/hsl.hpp`
 `Hsl{h 0..359, s 0..100, l 0..100}`, `toHsl`, `fromHsl` (rounded half up). **Test:** `cases/ribbon.inc`.
@@ -1283,7 +1355,7 @@ A horizontal slider drawn on a canvas.
 
 **Functions**
 
-**`inline View makeSlider(DamagePoller& damage, float width, std::function<float()> get, std::function<void(float)> set)`**
+**`inline View makeSlider(DamagePoller& damage, float width, std::function<float()> get, std::function<void(float)> set, std::function<bool()> active = {})`** (`active`, when given, says whether the slider can be seen; while it cannot, it reports no damage, because it is never painted and would otherwise look stale every frame. The View tab's slider and the Save options' quality slider pass it)
 - Inputs: the poller the slider's repaint check is registered with; the slider's width in logical units; `get` returns the position `t` (0 to 1; out-of-range values are clamped when drawn); `set` receives the new `t`. What `t` means (a size, a percentage) is up to the caller.
 - Returns: a `width` x 22 canvas (`flexShrink` 0, pointer cursor): a 4-high rounded track `(95, 95, 100)` with the part left of the thumb in blue `(70, 150, 240)`, and a round thumb `(235, 235, 235)` of radius 7. The thumb center runs from 8 to `width - 8`.
 - `get` is polled every frame (a `damage.watch` check compares it with the last painted value), so the thumb follows changes made elsewhere (the `[` `]` keys, a preset button) without a rebuild.
@@ -1467,6 +1539,9 @@ Edge behavior worth knowing: a stroke may start or run outside the page (on the 
 ### `ui/panels/canvas_drop.hpp`
 `class CanvasDrop(AppState&, CanvasDamageTracker&)` (pinned): the drop highlight and the drop. `hovering()`; `enter(hasFiles)` and `leave()` set the highlight and call `tracker.invalidateAll()` only when the value changes (it covers the whole canvas); `drop(paths)` clears the highlight and calls `openDroppedGuarded(state, paths)`. **Depends on:** `state/app_state.hpp`, `state/file_jobs.hpp`, `ui/panels/canvas_damage.hpp`. Needs UI (through the tracker). **Test:** none.
 
+### `ui/panels/save_options_dialog.hpp`
+`class SaveOptionsDialog(state, damage)`: the Save options, a modal layer (zIndex 210, above the "Save changes?" question at 200) shown while `Overlay::SaveOptions` is open. For a JPEG: a quality slider (1 to 100) with the number beside it; for a BMP: four toggle buttons, 24-bit, 256 colors, 16 colors, Monochrome. Save calls `confirmSaveOptions` with its draft, Cancel `cancelSaveOptions` (also Esc). The draft is a copy of the last answer taken each time the dialog opens (by `openings`), so Cancel changes nothing. The slider reports no damage while the dialog is closed. **Check:** by hand, *Save As* in [manual-tests.md](manual-tests.md).
+
 ### `ui/panels/confirm_dialog.hpp`
 The "Save changes?" question as a **modal** dialog.
 
@@ -1505,7 +1580,7 @@ The "New document" dialog: a modal overlay like the confirm dialog (`zIndex` 150
 The liteui implementations of the ports in [Core: ports](#core-ports-image-codec-and-clipboard). `ui/` is the one layer besides `app/` allowed to include `liteui.hpp`; `App` creates one of each and installs it into `state.ports`. Neither has unit tests (they need liteui's implementation); the fakes in `cases/ports.inc` check what depends on the ports.
 
 ### `ui/platform/liteui_image_codec.hpp`
-`class LiteuiImageCodec : ImageCodec`, stateless. `decode` calls `liteui_image::decodeMemory` (PNG or JPEG by content, 16-bit PNG narrowed to 8, straight alpha) and moves the pixels into a `RasterImage`; `encode` builds an `ImageBuffer` (RGBA8, `rowStride` = width x 4) and calls `encodePngMemory` or `encodeJpegMemory(quality)`. Failures fill `error` with liteui's message, or a fixed one when it gives none. **Depends on:** `liteui.hpp`, `core/image/image_codec.hpp`; std: `<cstddef>`, `<cstring>`. Needs UI. **Test:** none.
+`class LiteuiImageCodec : ImageCodec`, stateless, PNG and JPEG only (a BMP format is refused: `BuiltinFormatsCodec` takes those first). `decode` calls `liteui_image::decodeMemory` (PNG or JPEG by content, 16-bit PNG narrowed to 8, straight alpha) and moves the pixels into a `RasterImage`; `encode` builds an `ImageBuffer` (RGBA8, `rowStride` = width x 4) and calls `encodePngMemory` or `encodeJpegMemory(quality)`. Failures fill `error` with liteui's message, or a fixed one when it gives none. **Depends on:** `liteui.hpp`, `core/image/image_codec.hpp`; std: `<cstddef>`, `<cstring>`. Needs UI. **Test:** none.
 
 ### `ui/platform/liteui_clipboard.hpp`
 `class LiteuiClipboard : ClipboardPort`, stateless, on liteui's clipboard *with its in-process fallback*: `hasImage` / `getImage` use `hasImageWithFallback` / `getImageWithFallback`; `setImage` returns `Failed` for an invalid image, `System` when `setImageWithFallback` says the OS took it, `ProcessOnly` otherwise (the copy is kept in-process, so a paste inside this program works); text goes through `setTextWithFallback` / `getTextWithFallback`, with `toLF` applied on read. **Depends on:** `liteui.hpp`, `core/clipboard/clipboard_port.hpp`. Needs UI. **Test:** none.
@@ -1547,7 +1622,7 @@ The file commands, shared by the buttons, the shortcuts and the "Save changes?" 
 
 **Functions**
 
-**`inline bool saveCommand(AppState& state)`**: Save / Ctrl+S. Saves to `state.currentPath` without asking when it has one (`saveToCurrent`), otherwise asks where. Returns whether a file was written (false for a cancelled picker or a failed write).
+**`inline bool saveCommand(AppState& state, JobDone onDone = {})`**: Save / Ctrl+S. Saves to `state.currentPath` without asking, at the quality and BMP type of the last Save As, when `hasSavePath()`; otherwise (no path, or an old `.litepaint`) asks where. False when nothing was started (a cancelled picker, or a file job running). `openCommand` now lists the picture types (`openFileTypes()`).
 
 **`inline bool saveAsCommand(AppState& state)`**: Save As / Ctrl+Shift+S: always asks where.
 
@@ -1560,7 +1635,7 @@ The file commands, shared by the buttons, the shortcuts and the "Save changes?" 
 
 **Functions**
 
-**`inline bool saveWithPicker(AppState& state)`**: shows the save picker (title "Save Painting", default name `untitled.litepaint`, filter "LiteUI Paint" `*.litepaint`, default extension `litepaint`) and calls `state.saveFile(path)`. False if the user cancelled or the write failed (the notice says which).
+**`inline bool saveWithPicker(AppState& state, JobDone onDone = {})`**: shows the save picker (title "Save As", the name `suggestedSaveName(currentPath)`, the "Save as type" list `saveFileTypes()`: PNG, JPEG, Bitmap, GIF, TIFF, default extension `png`) and hands the picked path to `beginSave`, which saves at once or opens the Save options. `pickerFilters(types)` turns a `FileType` list into the picker's filters. False if the user cancelled or another file job is running.
 
 ### `ui/window_bindings.hpp`
 Window-level input that no single view owns: file drops anywhere in the window, closing the window, and the keyboard shortcuts.
@@ -1672,7 +1747,7 @@ The CI. A build matrix (`windows-latest`: `msvc-debug`, `msvc-release`; `ubuntu-
 
 ### `ui/widgets/topbar.hpp`, `ui/widgets/menu_model.hpp`, `ui/widgets/menubar.hpp`, `ui/app_menus.hpp`
 
-The window has no native title bar (`App` passes `hideTitlebar = true`). `makeTopBar(title, leading, onDragPress)` builds the 36-pixel bar: the menu headers (`leading`), the title as the window-drag area (double press toggles maximize), and the minimize / maximize / close buttons. `menu_model.hpp` holds the data (`MenuItem`, `Menu`, `MenuState`); `menubar.hpp` turns it into Views (`makeMenuHeaders`, `addMenuOverlay`) and binds accelerators (`installMenuShortcuts`). `app_menus.hpp` declares Paint's menus (File, Edit, View, Tool). An item's `enabled` greys it out and also stops its shortcut. Escape closes an open menu before it closes an overlay (`window_bindings.hpp`). **Depends on:** `liteui.hpp`, `state/app_state.hpp`, `core/tools/tool_registry.hpp`. Needs UI. **Test:** none.
+The window has no native title bar (`App` passes `hideTitlebar = true`). `makeTopBar(title, leading, onDragPress)` builds the 36-pixel bar: the menu headers (`leading`), the title as the window-drag area (double press toggles maximize), and the minimize / maximize / close buttons. `menu_model.hpp` holds the data (`MenuItem`, `Menu`, `MenuState`); `menubar.hpp` turns it into Views (`makeMenuHeaders`, `addMenuOverlay`) and binds accelerators (`installMenuShortcuts`). `app_menus.hpp` declares Paint's menus (File, Edit, View, Tool). An item's `enabled` greys it out and also stops its shortcut. Two optional hooks, set after construction, make an item live: **`labelFn`** (read every time the menu draws, replacing `label`) and **`visible`** (when it returns false the item, or separator, leaves the menu and its gap with it). The File menu uses them for the recent files: after Save As, a separator and ten slots ("1  name.png" ... "10  ...", `RecentFiles::label(i)`) shown only while the list has that many entries, so with no history the menu is as it was; clicking one calls `openRecentGuarded`. Escape closes an open menu before it closes an overlay (`window_bindings.hpp`). **Depends on:** `liteui.hpp`, `state/app_state.hpp`, `core/tools/tool_registry.hpp`. Needs UI. **Test:** none.
 
 ### Additions (staged shapes, Curve, Polygon)
 

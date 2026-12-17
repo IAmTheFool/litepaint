@@ -48,10 +48,21 @@ inline View makeSeparator()
     return line;
 }
 
+// Takes the view out of the layout while the item says it is not visible.
+inline void applyVisibility(View& v, const MenuItem& it)
+{
+    if (it.visible)
+        v.style.display = std::function<Display()>([vis = it.visible] { return vis() ? Display::Flex : Display::None; });
+}
+
 inline View makeItem(const MenuItem& it, std::shared_ptr<MenuState> st)
 {
     if (it.separator)
-        return makeSeparator();
+    {
+        View line = makeSeparator();
+        applyVisibility(line, it);
+        return line;
+    }
 
     // Check-mark column, kept even when empty so the labels line up.
     Text mark;
@@ -65,7 +76,7 @@ inline View makeItem(const MenuItem& it, std::shared_ptr<MenuState> st)
     markBox.addChild(mark);
 
     Text label;
-    label.label = std::function<std::string()>([s = it.label] { return s; });
+    label.label = std::function<std::string()>([s = it.label, fn = it.labelFn] { return fn ? fn() : s; });
     label.fontSize = 13;
     label.color = std::function<Color()>([it] { return isEnabled(it) ? kText : kTextDim; });
 
@@ -104,6 +115,7 @@ inline View makeItem(const MenuItem& it, std::shared_ptr<MenuState> st)
         if (action)
             action();
     };
+    applyVisibility(row, it);
     return row;
 }
 } // namespace menubar_detail

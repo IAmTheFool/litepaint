@@ -22,6 +22,11 @@ struct DocumentSession
     // too. (Redoing back to the saved picture still counts: revisions only grow.
     // A safe error: it asks once too often, never once too rarely.)
     unsigned savedRevision = 0;
+
+    // Whether Ctrl+S can write to `currentPath` without asking: it must be a name of a format
+    // we write. An old .litepaint file, or a picture opened from a name like "photo.dat", goes
+    // through Save As instead, so Save never puts a picture into a file of another kind.
+    bool hasSavePath() const { return imagefile::canSaveTo(currentPath); }
     bool dirty() const { return artwork.revision() != savedRevision; }
     void markSaved() { savedRevision = artwork.revision(); }
     // A save that ran in the background wrote the picture as it was at `revision`,
@@ -76,12 +81,12 @@ struct DocumentSession
         ++generation_;
     }
 
-    // Writes the picture to `path` as a PNG or JPEG, by its name (atomically, see
-    // imagefile::save). On success `path` becomes the document's path and name, and
-    // it is clean. On failure `error` says why and nothing changes.
-    bool saveTo(const std::string& path, const ImageCodec& codec, std::string& error)
+    // Writes the picture to `path` in the format its name says (atomically, see imagefile::save),
+    // with the JPEG quality and BMP type of `settings`. On success `path` becomes the document's
+    // path and name, and it is clean. On failure `error` says why and nothing changes.
+    bool saveTo(const std::string& path, const ImageCodec& codec, std::string& error, const SaveSettings& settings = {})
     {
-        if (!imagefile::save(artwork.bitmap(), path, codec, error))
+        if (!imagefile::save(artwork.bitmap(), path, codec, settings, error))
             return false;
         markSaved();
         currentPath = path;

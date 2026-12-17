@@ -5,7 +5,9 @@
 #include "core/geometry/irect.hpp"
 #include "core/viewport/viewport.hpp"
 #include "ui/color_convert.hpp"
+#include "state/view_options.hpp"
 #include "ui/panels/canvas_overlay.hpp"
+#include "ui/panels/canvas_view_aids.hpp"
 #include "ui/panels/page_geometry.hpp"
 #include "ui/panels/page_texture.hpp"
 
@@ -72,9 +74,10 @@ inline IRect pixelsUnder(const PageGeometry& pg, const DirtyRect& r)
                                static_cast<int>(std::ceil(toPx(r.right(), pg.ox))) + 1, static_cast<int>(std::ceil(toPx(r.bottom(), pg.oy))) + 1});
 }
 
-// Backdrop, page, the picture's texture, the active tool's overlay, scrollbars.
+// Backdrop, page, the picture's texture, the gridlines, the active tool's overlay,
+// scrollbars, the thumbnail.
 inline void paintCanvas(CanvasContext& ctx, const Viewport& vp, const Artwork& artwork, const PageTexture& texture,
-                        const ToolOverlay& overlay, bool dropHover)
+                        const ToolOverlay& overlay, bool dropHover, const ViewOptions& options)
 {
     const float w = ctx.width(), h = ctx.height();
     ctx.setFillColor(Color{30, 30, 30});
@@ -112,10 +115,14 @@ inline void paintCanvas(CanvasContext& ctx, const Viewport& vp, const Artwork& a
     ctx.setStrokeColor(Color{90, 90, 95});
     ctx.setLineWidth(1);
     ctx.strokeRect(ox, oy, pw, ph);
+    if (options.gridlines() && gridVisible(vp.zoom())) // over the picture, under what the tool draws
+        drawGrid(ctx, pg, vp.dpr(), area, artwork.width(), artwork.height());
     drawToolOverlay(ctx, pg, overlay); // over the page and the margin, under the scrollbars
     ctx.restore();
 
     drawScrollbars(ctx, vp, g);
+    if (options.thumbnail())
+        drawNavigator(ctx, vp, artwork, texture, area);
     if (dropHover)
         drawDropOverlay(ctx);
 }

@@ -17,7 +17,7 @@
 // strip. The menus stay: they carry the keyboard shortcuts and the File commands.
 //
 //   Home   Clipboard, Image, Tools, Shapes, Size, Colors
-//   View   Zoom, Options
+//   View   Zoom, Show or hide, Options
 //
 // Which tab shows is UiState::ribbonTab; both tabs exist all the time and the
 // other is hidden through Style::display, so a switch rebuilds nothing.
@@ -47,7 +47,7 @@ public:
         home.addChild(makeSizeGroup(state, damage));
         home.addChild(makeColorsGroup(state));
         root_.addChild(tab(state, 0, std::move(home)));
-        root_.addChild(tab(state, 1, makeViewTab(state)));
+        root_.addChild(tab(state, 1, makeViewTab(state, damage)));
         root_.addChild(tab(state, AppState::kTextTab, makeTextTab(state)));
     }
     Ribbon(const Ribbon&) = delete;

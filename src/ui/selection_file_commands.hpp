@@ -17,7 +17,7 @@ inline void copyToFileCommand(AppState& s)
 
 inline void pasteFromFileCommand(AppState& s)
 {
-    const auto path = openFilePicker("Paste From", {{"Pictures", "*.png;*.jpg;*.jpeg;*.litepaint"}});
+    const auto path = openFilePicker("Paste From", {{"Pictures", "*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.litepaint"}});
     if (path)
         pasteFromFile(s, *path);
 }

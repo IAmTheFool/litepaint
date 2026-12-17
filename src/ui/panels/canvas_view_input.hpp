@@ -9,7 +9,7 @@
 // knows nothing about tools (canvas_gesture.hpp) except whether the active one
 // pans and which cursor it wants.
 //
-//   left button           scrollbar, otherwise the active tool
+//   left button           scrollbar, the thumbnail (when it shows), otherwise the active tool
 //                         (pans instead with the Hand tool, or while Space is held)
 //   right button          the active tool, with Color 2 (pans with the Hand tool)
 //   middle button         pan
@@ -92,6 +92,9 @@ public:
     bool press(const PointerEvent& e)
     {
         if (e.button == MouseButton::Left && state_.viewport.pressScrollbar(e.x, e.y))
+            return true;
+        // The thumbnail (View tab) sits over the picture, so it gets the press before a tool or a pan does.
+        if (e.button == MouseButton::Left && state_.viewOptions.thumbnail() && state_.viewport.pressNavigator(e.x, e.y))
             return true;
         const bool toolButton = e.button == MouseButton::Left || e.button == MouseButton::Right;
         if (e.button != MouseButton::Middle && !(toolButton && panWithLeft()))

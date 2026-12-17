@@ -43,6 +43,29 @@ bool Viewport::pressScrollbar(float x, float y)
     return false;
 }
 
+bool Viewport::pressNavigator(float x, float y)
+{
+    const NavigatorLayout n = navigator();
+    if (!n.contains(x, y))
+        return false;
+    drag_ = ViewDrag::Navigator;
+    centerOn(n.toDoc(x, y));
+    return true;
+}
+
+void Viewport::centerOn(Point doc)
+{
+    const ViewGeometry g = geometry();
+    const float k = pxScale();
+    const float oldX = scrollX_, oldY = scrollY_;
+    // The inverse of toLocal: put `doc` at the middle of the visible area.
+    scrollX_ = doc.x * k + kViewMargin + g.offX - g.availW / 2.0f;
+    scrollY_ = doc.y * k + kViewMargin + g.offY - g.availH / 2.0f;
+    clampScroll();
+    if (scrollX_ != oldX || scrollY_ != oldY)
+        touch();
+}
+
 void Viewport::scrollBy(float dx, float dy)
 {
     if (dx == 0.0f && dy == 0.0f)
@@ -90,6 +113,15 @@ void Viewport::dragTo(float x, float y)
         if (range > 0)
             scrollX_ = dragScrollX_ + (x - dragX_) / range * g.maxX;
         break;
+    }
+    case ViewDrag::Navigator:
+    {
+        const NavigatorLayout n = navigator();
+        if (!n.shown) // the window shrank under the drag: nothing left to drag in
+            drag_ = ViewDrag::None;
+        else
+            centerOn(n.toDoc(x, y));
+        return; // centerOn clamps and touches
     }
     default:
         break;

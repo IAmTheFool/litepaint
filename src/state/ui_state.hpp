@@ -5,9 +5,25 @@
 #include "core/raster/bitmap.hpp"
 #include "core/color/color_state.hpp"
 #include "core/document/canvas_resize.hpp"
+#include <functional>
+#include <string>
+#include "core/image/save_settings.hpp"
 #include "core/notice/notice.hpp"
+#include "io/image_file.hpp"
+#include "state/background_state.hpp"
 #include "state/popup_state.hpp"
+#include "state/recent_files.hpp"
 #include "state/overlays.hpp"
+#include "state/view_options.hpp"
+
+// A save that picked its file name and waits for the Save options (the JPEG quality or the BMP type).
+struct PendingSave
+{
+    std::string path;
+    imagefile::SaveKind kind = imagefile::SaveKind::Jpeg;
+    SaveSettings draft;                    // what the dialog starts from
+    std::function<void(JobResult)> onDone; // what to do when the file is written (the "Save changes?" question goes on)
+};
 
 // State that only matters to what is on screen: the message line, which popups
 // and dialogs are open, and where the pointer is. None of it is part of the
@@ -21,6 +37,26 @@ struct UiState
     // Paint's way, the wheel scrolls and Ctrl+wheel zooms. On: the wheel zooms.
     // A view setting, not part of the document.
     bool wheelZooms = false;
+
+    // Which view aids are showing: rulers, gridlines, the status bar, the thumbnail
+    // (state/view_options.hpp). Also a view setting, not part of the document.
+    ViewOptions viewOptions;
+
+    // How pictures are written, for every save of this session: the JPEG quality and the BMP type
+    // that Save As asked for last (core/image/save_settings.hpp). Ctrl+S reuses them, never asks.
+    SaveSettings saveSettings;
+
+    // A Save As waiting for the Save options dialog; open exactly while Overlay::SaveOptions is
+    // (state/save_commands.hpp starts and answers it).
+    std::optional<PendingSave> pendingSave;
+    void cancelPendingSave()
+    {
+        pendingSave.reset();
+        closeOverlay(Overlay::SaveOptions);
+    }
+
+    // The files opened or saved last, for the File menu (state/recent_files.hpp).
+    RecentFiles recent;
 
     // The popups and dialogs. Read them through overlays(); open and close the
     // color picker and the New dialog with openOverlay / closeOverlay. (The

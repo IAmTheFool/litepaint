@@ -10,7 +10,11 @@
 // what t means (a size, a percentage) is up to the caller, through `get` and
 // `set`. `get` is polled every frame, so the thumb follows changes made
 // elsewhere (a shortcut, a preset button) without a rebuild.
-inline View makeSlider(DamagePoller& damage, float width, std::function<float()> get, std::function<void(float)> set)
+// `active`, when given, says whether the slider can be seen (it is in a hidden ribbon tab,
+// say); while it cannot, the slider reports no damage, because it is never painted and
+// would otherwise look stale every frame.
+inline View makeSlider(DamagePoller& damage, float width, std::function<float()> get, std::function<void(float)> set,
+                       std::function<bool()> active = {})
 {
     struct State
     {
@@ -47,7 +51,13 @@ inline View makeSlider(DamagePoller& damage, float width, std::function<float()>
         ctx.fill();
         st->lastPainted = t;
     };
-    v.canvasDamage = damage.watch([get, st] { return std::clamp(get(), 0.0f, 1.0f) != st->lastPainted; });
+    v.canvasDamage = damage.watch(
+        [get, st, active]
+        {
+            if (active && !active())
+                return false;
+            return std::clamp(get(), 0.0f, 1.0f) != st->lastPainted;
+        });
 
     auto pick = [set, width](const PointerEvent& e)
     {

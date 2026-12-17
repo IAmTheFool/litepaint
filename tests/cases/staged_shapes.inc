@@ -142,7 +142,7 @@ TEST_CASE("A box shape stays editable after the release, with eight handles", "[
     REQUIRE(o.items[0].a.y == 20);
     REQUIRE(o.items[0].b.x == 80);
     REQUIRE(o.items[0].b.y == 60);
-    for (const auto& [x, y] : std::vector<std::pair<float, float>>{{20, 20}, {50, 20}, {80, 20}, {20, 40}, {80, 40}, {20, 60}, {50, 60}, {80, 60}})
+    for (const auto& [x, y] : std::vector<std::pair<float, float>>{{20.0f, 20.0f}, {50.0f, 20.0f}, {80.0f, 20.0f}, {20.0f, 40.0f}, {80.0f, 40.0f}, {20.0f, 60.0f}, {50.0f, 60.0f}, {80.0f, 60.0f}})
         REQUIRE(hasHandleAt(o, x, y));
 }
 

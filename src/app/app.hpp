@@ -4,6 +4,8 @@
 #include "state/app_state.hpp"
 #include "ui/damage_poller.hpp"
 #include "ui/platform/liteui_clipboard.hpp"
+#include "core/image/builtin_formats_codec.hpp"
+#include "io/recent_files_file.hpp"
 #include "ui/platform/liteui_image_codec.hpp"
 #include "ui/platform/liteui_text_engine.hpp"
 #include "ui/root_view.hpp"
@@ -33,10 +35,20 @@ public:
         installWindowBindings(ui_, state_, rootView_.menus(), rootView_.menuState());
 
         // The platform services core/ cannot reach itself: liteui's PNG/JPEG codecs
-        // and clipboard, behind the ports of core/image and core/clipboard.
+        // and clipboard, behind the ports of core/image and core/clipboard. BMP, GIF and TIFF are read
+        // and written by LitePaint itself, in front of liteui's codec.
         state_.ports.useImageCodec(&imageCodec_);
         state_.ports.useClipboard(&clipboard_);
         state_.ports.useTextEngine(&textEngine_);
+
+        // The File menu's recent files live in the user's configuration folder: read once now,
+        // written after every change (a list that cannot be read or written is just an empty or
+        // forgetful one: it is only a convenience, so errors are not reported).
+        if (const auto file = recentfile::configFile())
+        {
+            state_.recent.load(recentfile::load(*file));
+            state_.recent.onChange = [path = *file](const std::vector<std::string>& paths) { recentfile::save(path, paths); };
+        }
 
         // Background jobs (file save and open). A worker thread finishes a job and
         // calls wake(), the one liteui call that is safe off the UI thread; the
@@ -65,7 +77,8 @@ private:
     // thread that can call wake() to be gone before the window is destroyed, and
     // a running job (a save) is allowed to finish before the app exits. The two port
     // implementations come first, so they outlive the state that points at them.
-    LiteuiImageCodec imageCodec_; // before state_: the state's ports point at these
+    LiteuiImageCodec liteuiCodec_; // before state_: the state's ports point at these
+    BuiltinFormatsCodec imageCodec_{liteuiCodec_}; // BMP, GIF and TIFF itself, the rest through liteui
     LiteuiClipboard clipboard_;
     LiteuiTextEngine textEngine_;
     AppState state_;

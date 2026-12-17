@@ -67,7 +67,8 @@ public:
             // The display scale is only known here, not in onLayout.
             state_.viewport.setDpr(ctx.devicePixelRatio());
             tracker_.painted();
-            paintCanvas(ctx, state_.viewport, state_.artwork, texture_, tracker_.currentOverlay(), drop_.hovering());
+            paintCanvas(ctx, state_.viewport, state_.artwork, texture_, tracker_.currentOverlay(), drop_.hovering(),
+                        state_.viewOptions);
         };
         // Retained: the canvas keeps its pixels, and a repaint only redraws the
         // box that changed (a stroke, a shape being dragged) unless the whole view
@@ -117,6 +118,8 @@ private:
     // The handles' resize arrows, else what the view or the tool wants.
     Cursor cursor() const
     {
+        if (state_.viewOptions.thumbnail() && (state_.viewport.drag() == ViewDrag::Navigator || overThumbnail()))
+            return Cursor::Pointer;
         using Grip = CanvasResize::Grip;
         Grip g = state_.canvasResize.grip;
         if (g == Grip::None && state_.hoverValid() && !viewInput_.dragging() && !viewInput_.panWithLeft() &&
@@ -131,6 +134,13 @@ private:
         case Grip::None: break;
         }
         return viewInput_.cursor();
+    }
+
+    // The pointer is over the thumbnail panel and nothing else holds it.
+    bool overThumbnail() const
+    {
+        return state_.hoverValid() && !viewInput_.dragging() && !gesture_.active() &&
+               state_.viewport.navigator().contains(state_.hoverX(), state_.hoverY());
     }
 
     void onDown(PointerEvent& e)

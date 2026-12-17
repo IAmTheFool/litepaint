@@ -20,6 +20,12 @@ struct MenuItem
     std::function<void()> action;
     std::function<bool()> enabled; // empty = always enabled. Also guards the shortcut.
     std::function<bool()> checked; // empty = never shows a check mark
+    // Set after construction, for items whose text or presence changes while the program runs
+    // (the File menu's recent files). `labelFn`, when set, is read every time the menu draws and
+    // replaces `label`; `visible`, when set and false, takes the item (or separator) out of the
+    // menu altogether, so it leaves no gap.
+    std::function<std::string()> labelFn;
+    std::function<bool()> visible;
     bool separator = false;
 
     MenuItem() = default;

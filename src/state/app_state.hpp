@@ -89,7 +89,8 @@ struct AppState : ToolActions
     // `altColor` is the other one). Built per event, so the values are current.
     void guard(std::function<void()> action)
     {
-        finishToolWork(); // a shape still being edited counts as work to save
+        cancelPendingSave(); // a Save As that waits for its options is dropped: the last request wins
+        finishToolWork();    // a shape still being edited counts as work to save
         pending_.request(dirty(), std::move(action));
         syncConfirmOverlay();
     }
@@ -116,6 +117,8 @@ struct AppState : ToolActions
             return false;
         if (*top == Overlay::ConfirmSave)
             cancelPending();
+        else if (*top == Overlay::SaveOptions)
+            cancelPendingSave(); // the "Save changes?" question, if it asked for this save, stays
         else
             closeOverlay(*top);
         return true;
@@ -147,6 +150,7 @@ struct AppState : ToolActions
         std::string error;
         if (loadFrom(path, ports.imageCodec(), error))
         {
+            noteRecent(path);
             syncViewportToArtwork();
             notice.set("Opened " + title);
             return true;
@@ -161,14 +165,19 @@ struct AppState : ToolActions
     {
         finishToolWork();
         DocumentSession::adoptLoaded(std::move(bitmap), path);
+        noteRecent(path);
     }
+
+    // A file was opened or written: it goes to the top of the File menu's list.
+    void noteRecent(const std::string& path) { recent.add(path); }
 
     bool saveFile(const std::string& path)
     {
         finishToolWork(); // the file holds a finished picture, not a shape being edited
         std::string error;
-        if (saveTo(path, ports.imageCodec(), error))
+        if (saveTo(path, ports.imageCodec(), error, saveSettings))
         {
+            noteRecent(path);
             notice.set("Saved " + title);
             return true;
         }
@@ -183,10 +192,11 @@ struct AppState : ToolActions
     }
 
     // Ctrl+S: saves to the path of the last save or open. False, and nothing
-    // written, when the document has no path yet (the caller asks where).
+    // written, when the document has no path yet, or its path is not a file we write (an old
+    // .litepaint file): the caller asks where.
     bool saveToCurrent()
     {
-        if (currentPath.empty())
+        if (!hasSavePath())
             return false;
         return saveFile(currentPath);
     }

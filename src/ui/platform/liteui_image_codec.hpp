@@ -5,7 +5,8 @@
 #include "core/image/image_codec.hpp"
 
 // The ImageCodec port, backed by liteui's PNG and JPEG codecs. Lives in ui/ because
-// it is the one place besides app/ allowed to see liteui.hpp. Stateless.
+// it is the one place besides app/ allowed to see liteui.hpp. Stateless. App puts it
+// behind a BuiltinFormatsCodec, which takes the formats LitePaint handles itself (BMP, GIF, TIFF).
 class LiteuiImageCodec final : public ImageCodec
 {
 public:
@@ -35,6 +36,11 @@ public:
                 std::vector<std::uint8_t>& out, std::string& error) const override
     {
         error.clear();
+        if (format != ImageFormat::Png && format != ImageFormat::Jpeg) // BMP and the rest are not liteui's
+        {
+            error = "This codec writes only PNG and JPEG";
+            return false;
+        }
         if (!image.valid())
         {
             error = "The picture is empty";

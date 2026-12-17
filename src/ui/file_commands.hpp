@@ -12,13 +12,13 @@
 // returns as soon as the job is started, and `onDone` (optional) runs on the UI
 // thread when the job is over.
 
-// Save / Ctrl+S: writes to the path of the last save or open without asking;
-// asks where only when the document has no path yet. False when nothing was
-// started (cancelled picker, or another file job is running).
+// Save / Ctrl+S: writes to the path of the last save or open without asking, at the JPEG
+// quality and BMP type of the last Save As; asks where when the document has no path yet or its
+// path is not a file we write (an old .litepaint file: Save As suggests a PNG beside it). False
+// when nothing was started (cancelled picker, or another file job is running).
 inline bool saveCommand(AppState& state, JobDone onDone = {})
 {
-    return state.currentPath.empty() ? saveWithPicker(state, std::move(onDone))
-                                     : saveToCurrentAsync(state, std::move(onDone));
+    return state.hasSavePath() ? saveToCurrentAsync(state, std::move(onDone)) : saveWithPicker(state, std::move(onDone));
 }
 
 // Save As / Ctrl+Shift+S: always asks where.
@@ -30,7 +30,7 @@ inline void openCommand(AppState& state)
     state.guard(
         [&state]
         {
-            auto path = openFilePicker("Open Painting", {{"LiteUI Paint", "*.litepaint"}});
+            auto path = openFilePicker("Open", pickerFilters(openFileTypes()));
             if (path) // empty if the user cancelled
                 openFileAsync(state, *path);
         });

@@ -16,10 +16,12 @@ enum class Overlay : std::uint8_t
     ConfirmEnlarge, // "the pasted picture is larger": enlarge, keep the size or cancel
     ResizeSkew,  // a dialog: Image > Resize and Skew
     Properties,  // a dialog: Image > Properties
-    ConfirmSave, // the "Save changes?" question: shown over everything else
+    ConfirmSave, // the "Save changes?" question: shown over everything else but SaveOptions
+    SaveOptions, // a dialog: the JPEG quality or the BMP type, asked after Save As picked the name.
+                 // Over ConfirmSave: that question can be what asked for the save
 };
 
-inline constexpr std::size_t kOverlayCount = 7;
+inline constexpr std::size_t kOverlayCount = 8;
 
 struct AppState;
 
@@ -46,7 +48,8 @@ public:
     bool dialogOpen() const
     {
         return isOpen(Overlay::NewDialog) || isOpen(Overlay::EditColors) || isOpen(Overlay::ConfirmSave) ||
-               isOpen(Overlay::ConfirmEnlarge) || isOpen(Overlay::ResizeSkew) || isOpen(Overlay::Properties);
+               isOpen(Overlay::ConfirmEnlarge) || isOpen(Overlay::ResizeSkew) || isOpen(Overlay::Properties) ||
+               isOpen(Overlay::SaveOptions);
     }
 
     // The overlay shown over all the others, if any is open.

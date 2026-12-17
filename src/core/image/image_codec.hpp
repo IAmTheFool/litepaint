@@ -9,7 +9,8 @@
 // Port: turning a picture into file bytes and back. core/ and io/ cannot include
 // liteui, but liteui owns the PNG and JPEG codecs, so they ask this interface
 // instead. App installs the liteui implementation (ui/platform/liteui_image_codec.hpp)
-// into AppState::ports; the unit tests install a fake. Until something is
+// into AppState::ports (inside a BuiltinFormatsCodec, which reads and writes BMP itself:
+// core/image/builtin_formats_codec.hpp); the unit tests install a fake. Until something is
 // installed the null codec below refuses everything, so a caller never meets a
 // null pointer.
 //
@@ -21,7 +22,19 @@ enum class ImageFormat : std::uint8_t
 {
     Png,
     Jpeg,
+    // BMP in Paint's four Save As depths: monochrome, 16 colors, 256 colors, 24 bits.
+    Bmp1,
+    Bmp4,
+    Bmp8,
+    Bmp24,
+    Gif,  // one frame, up to 256 colours (median cut when there are more)
+    Tiff, // baseline uncompressed 24-bit RGB
 };
+
+inline bool isBmp(ImageFormat f)
+{
+    return f == ImageFormat::Bmp1 || f == ImageFormat::Bmp4 || f == ImageFormat::Bmp8 || f == ImageFormat::Bmp24;
+}
 
 class ImageCodec
 {

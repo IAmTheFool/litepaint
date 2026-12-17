@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include "core/geometry/point.hpp"
+#include "core/viewport/navigator.hpp"
 #include "core/viewport/view_geometry.hpp"
 
 // Zoom, scrolling and scrollbar math for a page shown in a canvas. Pure
@@ -19,7 +20,7 @@
 // The class is declared here with its small inline accessors; the rest is split
 // by responsibility into two .cpp files:
 //   viewport.cpp        zoom, fit, the canvas's reports (view size, dpr)
-//   viewport_drag.cpp   scrollbars, thumb drags and panning
+//   viewport_drag.cpp   scrollbars, thumb drags, panning and the thumbnail (navigator) drag
 
 inline constexpr float kMinZoom = 0.05f;
 inline constexpr float kMaxZoom = 32.0f;
@@ -31,7 +32,8 @@ enum class ViewDrag
     None,
     Pan,
     VThumb,
-    HThumb
+    HThumb,
+    Navigator // a drag in the thumbnail panel (the View tab's thumbnail)
 };
 
 class Viewport
@@ -63,6 +65,23 @@ public:
         const float k = pxScale();
         return {(x + scrollX_ - g.offX - kViewMargin) / k,
                 (y + scrollY_ - g.offY - kViewMargin) / k};
+    }
+
+    // The part of the page the canvas shows, in document units and held inside the
+    // page; empty when the view has no size yet.
+    DocBox visibleDocBox() const
+    {
+        const ViewGeometry g = geometry();
+        const Point a = toDoc(0.0f, 0.0f), b = toDoc(g.availW, g.availH);
+        return {std::clamp(a.x, 0.0f, docW_), std::clamp(a.y, 0.0f, docH_), std::clamp(b.x, 0.0f, docW_),
+                std::clamp(b.y, 0.0f, docH_)};
+    }
+
+    // Where the thumbnail panel sits in the canvas right now (navigator.hpp).
+    NavigatorLayout navigator() const
+    {
+        const ViewGeometry g = geometry();
+        return navigatorLayout(docW_, docH_, g.availW, g.availH);
     }
 
     // Document units -> canvas-local position: the inverse of toDoc.
@@ -120,6 +139,16 @@ public:
     // A press on a scrollbar starts a thumb drag, or pages on the track.
     // Returns true if the press landed on a scrollbar and was consumed.
     bool pressScrollbar(float x, float y);
+
+    // A press inside the thumbnail panel centers the view on the point it means and
+    // starts a drag that keeps doing so (ViewDrag::Navigator). False when the press is
+    // not on the panel (or the panel is not shown); the caller decides whether the
+    // thumbnail is switched on.
+    bool pressNavigator(float x, float y);
+
+    // Scrolls so that the document point `doc` is in the middle of the visible area,
+    // as far as the scroll range allows (a page that fits stays centered).
+    void centerOn(Point doc);
 
     // Scrolls by (dx, dy) logical units (the wheel, Paint's way); +dy shows lower
     // parts of the page. Clamped like every scroll.
