@@ -168,6 +168,7 @@ target_link_libraries(litepaint_settings INTERFACE liteui::liteui Threads::Threa
 if(MSVC)
     # /bigobj: liteui_impl.cpp compiles the whole liteui implementation in one
     # object, and main.cpp is a header-only app in one object. Harmless elsewhere.
+    # (The test target sets its own /bigobj in the Tests section below.)
     target_compile_options(litepaint_settings INTERFACE /bigobj)
 endif()
 
@@ -306,6 +307,12 @@ if(LITEPAINT_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(litepaint_test PRIVATE
         litepaint_core litepaint_warnings Catch2::Catch2WithMain)
+    if(MSVC)
+        # /bigobj: litepainttests.cpp #includes every tests/cases/*.inc, so all the
+        # Catch2 test cases land in one object file and exceed MSVC's default
+        # section limit (error C1128).
+        target_compile_options(litepaint_test PRIVATE /bigobj)
+    endif()
     litepaint_enable_clang_tidy(litepaint_test)
     source_group("cases" FILES ${LITEPAINT_CASES})
 
