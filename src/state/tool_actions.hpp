@@ -19,7 +19,7 @@ struct ToolActions : DocumentSession, ToolState, UiState
     {
         return ToolContext{artwork,  brush,  viewport.pxScale(), smoothEdges,
                            colorFor(colors, button), otherColorFor(colors, button), &toolRequests_, shapes,
-                           textOptions, &ports.textEngine(), &ports.clipboard()};
+                           textOptions, &ports.textEngine(), &ports.clipboard(), colors.transparentBack};
     }
 
     void selectShape(ShapeKind kind)

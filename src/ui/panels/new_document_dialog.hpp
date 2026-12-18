@@ -7,11 +7,13 @@
 #include "state/app_state.hpp"
 #include "core/document/page_size.hpp"
 #include "ui/widgets/button.hpp"
+#include "ui/widgets/toggle_button.hpp"
 
 // The "New document" dialog: a modal overlay (full-window Position::Absolute
 // layer, zIndex 150) with size presets, width and height fields, Create and
-// Cancel. Shown while Overlay::NewDialog is open. The fields start at the current
-// page size each time it opens. Create does nothing while a field is invalid
+// Cancel, and a Transparent switch for a page with no background (white each time it opens).
+// Shown while Overlay::NewDialog is open. The fields start at the current page size each time
+// it opens. Create does nothing while a field is invalid
 // (the message says what is wrong); Esc cancels.
 // Pinned in memory: the callbacks capture `this`.
 class NewDocumentDialog
@@ -50,6 +52,9 @@ public:
 
         panel.addChild(makePresetRow());
         panel.addChild(makeSizeRow());
+        panel.addChild(makeToggleButton("Transparent background", 190, [this] { return transparent_; },
+                                        [this] { transparent_ = !transparent_; },
+                                        "On: the new page is transparent (a checkerboard shows). Off: white"));
 
         Text problem;
         problem.label = std::function<std::string()>(
@@ -95,7 +100,7 @@ private:
         const auto w = typedWidth(), h = typedHeight();
         if (!w || !h)
             return; // the message under the fields says why
-        state_.newDocument(*w, *h);
+        state_.newDocument(*w, *h, transparent_);
         state_.closeOverlay(Overlay::NewDialog);
     }
 
@@ -180,6 +185,7 @@ private:
             {
                 seenOpenings_ = state_.overlays().openings(Overlay::NewDialog);
                 setSize(state_.artwork.width(), state_.artwork.height());
+                transparent_ = false;
                 widthState_->requestFocus = true;
             }
             return false;
@@ -191,5 +197,6 @@ private:
     DamagePoller& damage_;
     std::shared_ptr<TextInputState> widthState_, heightState_;
     unsigned seenOpenings_ = ~0u;
+    bool transparent_ = false; // the Transparent switch of this opening
     View overlay_;
 };

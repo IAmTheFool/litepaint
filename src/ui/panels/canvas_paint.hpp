@@ -7,6 +7,7 @@
 #include "ui/color_convert.hpp"
 #include "state/view_options.hpp"
 #include "ui/panels/canvas_overlay.hpp"
+#include "ui/panels/checkerboard.hpp"
 #include "ui/panels/canvas_view_aids.hpp"
 #include "ui/panels/page_geometry.hpp"
 #include "ui/panels/page_texture.hpp"
@@ -107,6 +108,8 @@ inline void paintCanvas(CanvasContext& ctx, const Viewport& vp, const Artwork& a
     ctx.beginPath();
     ctx.rect(ox, oy, pw, ph);
     ctx.clip();
+    if (texture.hasTransparency()) // transparent pixels show the checkerboard, not the white page
+        drawCheckerboard(ctx, ox, oy, pw, ph, kCheckerCell, area);
     ctx.translate(ox, oy);
     ctx.scale(k, k);
     texture.draw(ctx, pixelsUnder(pg, area));

@@ -5,15 +5,17 @@
 #include "core/tools/freehand_tool.hpp"
 
 // Paint's Eraser. It paints COLOR 2 (usually white), opaque, with the brush's width
-// and a round tip (Decision D5: the picture has no transparency, so erasing is
-// painting). The opacity setting does not apply.
+// and a round tip, so on an ordinary picture erasing is painting. When the
+// document's background is transparent (ColorState::transparentBack) it takes the
+// picture away instead and leaves transparent pixels: the same strokes, the Painter's erase
+// mode. The opacity setting does not apply.
 //
-//   left button   paints Color 2 over everything it touches
+//   left button   paints Color 2 over everything it touches (or erases it to transparent)
 //   right button  the COLOR ERASER: replaces only the pixels that are exactly
-//                 Color 1 with Color 2, and leaves every other pixel alone
+//                 Color 1 with Color 2 (or erases only those), and leaves every other pixel alone
 //
 // Edges are hard pixels (a stamp pressed along a Bresenham line) unless the smoothing
-// flag is on, which draws anti-aliased capsules instead (Decision D3). The color
+// flag is on, which draws anti-aliased capsules instead. The color
 // eraser is always hard-edged: "exactly Color 1" has no half-covered pixels.
 class EraserTool final : public FreehandTool
 {
@@ -29,12 +31,14 @@ public:
         paint_.a = 255;
         match_ = colorEraser_ ? ctx.altColor : Rgba8{};
         match_.a = 255;
+        toTransparent_ = ctx.transparentBack;
         bitmap_ = &ctx.art.bitmap();
         FreehandTool::pointerDown(ctx, docPos, info);
     }
 
 protected:
     Rgba8 paintColor(const ToolContext&) const override { return paint_; }
+    PaintMode paintMode(const ToolContext&) const override { return toTransparent_ ? PaintMode::Erase : PaintMode::Over; }
     bool smoothEdges(const ToolContext& ctx) const override { return !colorEraser_ && ctx.smoothEdges; }
 
     void begin(Painter& painter, Point p) override
@@ -50,7 +54,7 @@ protected:
             {
                 if (colorEraser_)
                 {
-                    if (match_ == paint_)
+                    if (!toTransparent_ && match_ == paint_)
                         return; // replacing a color with itself changes nothing
                     OnlyColor only{sink, *bitmap_, match_};
                     raster::stampLine(only, stamp_, raster::pixelOf(from.x), raster::pixelOf(from.y),
@@ -84,4 +88,5 @@ private:
     Rgba8 match_{};
     const Bitmap* bitmap_ = nullptr;
     bool colorEraser_ = false;
+    bool toTransparent_ = false; // erase to transparent, not to Color 2 (read at the press)
 };

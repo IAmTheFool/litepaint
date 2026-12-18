@@ -38,6 +38,11 @@ private:
         if (!ctx.requests || !usable(info) || !ctx.art.bitmap().contains(x, y))
             return;
         Rgba8 c = ctx.art.bitmap().at(x, y);
+        if (c.a == 0)
+        {
+            ctx.requests->notice = "That pixel is transparent: it has no color to pick";
+            return;
+        }
         c.a = 255;
         ctx.requests->pickColor = ColorPick{slotFor(info.button), c};
     }

@@ -112,7 +112,7 @@ inline void cutSelection(AppState& s)
 
 // Puts `image` down as a floating selection at the top-left of the view. With
 // `enlarge` a page too small for it grows first (its own undo step, filled with
-// Color 2); without, what hangs over the edge is cut when it is dropped.
+// Color 2 or transparent); without, what hangs over the edge is cut when it is dropped.
 inline void placePaste(AppState& s, Bitmap image, bool enlarge)
 {
     ensureSelectionTool(s);
@@ -126,7 +126,7 @@ inline void placePaste(AppState& s, Bitmap image, bool enlarge)
     {
         w = std::max(w, image.width());
         h = std::max(h, image.height());
-        Bitmap bigger(w, h, ctx.altColor);
+        Bitmap bigger(w, h, ctx.blank());
         bigger.blit(s.artwork.bitmap(), 0, 0);
         s.artwork.replaceBitmap(std::move(bigger));
         s.syncViewportToArtwork();

@@ -39,13 +39,13 @@ struct DocumentSession
     // into a document that is not the one it was started for.
     unsigned generation() const { return generation_; }
 
-    // A new white page: no history, no name, no path, clean. False, and nothing
+    // A new page (white, or `fill`): no history, no name, no path, clean. False, and nothing
     // changed, when there is not enough memory for a picture that size.
-    bool resetDocument(int width, int height)
+    bool resetDocument(int width, int height, Rgba8 fill = kPageColor)
     {
         try
         {
-            artwork.reset(width, height);
+            artwork.reset(width, height, fill);
         }
         catch (const std::bad_alloc&)
         {

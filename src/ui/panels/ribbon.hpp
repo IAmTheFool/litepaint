@@ -12,7 +12,7 @@
 #include "ui/panels/ribbon_view.hpp"
 #include "ui/widgets/tab_bar.hpp"
 
-// The ribbon under the menu bar (Decision D6): a tab bar (Home, View) and the
+// The ribbon under the menu bar: a tab bar (Home, View) and the
 // content of the selected tab. It replaces the old palette bar, brush bar and tool
 // strip. The menus stay: they carry the keyboard shortcuts and the File commands.
 //

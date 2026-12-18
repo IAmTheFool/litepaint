@@ -33,7 +33,8 @@ enum class ToolId
     Polygon, // click by click, closed by a double click
     Select,  // rectangle selection: move, copy, delete
     FreeSelect,
-    Text,
+    Text,
+
     Hand,
     Count, // not a tool: how many there are
 };
@@ -84,7 +85,7 @@ struct ToolContext
     Artwork& art;
     const Brush& brush;
     float pxScale; // logical units per document unit (Viewport::pxScale())
-    // Anti-alias the eraser and the shapes (Decision D3). Off: hard pixels, like
+    // Anti-alias the eraser and the shapes. Off: hard pixels, like
     // classic Paint. The pen always smooths.
     bool smoothEdges = false;
     // The colors for THIS gesture, already chosen by the button that started it
@@ -100,6 +101,12 @@ struct ToolContext
     TextOptions textOptions{};           // the Text tool's font and style
     TextEngine* text = nullptr;          // text layout (a port; may be a null object)
     ClipboardPort* clipboard = nullptr;  // for cutting and pasting text
+    // ColorState::transparentBack: erasing and lifting leave a transparent pixel, not Color 2.
+    bool transparentBack = false;
+
+    // What a lifted selection, a crop outside a free-form loop or an eraser leaves behind: the other
+    // color (Color 2 on the left button) or, when `transparentBack`, a transparent pixel.
+    Rgba8 blank() const { return transparentBack ? Rgba8{0, 0, 0, 0} : altColor; }
 };
 
 // The mouse cursor a tool wants over the picture. ui/ maps it to the real one.

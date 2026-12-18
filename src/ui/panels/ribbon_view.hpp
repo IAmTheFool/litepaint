@@ -71,6 +71,9 @@ inline View makeViewTab(AppState& state, DamagePoller& damage)
     options.addChild(makeToggleButton("Smooth edges", 100, [&state] { return state.smoothEdges; },
                                       [&state] { state.smoothEdges = !state.smoothEdges; },
                                       "Anti-alias the eraser and the shapes"));
+    options.addChild(makeToggleButton("Transparent", 100, [&state] { return state.colors.transparentBack; },
+                                      [&state] { state.colors.transparentBack = !state.colors.transparentBack; },
+                                      "On: the eraser, Delete and a moved selection leave transparent pixels instead of Color 2"));
 
     View tab;
     tab.style.direction = FlexDirection::Row;

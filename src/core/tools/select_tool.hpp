@@ -237,11 +237,11 @@ private:
         return inverted_ ? m.inverted(canvas) : m;
     }
 
-    // `altColor` is Color 2 for the left button and for keys: it fills the hole.
+    // The hole is Color 2 (`altColor` for the left button and keys), or transparent: ctx.blank().
     bool liftSelection(ToolContext& ctx)
     {
         floating_.setTransparent(ctx.art, key(ctx));
-        lifted_ = floating_.lift(ctx.art, mask(ctx.art), ctx.altColor);
+        lifted_ = floating_.lift(ctx.art, mask(ctx.art), ctx.blank());
         return lifted_;
     }
 

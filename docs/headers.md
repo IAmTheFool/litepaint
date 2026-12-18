@@ -65,7 +65,7 @@ Every header sits under `src/`, which is the include root, so a header is always
 | `ui/` | `color_convert.hpp`, `damage_poller.hpp`, `root_view.hpp`, `window_bindings.hpp`, `file_commands.hpp`, `save_flow.hpp`, `app_menus.hpp` |
 | `ui/platform/` | `liteui_image_codec.hpp`, `liteui_clipboard.hpp` |
 | `ui/widgets/` | `bar.hpp`, `button.hpp`, `swatch.hpp`, `custom_swatch.hpp`, `icon_button.hpp`, `tool_icons.hpp`, `tool_icon_table.hpp`, `slider.hpp`, `color_picker_paint.hpp`, `color_grid.hpp`, `spectrum_views.hpp`, `number_field.hpp`, `brush_preview.hpp`, `tab_bar.hpp`, `group_box.hpp`, `toggle_button.hpp`, `labeled_icon_button.hpp`, `dropdown_button.hpp`, `gallery_grid.hpp`, `popup_panel.hpp`, `size_row.hpp`, `context_menu_panel.hpp`, `topbar.hpp`, `menu_model.hpp`, `menubar.hpp` |
-| `ui/panels/` | `ribbon.hpp`, `ribbon_image.hpp`, `ribbon_tools.hpp`, `ribbon_colors.hpp`, `ribbon_view.hpp`, `rulers.hpp`, `canvas_view_aids.hpp`, `info_bar.hpp`, `popup_layer.hpp`, `edit_colors_dialog.hpp`, `page_geometry.hpp`, `canvas_damage.hpp`, `canvas_paint.hpp`, `canvas_gesture.hpp`, `canvas_view_input.hpp`, `canvas_drop.hpp`, `canvas_panel.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp`, `page_texture.hpp` |
+| `ui/panels/` | `ribbon.hpp`, `ribbon_image.hpp`, `ribbon_tools.hpp`, `ribbon_colors.hpp`, `ribbon_view.hpp`, `rulers.hpp`, `canvas_view_aids.hpp`, `info_bar.hpp`, `popup_layer.hpp`, `edit_colors_dialog.hpp`, `page_geometry.hpp`, `canvas_damage.hpp`, `canvas_paint.hpp`, `canvas_gesture.hpp`, `canvas_view_input.hpp`, `canvas_drop.hpp`, `canvas_panel.hpp`, `confirm_dialog.hpp`, `new_document_dialog.hpp`, `page_texture.hpp`, `checkerboard.hpp` |
 | `tests/` | `litepainttests.cpp` with `cases/*.inc` (see [testing.md](testing.md)) |
 | `docs/` | `architecture.md`, `headers.md`, `testing.md`, `plan.md`, `decisions.md`, `manual-tests.md`, `file-format.md`, `known-issues.md` |
 | project root | `CMakeLists.txt`, `CMakePresets.json` |
@@ -169,7 +169,7 @@ Private: `syncConfirmOverlay()` makes `ConfirmSave` open exactly when an action 
 
 **Functions: documents and files** (each is a `DocumentSession` operation plus the view and a message)
 
-**`bool newDocument(int width, int height)`**: `resetDocument(width, height)` (a white picture, sizes clamped to 1..8192, no undo history), re-fits the view, and sets the notice `New W x H document`. False, with the notice `Not enough memory for a picture that size` and nothing changed, when the allocation fails. It does not ask anything: callers go through `guard()` first.
+**`bool newDocument(int width, int height, bool transparent = false)`**: `resetDocument(width, height, fill)` (a white picture, or a fully transparent one when `transparent`; it never touches `colors.transparentBack`, which only the user changes: D19; sizes clamped to 1..8192, no undo history), re-fits the view, and sets the notice `New W x H document`. False, with the notice `Not enough memory for a picture that size` and nothing changed, when the allocation fails. It does not ask anything: callers go through `guard()` first.
 
 **`bool openFile(const std::string& path)`**
 - Input: a file path (any string; need not exist).
@@ -213,7 +213,7 @@ The document being edited and where it lives on disk: the picture, its name and 
 
 **`void markSaved()`**: `savedRevision = artwork.revision()`. `resetDocument`, `loadFrom` and `saveTo` call it on success.
 
-**`bool resetDocument(int width, int height)`**: `artwork.reset(width, height)`, `title` to `"Untitled"`, `currentPath` cleared, `markSaved()`. False (nothing changed) on `std::bad_alloc`.
+**`bool resetDocument(int width, int height, Rgba8 fill = kPageColor)`**: `artwork.reset(width, height, fill)`, `title` to `"Untitled"`, `currentPath` cleared, `markSaved()`. False (nothing changed) on `std::bad_alloc`.
 
 **`bool loadFrom(const std::string& path, const ImageCodec& codec, std::string& error)`**: `imagefile::open` then `adoptLoaded`; all or nothing: on failure `error` says why and nothing changes.
 
@@ -237,7 +237,7 @@ What the user draws with.
 | `activeTool` | `ToolId` | `ToolId::Pen` | the selected tool |
 | `tools` | `ToolSet` | one of each tool | the tool objects (they keep state between events) |
 | `recentColors` | `RecentColors` | empty | the colors drawn with, newest first |
-| `smoothEdges` | `bool` | `false` | anti-alias the eraser and the shapes (Decision D3); the pen always smooths. Passed to every tool in `ToolContext`; **Tool, Smooth Edges** toggles it |
+| `smoothEdges` | `bool` | `false` | anti-alias the eraser and the shapes; the pen always smooths. Passed to every tool in `ToolContext`; **Tool, Smooth Edges** toggles it |
 
 **Functions**
 
@@ -461,7 +461,7 @@ The state behind the color picker popup and the maths from pointer positions to 
 **`void pickHue(float x, float w)`**: a pointer at x on a hue bar of width w: hue = x / w x 360, clamped to `0..360`. `w` <= 0 is ignored.
 
 ### `core/color/color_state.hpp`
-`ColorSlot { Primary, Secondary }` and `ColorState { color1 (near black), color2 (white) }` with `get(slot)` and `other(slot)`. Opaque; opacity is applied by `Brush::strokeColor(picked)`. **Test:** `cases/colors.inc`.
+`ColorSlot { Primary, Secondary }` and `ColorState { color1 (near black), color2 (white), transparentBack }` with `get(slot)`, `other(slot)` and `blank()`. The colors are opaque; opacity is applied by `Brush::strokeColor(picked)`. `transparentBack` is the user's manual switch: `blank()` is Color 2, or the transparent pixel `{0, 0, 0, 0}` when it is on, and it is what the eraser, Delete, a lifted selection, a crop outside a loop, new area from Skew or Resize leave behind. Nothing but the user's click changes it (not New, not Open). **Test:** `cases/colors.inc`.
 
 ### `core/color/recent_colors.hpp`
 The colors most recently drawn with.
@@ -490,7 +490,7 @@ Pixel arithmetic with no document in sight. Everything is integer math, so a pic
 `empty()` (`x1 <= x0 || y1 <= y0`), `width()` / `height()` (0 when empty), `contains(x, y)`, `intersect(o)` (the empty result is always `{0, 0, 0, 0}`, never a box with its corners the wrong way round), `united(o)` (an empty box adds nothing), `grown(m)`, and `==` (**every empty box is equal**).
 
 ### `core/raster/bitmap.hpp`
-The picture itself (Decision D1): `width x height` pixels of `Rgba8`, row-major from the top, no padding, straight alpha. A plain value: copying copies the pixels. **Depends on:** `core/color/rgba.hpp`, `core/geometry/irect.hpp`, `core/image/raster_image.hpp`; std: `<algorithm>`, `<cstddef>`, `<cstdint>`, `<cstring>`, `<optional>`, `<type_traits>`, `<utility>`, `<vector>`. **Test:** `cases/raster.inc`.
+The picture itself: `width x height` pixels of `Rgba8`, row-major from the top, no padding, straight alpha. A plain value: copying copies the pixels. `hasTransparency(box)` / `hasTransparency()` : true when some pixel of the box is not fully opaque; it reads only the alpha bytes. **Depends on:** `core/color/rgba.hpp`, `core/geometry/irect.hpp`, `core/image/raster_image.hpp`; std: `<algorithm>`, `<cstddef>`, `<cstdint>`, `<cstring>`, `<optional>`, `<type_traits>`, `<utility>`, `<vector>`. **Test:** `cases/raster.inc`.
 
 A `static_assert` ties `Rgba8` to 4 plain bytes, because pixels are copied as raw bytes.
 
@@ -511,7 +511,7 @@ A `static_assert` ties `Rgba8` to 4 plain bytes, because pixels are copied as ra
 ### `core/raster/blend.hpp`
 Pixel arithmetic in integers. **The rounding rule, used by everything:** a result is the exact value rounded to the nearest whole number, an exact tie going up, and rounded **once**, from the exact numerator (never a rounded intermediate that is rounded again): `(numerator + divisor / 2) / divisor`. Dividing by 255 can never tie (255 is odd). **Depends on:** `core/color/rgba.hpp`, `<cstdint>`. **Test:** `cases/raster.inc` (`[blend]`).
 
-`namespace raster`: `div255(x)` (round of `x / 255`, exact on multiples of 255), `mul255(a, b)` (round of `a * b / 255`), `withCoverage(c, coverage)` (the color with its alpha scaled by a coverage 0..255), and `over(dst, src)`: "source over" on straight alpha. An opaque source gives the source, a clear one the destination, an opaque destination stays opaque (per channel `(sc * sa + dc * (255 - sa)) / 255`, one rounding), and the general case computes alpha and color from one exact numerator each. A test checks it against the exact rational formula for 20,000 random pixel pairs.
+`namespace raster`: `div255(x)` (round of `x / 255`, exact on multiples of 255), `mul255(a, b)` (round of `a * b / 255`), `withCoverage(c, coverage)` (the color with its alpha scaled by a coverage 0..255), and `over(dst, src)`: "source over" on straight alpha. An opaque source gives the source, a clear one the destination, an opaque destination stays opaque (per channel `(sc * sa + dc * (255 - sa)) / 255`, one rounding), and the general case computes alpha and color from one exact numerator each. A test checks it against the exact rational formula for 20,000 random pixel pairs. Also : `erased(dst, coverage)`, "destination out": the alpha loses that fraction (rounded once), the color stays, and when nothing is left the result is exactly `{0, 0, 0, 0}`; and `sameColor(a, b)`: equal, or both fully transparent whatever their r g b. **Test:** also `cases/transparency.inc`.
 
 ### `core/raster/stamp.hpp`
 **`class Stamp`**: the pen's tip, a small mask pressed on a point. `Stamp::round(size)` is the pixels whose center is inside the circle of diameter `size` (exact integer test: sizes 1, 2, 3, 4, 5 have 1, 4, 9, 12, 21 pixels); `Stamp::square(size)`. Coverage is 0 or 255 (hard edges, D3). Pressed on a CENTER pixel it reaches `left() = size / 2` before and `right()` after, so an odd size is centered and an even one leans right and down. `at(i, j)`, `size()`, `pixelCount()`, and for solid stamps `solid()` and `rowFirst(j)` / `rowLast(j)` (each row is one run).
@@ -538,7 +538,7 @@ Rectangles and ellipses as pixels, given as a half-open `IRect` of pixels. `limi
 ## Core: document
 
 ### `core/document/artwork.hpp`
-The document: one opaque bitmap and the history of the edits made to it (Decisions D1, D2, D5). Replaces `Drawing`.
+The document: one bitmap (straight alpha, opaque unless the user makes it transparent: D19) and the history of the edits made to it. Replaces `Drawing`.
 
 **Depends on:** `core/color/rgba.hpp`, `core/document/changed_region.hpp`, `core/document/history.hpp`, `core/document/paint_surface.hpp`, `core/document/pixel_delta.hpp`; std: `<algorithm>`, `<cstdint>`, `<memory>`, `<optional>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/artwork.inc`.
 
@@ -560,8 +560,8 @@ The document: one opaque bitmap and the history of the edits made to it (Decisio
 | `changed(r)` | says the pixels of `r` were written: `revision()` bumps and the box joins the changed region |
 | `pixels()` | the mutable bitmap (a `Painter` writes through it) |
 | `commitEdit()`, `abortEdit()` | see above |
-| `clear()` | the page color over everything, as one step, saving only the squares that are not already blank; not an edit on a blank page; an open edit is committed first |
-| `reset(w, h)`, `setBitmap(bitmap)` | New and Open: a fresh history, everything changed, an open edit dropped and every painter stopped (`session()` changes); `setBitmap` refuses an empty bitmap |
+| `clear(with = kPageColor)` | `with` (the page color, or transparent when the user's switch is on) over everything, as one step, saving only the squares that are not already blank; not an edit on a blank page; an open edit is committed first |
+| `reset(w, h, fill = kPageColor)`, `setBitmap(bitmap)` | New and Open: a fresh history, everything changed, an open edit dropped and every painter stopped (`session()` changes); `setBitmap` refuses an empty bitmap |
 | `undo()`, `redo()` | through the history; `changed()` gets the step's box, not "all" |
 | `accepting()`, `session()`, `willWrite(r)`, `wrote(r)` | the `PaintSurface` interface |
 
@@ -569,7 +569,7 @@ The document: one opaque bitmap and the history of the edits made to it (Decisio
 What a `Painter` needs from the thing it paints on: `pixels()`, `accepting()`, `session()` (changes when the painting that was going on is over: a new edit, a new document), `willWrite(r)` (the document saves the old pixels), `wrote(r)`. `Artwork` implements it; **`PlainSurface(Bitmap&)`** is a bare bitmap (no recording, always accepting) for the old-file importer and tests. **Depends on:** `core/geometry/irect.hpp`, `core/raster/bitmap.hpp`. **Test:** `cases/artwork.inc`.
 
 ### `core/document/painter.hpp`
-Paints ONE stroke (one color, one opacity) onto a surface; the **sink** the raster functions report to (architecture rule 12). **Depends on:** `core/color/rgba.hpp`, `core/document/paint_surface.hpp`, `core/document/pixel_delta.hpp`, `core/geometry/irect.hpp`, `core/raster/blend.hpp`; std. **Test:** `cases/artwork.inc` (`[painter]`).
+Paints ONE stroke (one color, one opacity) onto a surface, laying the color over the picture, or in `PaintMode::Erase` taking alpha away (`raster::erased`) so the eraser can make pixels transparent; the **sink** the raster functions report to (architecture rule 12). **Depends on:** `core/color/rgba.hpp`, `core/document/paint_surface.hpp`, `core/document/pixel_delta.hpp`, `core/geometry/irect.hpp`, `core/raster/blend.hpp`; std. **Test:** `cases/artwork.inc` (`[painter]`).
 
 **The rule that makes a translucent stroke right:** a pixel ends as the pixel it was BEFORE the stroke, painted over with the color at (opacity x the LARGEST coverage the stroke gave it). So overlapping stamps, or a path crossing itself, are one coat, not one per overlap. To do that it remembers, per 128 x 128 square it has reached, the base pixels and the largest coverage so far; the first write into a square calls `willWrite`, so the document can undo it. It can also take its own paint off again.
 
@@ -584,7 +584,7 @@ Paints ONE stroke (one color, one opacity) onto a surface; the **sink** the rast
 | `painted()` | the box of what is painted and not taken back |
 
 ### `core/document/pixel_delta.hpp`
-`kChunkSize` = 128 (Decision D2). **`class PixelBlock`**: the pixels of one square at one moment; a square that is all one color is kept as that color and costs no memory (`isSolid()`, `bytes()`, `writeTo(bitmap, x, y)`, `toBitmap()`). `struct ChunkDelta { IRect rect; PixelBlock before, after; }`. **`class PixelDeltaCommand : Command`**: `apply` writes the after blocks, `revert` the before blocks (plain copies and fills, exact), each returns the box of all the squares; `bytes()` counts the blocks that hold pixels. **Depends on:** `core/document/history.hpp`, `core/geometry/irect.hpp`, `core/raster/bitmap.hpp`. **Test:** `cases/history.inc`.
+`kChunkSize` = 128. **`class PixelBlock`**: the pixels of one square at one moment; a square that is all one color is kept as that color and costs no memory (`isSolid()`, `bytes()`, `writeTo(bitmap, x, y)`, `toBitmap()`). `struct ChunkDelta { IRect rect; PixelBlock before, after; }`. **`class PixelDeltaCommand : Command`**: `apply` writes the after blocks, `revert` the before blocks (plain copies and fills, exact), each returns the box of all the squares; `bytes()` counts the blocks that hold pixels. **Depends on:** `core/document/history.hpp`, `core/geometry/irect.hpp`, `core/raster/bitmap.hpp`. **Test:** `cases/history.inc`.
 
 ### `core/document/changed_region.hpp`
 Where the picture changed, as one box of pixels. `Artwork` fills it and the canvas drains it (`Artwork::takeChanged()`), so a canvas that keeps its pixels can repaint just that box. **Depends on:** `core/geometry/irect.hpp`. No UI. **Test:** `cases/artwork.inc` (tag `[changed]`).
@@ -930,7 +930,7 @@ Plain descriptions of input: `PointerButton`, `PointerMods`, `PointerInfo` (move
 What a tool wants drawn over the picture without changing it, in document units: `OverlayItem` (`DashedRect`, `Line`, `Handle`) collected in a `ToolOverlay` (`dashedRect`, `line`, `handle`, `empty`). **No tool emits one yet and the canvas does not paint it yet**; the first user adds the painting and its damage. **Test:** `cases/tool_lifecycle.inc`.
 
 ### `core/tools/tool.hpp`
-The tool interface and the small types it speaks, with no liteui types.
+The tool interface and the small types it speaks, with no liteui types. `ToolContext` also carries `transparentBack` (the user's switch, D19) and `blank()`: what a lifted selection, a crop outside a loop or an eraser leaves, which is `altColor` (Color 2) or, with the switch on, a transparent pixel.
 
 **Tool API v2** : `activate(ctx)`, `deactivate(ctx)` (commit or drop pending work; runs before the next tool's `activate`), `onKey(ctx, ToolKeyEvent)` (true when used), `onDoubleClick(ctx, pos, info)`, `cursor()` (`ToolCursor`: `Crosshair`, `Grab`, `Arrow`), `overlay(ctx, ToolOverlay&)`. `ToolContext` gained `color` and `altColor`: the colors of the button that started the gesture. `ToolId` now runs Pen, Pencil, Eraser, Fill, Picker, Magnifier, Line, Rect, Ellipse, Hand. A tool cannot change the colors, the zoom or the selected tool (they are not the document's), so `ToolContext::requests` (a `ToolRequests*`, null in a bare context) is where it leaves a request: `pickColor` (`ColorPick`: slot and color), `zoom` (`ZoomRequest`: document point and in/out) and `backToPreviousTool`. `AppState::applyToolRequests()` carries them out after each event. Not done yet: a `ToolOptions` block and `deactivate` on New/Open.
 
@@ -988,7 +988,7 @@ Freehand drawing in the brush's `strokeColor()` (color with opacity), width and 
 **Types:** `class PenTool : public FreehandTool`.
 
 ### `core/tools/eraser_tool.hpp`
-Paint's eraser. The **left button paints Color 2** (always opaque: **the opacity setting is ignored**) with the brush's width and a round tip (Decision D5: the picture has no transparency, so erasing is painting). The **right button is the color eraser**: it replaces only the pixels that are exactly Color 1 with Color 2 and leaves every other pixel alone (always hard-edged, and a no-op when the two colors are equal). The press reads the button from `PointerInfo`; the context's colors are already the button's (`color`, `altColor`), so the tool never looks at `ColorState`. Edges are hard pixels (a round `Stamp` pressed along a Bresenham line) unless `ctx.smoothEdges` is on, which uses anti-aliased capsules instead (Decision D3). `usesColor()` is false. **Depends on:** `core/raster/lines.hpp`, `core/raster/stamp.hpp`, `core/tools/freehand_tool.hpp`. No UI. **Test:** `cases/tools.inc` (`[eraser]`), `cases/brush.inc`, `cases/golden.inc`.
+Paint's eraser. The **left button paints Color 2** (always opaque: **the opacity setting is ignored**) with the brush's width and a round tip (erasing is painting). **With `ctx.transparentBack` (D19) the same strokes run the Painter in `PaintMode::Erase`** and take the picture's alpha away instead (soft where smooth edges are on); the color eraser then erases only the Color 1 pixels to transparent. The mode is read once, at the press. The **right button is the color eraser**: it replaces only the pixels that are exactly Color 1 with Color 2 and leaves every other pixel alone (always hard-edged, and a no-op when the two colors are equal). The press reads the button from `PointerInfo`; the context's colors are already the button's (`color`, `altColor`), so the tool never looks at `ColorState`. Edges are hard pixels (a round `Stamp` pressed along a Bresenham line) unless `ctx.smoothEdges` is on, which uses anti-aliased capsules instead. `usesColor()` is false. **Depends on:** `core/raster/lines.hpp`, `core/raster/stamp.hpp`, `core/tools/freehand_tool.hpp`. No UI. **Test:** `cases/tools.inc` (`[eraser]`), `cases/brush.inc`, `cases/golden.inc`.
 
 **Types:** `class EraserTool final : public FreehandTool` (overrides `pointerDown` to pick its mode, then calls the base). Note: a hard eraser of exactly the width of a soft pen stroke leaves a faint rim (known-issues.md).
 
@@ -1003,7 +1003,7 @@ Paint's "Fill with color": a click floods the contiguous (4-connected) region of
 **Types:** `class FillTool final : public Tool`.
 
 ### `core/tools/picker_tool.hpp`
-Paint's "Pick color": while the button is down the pixel under the pointer is the new Color 1 (left) or Color 2 (right), and on release the tool used before comes back. It changes no pixels: it leaves `ToolRequests::pickColor` (live on press, move and release) and `backToPreviousTool` (release only) in the context. The middle button and a point outside the picture do nothing. `usesColor()` is false. **Depends on:** `core/tools/tool.hpp`, `core/raster/lines.hpp` (`pixelOf`). No UI. **Test:** `cases/basic_tools.inc` (`[picker]`).
+Paint's "Pick color": while the button is down the pixel under the pointer is the new Color 1 (left) or Color 2 (right), and on release the tool used before comes back. A transparent pixel (alpha 0) has no color: it picks nothing and says so in a notice; a translucent one gives its color, opaque (D19). It changes no pixels: it leaves `ToolRequests::pickColor` (live on press, move and release) and `backToPreviousTool` (release only) in the context. The middle button and a point outside the picture do nothing. `usesColor()` is false. **Depends on:** `core/tools/tool.hpp`, `core/raster/lines.hpp` (`pixelOf`). No UI. **Test:** `cases/basic_tools.inc` (`[picker]`).
 
 **Types:** `class PickerTool final : public Tool`.
 
@@ -1155,14 +1155,14 @@ The file types the Open and Save dialogs list, as plain `FileType { name, patter
 ### `io/image_file.hpp`
 Opening and saving the picture as a file. The bytes of a PNG, JPEG, BMP, GIF or TIFF are made and read by the `ImageCodec` port; `formatForPath` picks Jpeg for `.jpg`/`.jpeg`, Bmp24 for `.bmp`/`.dib`, Gif for `.gif`, Tiff for `.tif`/`.tiff` and Png for the rest; this file reads and writes the file around them. Pure (no globals), so it runs on a worker thread. **Depends on:** `core/document/artwork.hpp`, `core/image/image_codec.hpp`, `core/raster/bitmap.hpp`, `core/raster/blend.hpp`, `io/atomic_file.hpp`, `io/litepaint_import.hpp`; std. **Test:** `cases/image_file.inc`.
 
-`namespace imagefile`: `kJpegQuality` = 90; `kMaxFileBytes` = 1 GiB (a mistaken pick of a huge file is refused); `formatForPath(path)` (`Jpeg` for `.jpg` / `.jpeg` in any case, `Png` for everything else).
+`namespace imagefile`: `kJpegQuality` = 90; `kMaxFileBytes` = 1 GiB (a mistaken pick of a huge file is refused); `formatForPath(path)` (`Jpeg` for `.jpg` / `.jpeg` in any case, `Png` for everything else). **Alpha :** `open` keeps the alpha of a PNG and paints every other format over the white page; `save` flattens over white (`flattenedOnWhite`) for every format but PNG, so a transparent pixel is white, not black.
 
-**`std::optional<Bitmap> open(path, codec, error)`**: reads the file; if its bytes begin with `LITEPAINT` it is an old drawing (parsed and rasterized, the codec is not asked), otherwise the codec decodes it. Refused, with the reason in `error`: unreadable (`The file cannot be read`), over 1 GiB, not a picture (the codec's reason, or `Not a picture LitePaint can open`), a damaged old file (`Not a valid LitePaint file`), or bigger than 8192 on a side. Transparent and translucent pixels are painted over the white page (Decision D5).
+**`std::optional<Bitmap> open(path, codec, error)`**: reads the file; if its bytes begin with `LITEPAINT` it is an old drawing (parsed and rasterized, the codec is not asked), otherwise the codec decodes it. Refused, with the reason in `error`: unreadable (`The file cannot be read`), over 1 GiB, not a picture (the codec's reason, or `Not a picture LitePaint can open`), a damaged old file (`Not a valid LitePaint file`), or bigger than 8192 on a side. Transparent and translucent pixels are painted over the white page.
 
 **`bool save(bitmap, path, codec, settings, error)`**: encodes in the format the name says, with `settings.resolve(...)` (a BMP name takes the chosen type) and `settings.quality()` (always 1 to 100), and writes atomically. The overload without `settings` uses the defaults. **`canSaveTo(path)`**: the name ends in an extension of a format we write (`.png .jpg .jpeg .bmp .dib .gif .tif .tiff`, any case). **`suggestedSaveName(currentPath)`**: what Save As offers: the document's own name when we write it, the same name with `.png` for one we do not (`drawing.litepaint` gives `drawing.png`), `untitled.png` when there is no path. **`saveKindFor(path)`**: `Jpeg` (asks the quality), `Bmp` (asks the type) or `Direct`. Encodes (PNG or JPEG by the name) and writes atomically. False, with `error` (`The file cannot be written`, or the encoder's reason), and the old file intact.
 
 ### `io/litepaint_import.hpp`
-Opening the old `.litepaint` files (Decision D4): it only READS the format and turns the strokes into a bitmap; nothing writes it. The format is in [file-format.md](file-format.md). **Depends on:** `core/color/rgba.hpp`, `core/document/artwork.hpp`, `core/document/painter.hpp`, `core/geometry/point.hpp`, `core/geometry/smoothing.hpp`, `core/raster/bitmap.hpp`, `core/raster/lines.hpp`, `io/text_numbers.hpp`; std. **Test:** `cases/litepaint_import.inc`, `cases/litepaint_robust.inc`, `cases/golden.inc`.
+Opening the old `.litepaint` files: it only READS the format and turns the strokes into a bitmap; nothing writes it. The format is in [file-format.md](file-format.md). **Depends on:** `core/color/rgba.hpp`, `core/document/artwork.hpp`, `core/document/painter.hpp`, `core/geometry/point.hpp`, `core/geometry/smoothing.hpp`, `core/raster/bitmap.hpp`, `core/raster/lines.hpp`, `io/text_numbers.hpp`; std. **Test:** `cases/litepaint_import.inc`, `cases/litepaint_robust.inc`, `cases/golden.inc`.
 
 `namespace litepaint`: `kOldestVersion` 1, `kNewestVersion` 3. `enum class StrokeMode : uint8_t { Normal = 0, Erase = 1 }` (**the numbers are the format's**). `struct Stroke { pts, color, width, mode }` (the old stroke, now only what a file holds). `struct Loaded { int width, height; std::vector<Stroke> strokes; }`. `detail::featuresOf(version)`: what each version has, a fixed table (a released version never changes).
 
@@ -1280,7 +1280,7 @@ A text button. A plain function, not a class: liteui copies a `View` when it is 
 `NumberField{view, state}` and `makeNumberField(label, lo, hi, onChange, show)`: a labeled whole-number field; digits call `onChange` clamped, Enter restores the shown value. Needs UI.
 
 ### `ui/panels/ribbon.hpp`
-`Ribbon(state, damage)`: tab bar (Home, View) and both tabs' content, the other hidden by `display` (`UiState::ribbonTab`). Replaces the palette bar, brush bar and tool strip (Decision D6). The menus stay. Home has Clipboard, Image, Tools, Shapes, Size and Colors.
+`Ribbon(state, damage)`: tab bar (Home, View) and both tabs' content, the other hidden by `display` (`UiState::ribbonTab`). Replaces the palette bar, brush bar and tool strip. The menus stay. Home has Clipboard, Image, Tools, Shapes, Size and Colors.
 
 ### `ui/panels/ribbon_image.hpp`
 `makeImageGroup(state)`: the Image group of the Home tab. **Crop** (`cropToSelection`, does nothing without a box selection, like the Clipboard buttons), **Rotate** (opens a context menu under the button: Rotate Right 90, Rotate Left 90, Rotate 180, Flip Vertical, Flip Horizontal; each row is greyed by `canTransformImage`) and **Invert** (`transformImage(InvertColors)`). Every action goes through `transformImage`, so it acts on the selection when there is one and on the whole picture when there is not. **Depends on:** `state/image_commands.hpp`, `ui/widgets/group_box.hpp`, `ui/widgets/labeled_icon_button.hpp`. Checked by hand (manual-tests.md, *The Image menu*).
@@ -1427,10 +1427,13 @@ At include time a `static_assert` checks `kScrollbarSize == kScrollbarThickness`
   7. leave the clip, draw the scrollbars, then the drop overlay if `dropHover`.
 - It only reads. The caller must have reported the display scale to the viewport first (`CanvasPanel` does); until then `vp.dpr()` is 1. The per-frame replay of strokes is gone: drawing costs one textured rectangle per visible tile, however much was drawn.
 
-### `ui/panels/page_texture.hpp`
-The picture as the GPU sees it (Decision D6): the artwork's pixels in `CanvasTexture`s. The Artwork stays the source of truth; this only copies from it. UI-thread only. **Depends on:** `liteui.hpp`, `core/document/artwork.hpp`, `core/document/changed_region.hpp`, `core/geometry/irect.hpp`; std. Needs UI. **Test:** none; checked by hand (the list in `docs/manual-tests.md`).
+### `ui/panels/checkerboard.hpp`
+The checkerboard under a picture with transparent pixels . `drawCheckerboard(ctx, x, y, w, h, cell, area)` fills the rectangle with light squares and draws the dark ones as **dashed lines a cell wide**: liteui has no pattern fill, so one path of all the even rows and one of all the odd rows (the dash pattern shifted a cell) make two strokes for any number of squares, and only the rows that reach `area` are drawn. Anchored at the rectangle's top left corner, so the board moves with the picture. `kCheckerCell` = 8 canvas units (not zoomed), `kNavigatorCheckerCell` = 4 for the thumbnail. The caller clips to the page. **Depends on:** `liteui.hpp`; std. Needs UI. **Test:** none; checked by hand (*Transparency* in `docs/manual-tests.md`).
 
-The picture is cut into **tiles** of at most `kTile` = 2048 pixels, one texture each, for two reasons that are liteui's: a texture bigger than the graphics card's limit is silently not drawn at all, and shrinking a texture (zoom below 100%) rebuilds its whole mip chain every time a pixel changes, so a stroke should only cost the tile it is in. A default page is one tile. The textures use `TextureAlpha::Premultiplied` because the picture is opaque (so its bytes are already what the texture wants and nothing is converted on upload); switch to `Straight` when transparency arrives.
+### `ui/panels/page_texture.hpp`
+The picture as the GPU sees it: the artwork's pixels in `CanvasTexture`s. The Artwork stays the source of truth; this only copies from it. UI-thread only. **Depends on:** `liteui.hpp`, `core/document/artwork.hpp`, `core/document/changed_region.hpp`, `core/geometry/irect.hpp`; std. Needs UI. **Test:** none; checked by hand (the list in `docs/manual-tests.md`).
+
+The picture is cut into **tiles** of at most `kTile` = 2048 pixels, one texture each, for two reasons that are liteui's: a texture bigger than the graphics card's limit is silently not drawn at all, and shrinking a texture (zoom below 100%) rebuilds its whole mip chain every time a pixel changes, so a stroke should only cost the tile it is in. A default page is one tile. The textures use `TextureAlpha::Straight` : the Bitmap is straight alpha and liteui premultiplies on upload, only the changed box. `hasTransparency()` says whether the picture MAY have a pixel that is not opaque (exact after a full copy; after a partial one it can only turn true): the canvas draws the checkerboard under the picture only then.
 
 `class PageTexture`: `width()`, `height()`, `tileCount()`.
 - **`void sync(const Artwork&, const ChangedRegion&)`**: makes the textures match: new textures (and a full copy) when the artwork's size is not the one they have, a full copy when everything changed (or nothing was copied yet), else only the changed box, copied straight from the bitmap into the tiles it reaches (`CanvasTexture::update` with the bitmap's own stride, no intermediate copy). Nothing to do when nothing changed.

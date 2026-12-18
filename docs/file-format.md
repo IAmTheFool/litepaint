@@ -1,7 +1,7 @@
 # The .litepaint file format
 
-**LitePaint no longer writes this format.** It saves PNG or JPEG (Decision D4,
-see [decisions.md](decisions.md)). This page describes what the program still
+**LitePaint no longer writes this format.** It saves PNG or JPEG. 
+This page describes what the program still
 READS: old files are opened by drawing their strokes onto a white page of the
 file's size, through the same smoothing and line code the pen uses, and the
 result is an ordinary picture (the strokes cannot be edited afterwards, and the

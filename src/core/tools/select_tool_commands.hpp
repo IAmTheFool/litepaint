@@ -77,11 +77,11 @@ inline void SelectTool::crop(ToolContext& ctx)
     const SelectionMask keep = lifted_ ? floating_.shape() : shape_;
     deactivate(ctx);
     Bitmap out = ctx.art.bitmap().extract(r);
-    if (!keep.empty()) // outside a free-form loop: Color 2
+    if (!keep.empty()) // outside a free-form loop: Color 2, or transparent
         for (int y = 0; y < out.height(); ++y)
             for (int x = 0; x < out.width(); ++x)
                 if (!keep.contains(r.x0 + x, r.y0 + y))
-                    out.at(x, y) = ctx.altColor;
+                    out.at(x, y) = ctx.blank();
     ctx.art.replaceBitmap(std::move(out));
 }
 

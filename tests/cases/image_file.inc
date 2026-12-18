@@ -114,7 +114,7 @@ TEST_CASE("imagefile open refuses a picture bigger than the picture limit", "[im
     std::filesystem::remove(path);
 }
 
-TEST_CASE("imagefile open paints transparent and translucent pixels over the white page", "[imagefile]")
+TEST_CASE("imagefile open keeps the alpha of a PNG", "[imagefile]")
 {
     FakeCodec codec;
     Bitmap b(3, 1, Rgba8{0, 0, 0, 0});
@@ -127,8 +127,8 @@ TEST_CASE("imagefile open paints transparent and translucent pixels over the whi
     std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     const std::optional<Bitmap> got = imagefile::open(path, codec, error);
     REQUIRE(got.has_value());
-    REQUIRE(must(got).at(0, 0) == kPageColor);
-    REQUIRE(must(got).at(1, 0) == raster::over(kPageColor, Rgba8{0, 0, 0, 128}));
+    REQUIRE(must(got).at(0, 0) == Rgba8{0, 0, 0, 0});
+    REQUIRE(must(got).at(1, 0) == Rgba8{0, 0, 0, 128});
     REQUIRE(must(got).at(2, 0) == Rgba8{10, 20, 30, 255});
     std::filesystem::remove(path);
 }

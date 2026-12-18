@@ -17,8 +17,8 @@
 #include "io/text_numbers.hpp"
 
 // Opening the old .litepaint files. LitePaint used to keep a drawing as a list of
-// strokes in this plain text format; it now keeps pixels and saves PNG or JPEG
-// (Decision D4), so this file only READS the old format, and turns the strokes into
+// strokes in this plain text format; it now keeps pixels and saves PNG or JPEG,
+// so this file only READS the old format, and turns the strokes into
 // a bitmap. Nothing here writes it.
 //
 //   LITEPAINT3

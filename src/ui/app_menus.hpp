@@ -179,6 +179,9 @@ inline std::vector<Menu> makeAppMenus(AppState& state)
     tool.items.push_back(MenuItem::sep());
     tool.items.emplace_back("Smooth Edges", Key::Unknown, KeyModifiers{}, [&state] { state.smoothEdges = !state.smoothEdges; },
                             noOverlay, [&state] { return state.smoothEdges; });
+    tool.items.emplace_back("Transparent Background", Key::Unknown, KeyModifiers{},
+                            [&state] { state.colors.transparentBack = !state.colors.transparentBack; }, noOverlay,
+                            [&state] { return state.colors.transparentBack; });
 
     return {std::move(file), std::move(edit), std::move(image), std::move(view), std::move(tool)};
 }

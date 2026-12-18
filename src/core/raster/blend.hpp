@@ -29,6 +29,24 @@ constexpr Rgba8 withCoverage(Rgba8 c, int coverage)
     return c;
 }
 
+// `dst` with `coverage` / 255 of it taken away ("destination out"): how the eraser makes a pixel
+// transparent. The alpha shrinks by that fraction (rounded once); the color stays, so a
+// half-erased pixel is the same paint, half as thick. When nothing is left the result is THE
+// transparent pixel {0, 0, 0, 0}, so every fully erased pixel is equal to every other (a fill, the
+// color eraser and the history's "one color" squares rely on that).
+constexpr Rgba8 erased(Rgba8 dst, int coverage)
+{
+    const std::uint8_t a = mul255(dst.a, 255 - coverage);
+    if (a == 0)
+        return Rgba8{0, 0, 0, 0};
+    dst.a = a;
+    return dst;
+}
+
+// Equal as pictures: the same color, or both fully transparent (whatever their r g b hold: a
+// PNG may carry any color under an alpha of 0, and nobody can see it).
+constexpr bool sameColor(Rgba8 a, Rgba8 b) { return a == b || (a.a == 0 && b.a == 0); }
+
 // `src` painted over `dst` ("source over"), both straight alpha.
 //
 //   result alpha = sa + da * (1 - sa)
@@ -36,8 +54,8 @@ constexpr Rgba8 withCoverage(Rgba8 c, int coverage)
 //
 // with each channel and the alpha rounded once (see the rule above). An opaque
 // source gives the source, a fully transparent one gives the destination, and an
-// opaque destination stays opaque, so on the opaque canvas of this is
-// just  (sc * sa + dc * (255 - sa)) / 255  per channel.
+// opaque destination stays opaque, so over an opaque pixel this is just
+// (sc * sa + dc * (255 - sa)) / 255  per channel.
 constexpr Rgba8 over(Rgba8 dst, Rgba8 src)
 {
     const int sa = src.a, da = dst.a;

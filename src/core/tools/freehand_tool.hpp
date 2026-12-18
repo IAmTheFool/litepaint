@@ -21,7 +21,7 @@ public:
         finish(); // an edit left open by a gesture that never ended
         artwork_ = &ctx.art;
         ctx.art.beginEdit();
-        painter_.emplace(ctx.art, paintColor(ctx));
+        painter_.emplace(ctx.art, paintColor(ctx), paintMode(ctx));
         width_ = ctx.brush.width;
         smooth_ = smoothEdges(ctx);
         last_ = docPos;
@@ -47,6 +47,9 @@ public:
 protected:
     // The color this tool paints with (its alpha is the opacity).
     virtual Rgba8 paintColor(const ToolContext& ctx) const = 0;
+    // Whether the paint is laid over the picture (the default) or takes it away (the eraser, when
+    // it erases to transparent).
+    virtual PaintMode paintMode(const ToolContext&) const { return PaintMode::Over; }
     // Whether this gesture uses smooth (anti-aliased) lines.
     virtual bool smoothEdges(const ToolContext& ctx) const = 0;
     // The first point (a click leaves a dot of the brush's size).

@@ -20,7 +20,7 @@ The tests cover `core/`, `io/` and `state/`. None of those include `liteui.hpp`,
 
 The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are checked by compiling them against `liteui.hpp` and by running the app. This is why logic that can be tested is kept out of the UI: `Viewport` (zoom, scroll, scrollbar and drag math), the tools, the color picker maths, the status text, the unsaved-changes tracking and the file commands' state logic all live in `core/` or `AppState` and are tested through plain function calls, while the panels only forward events to them and show what they return.
 
-775 cases in 42 files. A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 623. (The per-tag table below predates new tags: `colors` 8, `wheel` 9, `lifecycle` 9, `hsl`/`palette`/`popup`/`zoom`/`status`/`ribbon` 19, in `colors.inc`, `wheel.inc`, `tool_lifecycle.inc`, `ribbon.inc`. The old `drawing.inc` and `litepaint_file.inc` are gone.)
+788 cases in 43 files (`transparency.inc`: 13 cases, tag `transparency`). A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 623. (The per-tag table below predates new tags: `colors` 8, `wheel` 9, `lifecycle` 9, `hsl`/`palette`/`popup`/`zoom`/`status`/`ribbon` 19, in `colors.inc`, `wheel.inc`, `tool_lifecycle.inc`, `ribbon.inc`. The old `drawing.inc` and `litepaint_file.inc` are gone.)
 
 | Tag | Cases | Files | Covers |
 |---|---|---|---|

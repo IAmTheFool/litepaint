@@ -50,7 +50,7 @@ inline Bitmap transformed(const Bitmap& in, Transform t)
         {
             const Source s = sourceOf(t, x, y, w, h);
             Rgba8 p = in.at(s.x, s.y);
-            if (t == Transform::InvertColors)
+            if (t == Transform::InvertColors && p.a != 0) // nothing to invert in a transparent pixel
                 p = Rgba8{static_cast<std::uint8_t>(255 - p.r), static_cast<std::uint8_t>(255 - p.g),
                           static_cast<std::uint8_t>(255 - p.b), p.a};
             out.at(x, y) = p;

@@ -30,8 +30,9 @@
 //         colours, monochrome); a GIF for .gif; a 24-bit TIFF for .tif or .tiff. Which names are
 //         ones we write, and what Save As suggests, is below.
 //
-// The picture is opaque (Decision D5): a picture with transparent pixels opens
-// painted over the white page.
+// Transparency (Phase 9): a PNG keeps its alpha on open and on save. Any other format (JPEG, BMP,
+// GIF, TIFF) is painted over the white page on open (a GIF's or TIFF's transparent pixels come out
+// white), and saving to one of them does the same first, so a transparent pixel is white, not black.
 namespace imagefile
 {
 inline constexpr int kJpegQuality = SaveSettings::kDefaultJpegQuality;
@@ -108,8 +109,19 @@ inline SaveKind saveKindFor(const std::string& path)
     return f == ImageFormat::Jpeg ? SaveKind::Jpeg : isBmp(f) ? SaveKind::Bmp : SaveKind::Direct;
 }
 
+// The picture painted over the white page: what a format without alpha gets.
+inline Bitmap flattenedOnWhite(Bitmap bitmap)
+{
+    for (int y = 0; y < bitmap.height(); ++y)
+        for (Rgba8 *p = bitmap.row(y), *e = p + bitmap.width(); p != e; ++p)
+            if (p->a != 255)
+                *p = raster::over(kPageColor, *p);
+    return bitmap;
+}
+
 // The picture in the file at `path`, or nothing with the reason in `error`
-// (missing, too big, not a picture, larger than the picture limit).
+// (missing, too big, not a picture, larger than the picture limit). A PNG keeps its alpha;
+// every other format is flattened over the white page.
 inline std::optional<Bitmap> open(const std::string& path, const ImageCodec& codec, std::string& error)
 {
     error.clear();
@@ -171,12 +183,7 @@ inline std::optional<Bitmap> open(const std::string& path, const ImageCodec& cod
         return std::nullopt;
     }
     Bitmap bitmap = Bitmap::fromImage(*image);
-    // Transparent and translucent pixels are painted over the white page.
-    for (int y = 0; y < bitmap.height(); ++y)
-        for (Rgba8 *p = bitmap.row(y), *e = p + bitmap.width(); p != e; ++p)
-            if (p->a != 255)
-                *p = raster::over(kPageColor, *p);
-    return bitmap;
+    return formatForPath(path) == ImageFormat::Png ? bitmap : flattenedOnWhite(std::move(bitmap));
 }
 
 // Writes the picture to `path` as a PNG, JPEG, BMP, GIF or TIFF (by the file name), atomically (see
@@ -187,7 +194,10 @@ inline bool save(const Bitmap& bitmap, const std::string& path, const ImageCodec
 {
     error.clear();
     std::vector<std::uint8_t> bytes;
-    if (!codec.encode(bitmap.toImage(), settings.resolve(formatForPath(path)), settings.quality(), bytes, error))
+    const ImageFormat format = settings.resolve(formatForPath(path));
+    const RasterImage image = format != ImageFormat::Png && bitmap.hasTransparency() ? flattenedOnWhite(bitmap).toImage()
+                                                                                    : bitmap.toImage();
+    if (!codec.encode(image, format, settings.quality(), bytes, error))
     {
         if (error.empty())
             error = "The picture could not be encoded";

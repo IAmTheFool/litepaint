@@ -33,7 +33,7 @@ inline void transformImage(AppState& s, Transform t)
 }
 
 // Resize, then skew horizontally, then vertically, as one undo step. Only the whole
-// picture: it does nothing while there is a selection. New corners take Color 2.
+// picture: it does nothing while there is a selection. New corners take Color 2 (or are transparent).
 inline void resizeSkewImage(AppState& s, int width, int height, int skewX, int skewY)
 {
     if (hasSelection(s))
@@ -41,9 +41,9 @@ inline void resizeSkewImage(AppState& s, int width, int height, int skewX, int s
     s.finishToolWork();
     Bitmap out;
     if (width >= 1 && height >= 1 && width <= kMaxPageSize && height <= kMaxPageSize)
-        out = skewed(resized(s.artwork.bitmap(), width, height), skewX, true, s.colors.color2);
+        out = skewed(resized(s.artwork.bitmap(), width, height), skewX, true, s.colors.blank());
     if (!out.empty())
-        out = skewed(out, skewY, false, s.colors.color2);
+        out = skewed(out, skewY, false, s.colors.blank());
     if (out.empty())
         return s.notice.set("That size is too large");
     s.artwork.replaceBitmap(std::move(out));
@@ -68,13 +68,13 @@ inline bool beginCanvasResize(AppState& s, Point p)
 }
 
 // The release: nothing is scaled. The picture stays at the top-left; a smaller size
-// cuts it off and new area takes Color 2. One undo step.
+// cuts it off and new area takes Color 2 (or is transparent). One undo step.
 inline void commitCanvasResize(AppState& s)
 {
     if (!s.canvasResize.active())
         return;
     s.canvasResize.end();
-    Bitmap out(s.canvasResize.width, s.canvasResize.height, s.colors.color2);
+    Bitmap out(s.canvasResize.width, s.canvasResize.height, s.colors.blank());
     out.blit(s.artwork.bitmap(), 0, 0);
     s.artwork.replaceBitmap(std::move(out));
     s.syncViewportToArtwork();
@@ -92,14 +92,14 @@ inline void addCanvasResizeOverlay(AppState& s, ToolOverlay& o)
         o.dashedRect({0, 0}, {static_cast<float>(s.canvasResize.width), static_cast<float>(s.canvasResize.height)});
 }
 
-// Image > Properties: the canvas size (nothing is scaled, new area takes Color 2),
+// Image > Properties: the canvas size (nothing is scaled, new area takes Color 2 or is transparent),
 // then black and white if asked, as one undo step. Not with a selection.
 inline void applyProperties(AppState& s, int width, int height, bool mono)
 {
     if (hasSelection(s) || width < 1 || height < 1 || width > kMaxPageSize || height > kMaxPageSize)
         return;
     s.finishToolWork();
-    Bitmap out(width, height, s.colors.color2);
+    Bitmap out(width, height, s.colors.blank());
     out.blit(s.artwork.bitmap(), 0, 0);
     if (mono)
         out = blackAndWhite(std::move(out));

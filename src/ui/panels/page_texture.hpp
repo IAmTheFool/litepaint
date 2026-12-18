@@ -8,7 +8,7 @@
 #include "core/geometry/irect.hpp"
 
 // The picture as the GPU sees it: the artwork's pixels in CanvasTextures that the
-// canvas draws with one textured rectangle each (Decision D6, replacing the stroke
+// canvas draws with one textured rectangle each (replacing the stroke
 // replay). The Artwork stays the source of truth; this only copies from it.
 //
 // The picture is cut into TILES of at most kTile x kTile pixels, one texture each,
@@ -28,6 +28,11 @@ public:
     int height() const { return h_; }
     std::size_t tileCount() const { return tiles_.size(); }
 
+    // Whether the picture MAY have a pixel that is not opaque (the checkerboard goes under it only
+    // then). Exact after a full copy; after a partial one it can only turn true, so a picture
+    // whose last transparent pixel was painted over keeps its checkerboard until the next full copy.
+    bool hasTransparency() const { return transparent_; }
+
     // Makes the textures match the artwork: new textures (and a full copy) when its
     // size is not the one they have, a full copy when everything changed or nothing
     // was copied yet, else only the box that changed. Nothing to do when nothing did.
@@ -42,7 +47,11 @@ public:
         }
         if (!full && !changed.any())
             return;
-        copy(bm, full ? bm.bounds() : bm.bounds().intersect(changed.bounds()));
+        const IRect box = full ? bm.bounds() : bm.bounds().intersect(changed.bounds());
+        if (full)
+            transparent_ = false;
+        transparent_ = transparent_ || bm.hasTransparency(box);
+        copy(bm, box);
     }
 
     // Draws the tiles that reach `visible` (pixels), at their place under the
@@ -79,11 +88,10 @@ private:
             for (int tx = 0; tx < cols_; ++tx)
             {
                 const IRect r = tileRect(tx, ty);
-                // Premultiplied: the picture is opaque, so its bytes are
-                // already what the texture wants and nothing is converted. Switch to
-                // Straight when the picture gets transparency.
+                // Straight: the Bitmap is straight alpha, and liteui premultiplies on upload (only
+                // the changed box). Opaque pixels come out the same.
                 tiles_.push_back(std::make_shared<CanvasTexture>(r.width(), r.height(), PixelFormat::RGBA8_UNORM,
-                                                                 TextureAlpha::Premultiplied));
+                                                                 TextureAlpha::Straight));
             }
     }
 
@@ -103,5 +111,6 @@ private:
     }
 
     int w_ = 0, h_ = 0, cols_ = 0, rows_ = 0;
+    bool transparent_ = false;
     std::vector<std::shared_ptr<CanvasTexture>> tiles_;
 };

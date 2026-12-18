@@ -80,7 +80,7 @@ struct AppState : ToolActions
     void clearCanvas()
     {
         finishToolWork();
-        artwork.clear();
+        artwork.clear(colors.transparentBack ? Rgba8{0, 0, 0, 0} : kPageColor);
     }
 
     // ---- tools ----
@@ -129,18 +129,20 @@ struct AppState : ToolActions
     // (same results, the slow part on a worker); these stay for code that wants
     // the answer at once, and they are what the background ones are checked against.
 
-    // A new white page. Callers go through guard() first when it may discard work.
-    // False (and a notice) when there is not enough memory for it.
-    bool newDocument(int width, int height)
+    // A new page, white or (`transparent`) fully transparent. It does not touch the "transparent
+    // background" switch: that is only ever changed by the user. Callers go through guard() first
+    // when it may discard work. False (and a notice) when there is not enough memory for it.
+    bool newDocument(int width, int height, bool transparent = false)
     {
         finishToolWork();
-        if (!resetDocument(width, height))
+        if (!resetDocument(width, height, transparent ? Rgba8{0, 0, 0, 0} : kPageColor))
         {
             notice.set("Not enough memory for a picture that size");
             return false;
         }
         syncViewportToArtwork();
-        notice.set("New " + std::to_string(artwork.width()) + " x " + std::to_string(artwork.height()) + " document");
+        notice.set("New " + std::to_string(artwork.width()) + " x " + std::to_string(artwork.height()) +
+                   (transparent ? " transparent document" : " document"));
         return true;
     }
 

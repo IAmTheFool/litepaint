@@ -18,7 +18,7 @@ struct ToolState
     ShapeOptions shapes; // the Shape tool's shape, outline and fill
     CustomColors customColors; // saved with "Add to Custom Colors"
     RecentColors recentColors; // colors drawn with, newest first
-    // Anti-alias the eraser and the shapes (Decision D3). Off by default: hard pixels,
+    // Anti-alias the eraser and the shapes. Off by default: hard pixels,
     // like classic Paint. The pen always smooths. Toggled in the Tool menu.
     bool smoothEdges = false;
     TextOptions textOptions; // the Text tool's font and style

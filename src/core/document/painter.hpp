@@ -24,17 +24,26 @@
 // own paint off again: restore() puts the base pixels back, which is how a shape
 // preview is redrawn without keeping the picture around.
 //
-// The color's alpha is the opacity. A painter belongs to ONE edit: when the edit
+// The color's alpha is the opacity. A painter in Erase mode paints no color: the same rule
+// takes that much of the pixel's alpha away (raster::erased), so a soft edge is a soft hole.
+// A painter belongs to ONE edit: when the edit
 // ends (or a new document replaces it) alive() turns false and every call does
 // nothing, so a tool that outlives a Clear cannot draw on the page.
 //
 // Draw inside draw(): it runs your function with the painter as the sink and then
 // tells the surface what changed, once.
+// What a painter does to a pixel it covers: lay its color over it, or take it away.
+enum class PaintMode
+{
+    Over,
+    Erase,
+};
+
 class Painter
 {
 public:
-    Painter(PaintSurface& surface, Rgba8 color)
-        : s_(surface), color_(color), session_(surface.session())
+    Painter(PaintSurface& surface, Rgba8 color, PaintMode mode = PaintMode::Over)
+        : s_(surface), color_(color), mode_(mode), session_(surface.session())
     {
         const Bitmap& b = s_.pixels();
         cols_ = (b.width() + kChunkSize - 1) / kChunkSize;
@@ -79,7 +88,8 @@ public:
         if (c.cover[i] == 0)
             c.base[i] = px;
         c.cover[i] = coverage;
-        px = raster::over(c.base[i], raster::withCoverage(color_, coverage));
+        px = mode_ == PaintMode::Erase ? raster::erased(c.base[i], coverage)
+                                       : raster::over(c.base[i], raster::withCoverage(color_, coverage));
         const IRect one{x, y, x + 1, y + 1};
         dirty_ = dirty_.united(one);
         painted_ = painted_.united(one);
@@ -152,6 +162,7 @@ private:
 
     PaintSurface& s_;
     Rgba8 color_;
+    PaintMode mode_;
     std::uint64_t session_;
     int cols_ = 0, rows_ = 0;
     std::vector<std::unique_ptr<Chunk>> chunks_;

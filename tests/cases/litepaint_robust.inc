@@ -1,5 +1,5 @@
 // The .litepaint reader (io/litepaint_import.hpp) against damaged, hostile and unusual
-// input. LitePaint no longer writes this format (Decision D4), so the samples are text
+// input. LitePaint no longer writes this format, so the samples are text
 // that older versions wrote, plus rbWrite below, a writer that exists only in these tests
 // to make well-formed files of any shape. The promise under test:
 //   * a file is either refused, or it is read into a picture that is sound (finite

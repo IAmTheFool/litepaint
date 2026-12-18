@@ -15,7 +15,7 @@ static_assert(sizeof(Rgba8) == 4 && std::is_trivially_copyable_v<Rgba8>,
               "Bitmap copies pixels as raw bytes: Rgba8 must be 4 plain bytes, r g b a");
 
 // The picture itself: width x height pixels of Rgba8, row after row from the top,
-// no padding (Decision D1). Straight (not premultiplied) alpha, like everything
+// no padding. Straight (not premultiplied) alpha, like everything
 // else in core/. A Bitmap is a plain value: copying it copies the pixels, moving
 // it moves the buffer.
 //
@@ -94,6 +94,24 @@ public:
         return first;
     }
     std::optional<Rgba8> uniform() const { return uniform(bounds()); }
+
+    // True when some pixel of `r` (clipped to the bitmap) is not fully opaque. Reads only the
+    // alpha bytes, so it is cheap enough to run over every box that changes.
+    bool hasTransparency(const IRect& r) const
+    {
+        const IRect clip = bounds().intersect(r);
+        for (int y = clip.y0; y < clip.y1; ++y)
+        {
+            const Rgba8* p = row(y) + clip.x0;
+            std::uint8_t lowest = 255;
+            for (int x = 0; x < clip.width(); ++x)
+                lowest = std::min(lowest, p[x].a);
+            if (lowest != 255)
+                return true;
+        }
+        return false;
+    }
+    bool hasTransparency() const { return hasTransparency(bounds()); }
 
     // A copy of the pixels of `r`, clipped to the bitmap first: the result is as
     // big as the part of `r` that was inside (0 x 0 when none was). Use

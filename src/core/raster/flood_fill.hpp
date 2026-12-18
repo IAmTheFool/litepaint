@@ -3,13 +3,14 @@
 #include <utility>
 #include <vector>
 #include "core/raster/bitmap.hpp"
+#include "core/raster/blend.hpp"
 
 namespace raster
 {
 
 // Flood fill by scanline runs, without recursion (so a big picture cannot overflow
 // the stack): take a seed, grow it left and right to the whole horizontal run of
-// pixels that have EXACTLY the seed pixel's color, report that run, then look at
+// pixels that have EXACTLY the seed pixel's color (all fully transparent pixels count as one color), report that run, then look at
 // the rows above and below it and seed every separate run of matching pixels
 // there. Contiguity is 4-way: a pixel joins through a shared EDGE, never a corner,
 // so a fill does not leak through a diagonal gap.
@@ -28,7 +29,7 @@ std::size_t floodFill(const Bitmap& bm, int seedX, int seedY, Sink& sink)
     const Rgba8 target = bm.at(seedX, seedY);
     std::vector<bool> done(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), false);
     auto index = [w](int x, int y) { return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x); };
-    auto open = [&](int x, int y) { return !done[index(x, y)] && bm.at(x, y) == target; };
+    auto open = [&](int x, int y) { return !done[index(x, y)] && raster::sameColor(bm.at(x, y), target); };
 
     std::size_t count = 0;
     std::vector<std::pair<int, int>> seeds{{seedX, seedY}};

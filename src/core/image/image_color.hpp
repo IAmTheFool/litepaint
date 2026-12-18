@@ -9,6 +9,6 @@ struct Rgb
     std::uint8_t r = 0, g = 0, b = 0;
 };
 
-// A channel with alpha laid over the white page (the picture is opaque, Decision D5).
+// A channel with alpha laid over the white page (the picture is opaque.
 inline int overWhite(int c, int a) { return (c * a + 255 * (255 - a) + 127) / 255; }
 } // namespace imgcolor

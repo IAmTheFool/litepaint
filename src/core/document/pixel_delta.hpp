@@ -7,7 +7,7 @@
 #include "core/geometry/irect.hpp"
 #include "core/raster/bitmap.hpp"
 
-// The size, in pixels, of the squares the history saves pixels in (Decision D2).
+// The size, in pixels, of the squares the history saves pixels in.
 // A stroke costs memory only for the squares it crossed.
 inline constexpr int kChunkSize = 128;
 

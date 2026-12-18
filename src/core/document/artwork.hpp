@@ -21,7 +21,7 @@ inline constexpr float kPageH = 1056.0f;
 inline constexpr int kMinPageSize = 1;
 inline constexpr int kMaxPageSize = 8192;
 
-// What a new page and the eraser are filled with. The picture is opaque (Decision D5).
+// What a new page and the eraser are filled with. The picture is opaque.
 inline constexpr Rgba8 kPageColor{255, 255, 255, 255};
 
 // The picture as it was at one moment, and the revision it had. A plain value that
@@ -36,8 +36,8 @@ struct ArtworkSnapshot
 // The document: a bitmap, and the history of the edits made to it.
 //
 // EDITS. Every change to the pixels happens inside an EDIT: beginEdit(), then
-// writes (usually through a Painter), then commitEdit(), which is ONE undo step
-// (Decision D2). While an edit runs, the first write into each 128 x 128 square
+// writes (usually through a Painter), then commitEdit(), which is ONE undo step.
+// While an edit runs, the first write into each 128 x 128 square
 // saves that square's old pixels (willWrite / touch); at commit the squares whose
 // pixels really changed become a PixelDeltaCommand with their before and after, so
 // a stroke costs memory only for the squares it crossed. An edit that changed
@@ -164,10 +164,10 @@ public:
         revision_ = beginRevision_;
     }
 
-    // Fills the whole picture with the page color, as one undo step. Not an edit
+    // Fills the whole picture with `with` (the page color, or transparent), as one undo step. Not an edit
     // (no step, same revision) when it is all that color already. An edit in progress
     // is committed first.
-    void clear()
+    void clear(Rgba8 with = kPageColor)
     {
         beginEdit();
         // Square by square, and only the squares that are not already blank, so clearing a
@@ -177,10 +177,10 @@ public:
             {
                 const IRect sq = page_.bitmap.bounds().intersect(IRect{x, y, x + kChunkSize, y + kChunkSize});
                 const std::optional<Rgba8> blank = page_.bitmap.uniform(sq);
-                if (blank && *blank == kPageColor)
+                if (blank && *blank == with)
                     continue;
                 touch(sq);
-                page_.bitmap.fillRect(sq, kPageColor);
+                page_.bitmap.fillRect(sq, with);
                 changed(sq);
             }
         commitEdit();
@@ -188,9 +188,9 @@ public:
 
     // ---- replacing the document (New, Open): a fresh history ----
 
-    // A new white picture of this size (clamped to 1..8192). Unchanged when memory
+    // A new picture of this size (clamped to 1..8192), white unless `fill` says otherwise. Unchanged when memory
     // for it cannot be had (std::bad_alloc is thrown).
-    void reset(int width, int height) { setBitmap(Bitmap(clampSize(width), clampSize(height), kPageColor)); }
+    void reset(int width, int height, Rgba8 fill = kPageColor) { setBitmap(Bitmap(clampSize(width), clampSize(height), fill)); }
 
     // Makes `bitmap` the picture. An open edit is dropped, painters stop, the
     // history starts again, and the whole picture counts as changed. An empty bitmap

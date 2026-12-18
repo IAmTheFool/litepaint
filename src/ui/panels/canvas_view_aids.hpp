@@ -6,6 +6,7 @@
 #include "core/geometry/irect.hpp"
 #include "core/viewport/grid.hpp"
 #include "core/viewport/viewport.hpp"
+#include "ui/panels/checkerboard.hpp"
 #include "ui/color_convert.hpp"
 #include "ui/panels/page_geometry.hpp"
 #include "ui/panels/page_texture.hpp"
@@ -81,6 +82,8 @@ inline void drawNavigator(CanvasContext& ctx, const Viewport& vp, const Artwork&
     ctx.beginPath();
     ctx.rect(n.px, n.py, n.pw, n.ph);
     ctx.clip();
+    if (texture.hasTransparency())
+        drawCheckerboard(ctx, n.px, n.py, n.pw, n.ph, kNavigatorCheckerCell, DirtyRect{n.px, n.py, n.pw, n.ph});
     ctx.translate(n.px, n.py);
     ctx.scale(n.scale, n.scale);
     texture.draw(ctx, IRect{0, 0, artwork.width(), artwork.height()});
