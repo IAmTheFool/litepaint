@@ -8,6 +8,7 @@
 #include <vector>
 #include "io/file_name.hpp"
 #include "io/image_file.hpp"
+#include "io/picture_file.hpp"
 #include "state/app_state.hpp"
 #include "state/background_state.hpp"
 
@@ -54,7 +55,7 @@ struct SaveOutcome
 // What the worker of an open hands back: the picture, or why not.
 struct OpenOutcome
 {
-    std::optional<Bitmap> bitmap;
+    std::optional<std::vector<Layer>> layers; // bottom first; a flat picture is one
     std::string error;
 };
 
@@ -63,7 +64,8 @@ inline bool saveFileAsync(AppState& s, const std::string& path, JobDone onDone =
     if (filejobs::refuseWhileBusy(s))
         return false;
     s.finishToolWork(); // the file holds a finished picture, not a shape being edited
-    ArtworkSnapshot snap = s.artwork.snapshot();
+    ArtworkSnapshot snap = s.artwork.snapshot(imagefile::isOra(path)); // an .ora gets the layers
+    const bool flat = picturefile::flattens(path, s.artwork.layerCount());
     const unsigned revision = snap.revision;
     const unsigned gen = s.generation();
     ImageCodec* codec = &s.ports.imageCodec();
@@ -74,10 +76,10 @@ inline bool saveFileAsync(AppState& s, const std::string& path, JobDone onDone =
         [snap = std::move(snap), path, codec, settings]
         {
             std::string error;
-            const bool ok = imagefile::save(snap.bitmap, path, *codec, settings, error);
+            const bool ok = picturefile::save(snap, path, *codec, settings, error);
             return SaveOutcome{ok, std::move(error)};
         },
-        [&s, path, revision, gen, onDone = std::move(onDone)](workers::Outcome<SaveOutcome> r)
+        [&s, path, revision, gen, flat, onDone = std::move(onDone)](workers::Outcome<SaveOutcome> r)
         {
             const bool ok = r && r->ok;
             if (ok)
@@ -88,10 +90,11 @@ inline bool saveFileAsync(AppState& s, const std::string& path, JobDone onDone =
                 s.notice.set("Saved " + baseName(path)); // written, but the document is another one now: leave it be
             else
             {
-                s.markSavedAt(revision);
+                if (!flat)
+                    s.markSavedAt(revision); // a flat save of several layers leaves the document unsaved
                 s.currentPath = path;
                 s.title = baseName(path);
-                s.notice.set("Saved " + s.title);
+                s.notice.set("Saved " + s.title + (flat ? AppState::flatSaveNote() : std::string()));
             }
             if (onDone)
                 onDone(ok ? JobResult::Ok : JobResult::Failed);
@@ -119,13 +122,13 @@ inline bool openFileAsync(AppState& s, const std::string& path, JobDone onDone =
         [path, codec]
         {
             OpenOutcome out;
-            out.bitmap = imagefile::open(path, *codec, out.error);
+            out.layers = picturefile::open(path, *codec, out.error);
             return out;
         },
         [&s, path, revision, gen, onDone = std::move(onDone)](workers::Outcome<OpenOutcome> r)
         {
             JobResult result = JobResult::Failed;
-            if (!r || !r->bitmap)
+            if (!r || !r->layers)
                 s.notice.set(AppState::couldNot("open", path, r ? r->error : std::string()));
             else if (gen != s.generation() || s.artwork.revision() != revision)
             {
@@ -134,7 +137,7 @@ inline bool openFileAsync(AppState& s, const std::string& path, JobDone onDone =
             }
             else
             {
-                s.adoptPicture(std::move(*r->bitmap), path);
+                s.adoptPicture(std::move(*r->layers), path);
                 s.syncViewportToArtwork();
                 s.notice.set("Opened " + s.title);
                 result = JobResult::Ok;

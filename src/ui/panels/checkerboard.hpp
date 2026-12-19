@@ -3,7 +3,7 @@
 #include <cmath>
 #include "liteui.hpp"
 
-// The checkerboard that shows through the transparent pixels of the picture (Phase 9). Drawn under
+// The checkerboard that shows through the transparent pixels of the picture. Drawn under
 // the picture's textures, so an opaque pixel hides it; it is not part of the picture and never saved.
 //
 // liteui has no pattern fill, so the dark squares are DASHED LINES a cell wide: one path of all the

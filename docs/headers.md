@@ -312,6 +312,9 @@ An action that waits for the user's answer to "Save changes?". Knows nothing abo
 
 **`void cancel()`**: drops the held action without running it.
 
+### `state/layer_commands.hpp`
+`namespace layercmd`: the Layers panel's commands, each finishing what a tool holds first (`finishToolWork`): `add`, `duplicate`, `removeActive`, `moveActiveUp`, `moveActiveDown`, `mergeActiveDown`, `flattenAll`, `select`, `toggleVisible`, `setOpacityPercent`, `rename`; and `canAdd`, `canDelete`, `canMergeDown`, `canFlatten`, `opacityPercent`. **Test:** `cases/layers.inc`.
+
 ### `state/image_commands.hpp`
 The Image menu and the ribbon's Image group. Free functions of the state (like `state/selection_commands.hpp`), `inline`, global namespace.
 
@@ -490,7 +493,7 @@ Pixel arithmetic with no document in sight. Everything is integer math, so a pic
 `empty()` (`x1 <= x0 || y1 <= y0`), `width()` / `height()` (0 when empty), `contains(x, y)`, `intersect(o)` (the empty result is always `{0, 0, 0, 0}`, never a box with its corners the wrong way round), `united(o)` (an empty box adds nothing), `grown(m)`, and `==` (**every empty box is equal**).
 
 ### `core/raster/bitmap.hpp`
-The picture itself: `width x height` pixels of `Rgba8`, row-major from the top, no padding, straight alpha. A plain value: copying copies the pixels. `hasTransparency(box)` / `hasTransparency()` : true when some pixel of the box is not fully opaque; it reads only the alpha bytes. **Depends on:** `core/color/rgba.hpp`, `core/geometry/irect.hpp`, `core/image/raster_image.hpp`; std: `<algorithm>`, `<cstddef>`, `<cstdint>`, `<cstring>`, `<optional>`, `<type_traits>`, `<utility>`, `<vector>`. **Test:** `cases/raster.inc`.
+The picture itself: `width x height` pixels of `Rgba8`, row-major from the top, no padding, straight alpha. A plain value: copying copies the pixels. `hasTransparency(box)` / `hasTransparency()`: true when some pixel of the box is not fully opaque; it reads only the alpha bytes. **Depends on:** `core/color/rgba.hpp`, `core/geometry/irect.hpp`, `core/image/raster_image.hpp`; std: `<algorithm>`, `<cstddef>`, `<cstdint>`, `<cstring>`, `<optional>`, `<type_traits>`, `<utility>`, `<vector>`. **Test:** `cases/raster.inc`.
 
 A `static_assert` ties `Rgba8` to 4 plain bytes, because pixels are copied as raw bytes.
 
@@ -511,7 +514,7 @@ A `static_assert` ties `Rgba8` to 4 plain bytes, because pixels are copied as ra
 ### `core/raster/blend.hpp`
 Pixel arithmetic in integers. **The rounding rule, used by everything:** a result is the exact value rounded to the nearest whole number, an exact tie going up, and rounded **once**, from the exact numerator (never a rounded intermediate that is rounded again): `(numerator + divisor / 2) / divisor`. Dividing by 255 can never tie (255 is odd). **Depends on:** `core/color/rgba.hpp`, `<cstdint>`. **Test:** `cases/raster.inc` (`[blend]`).
 
-`namespace raster`: `div255(x)` (round of `x / 255`, exact on multiples of 255), `mul255(a, b)` (round of `a * b / 255`), `withCoverage(c, coverage)` (the color with its alpha scaled by a coverage 0..255), and `over(dst, src)`: "source over" on straight alpha. An opaque source gives the source, a clear one the destination, an opaque destination stays opaque (per channel `(sc * sa + dc * (255 - sa)) / 255`, one rounding), and the general case computes alpha and color from one exact numerator each. A test checks it against the exact rational formula for 20,000 random pixel pairs. Also : `erased(dst, coverage)`, "destination out": the alpha loses that fraction (rounded once), the color stays, and when nothing is left the result is exactly `{0, 0, 0, 0}`; and `sameColor(a, b)`: equal, or both fully transparent whatever their r g b. **Test:** also `cases/transparency.inc`.
+`namespace raster`: `div255(x)` (round of `x / 255`, exact on multiples of 255), `mul255(a, b)` (round of `a * b / 255`), `withCoverage(c, coverage)` (the color with its alpha scaled by a coverage 0..255), and `over(dst, src)`: "source over" on straight alpha. An opaque source gives the source, a clear one the destination, an opaque destination stays opaque (per channel `(sc * sa + dc * (255 - sa)) / 255`, one rounding), and the general case computes alpha and color from one exact numerator each. A test checks it against the exact rational formula for 20,000 random pixel pairs. Also: `erased(dst, coverage)`, "destination out": the alpha loses that fraction (rounded once), the color stays, and when nothing is left the result is exactly `{0, 0, 0, 0}`; and `sameColor(a, b)`: equal, or both fully transparent whatever their r g b. **Test:** also `cases/transparency.inc`.
 
 ### `core/raster/stamp.hpp`
 **`class Stamp`**: the pen's tip, a small mask pressed on a point. `Stamp::round(size)` is the pixels whose center is inside the circle of diameter `size` (exact integer test: sizes 1, 2, 3, 4, 5 have 1, 4, 9, 12, 21 pixels); `Stamp::square(size)`. Coverage is 0 or 255 (hard edges, D3). Pressed on a CENTER pixel it reaches `left() = size / 2` before and `right()` after, so an odd size is centered and an even one leans right and down. `at(i, j)`, `size()`, `pixelCount()`, and for solid stamps `solid()` and `rowFirst(j)` / `rowLast(j)` (each row is one run).
@@ -538,11 +541,11 @@ Rectangles and ellipses as pixels, given as a half-open `IRect` of pixels. `limi
 ## Core: document
 
 ### `core/document/artwork.hpp`
-The document: one bitmap (straight alpha, opaque unless the user makes it transparent: D19) and the history of the edits made to it. Replaces `Drawing`.
+The document: layers of bitmaps (straight alpha, D1, D19, D20), which one is active, and the history of the edits made to them. `bitmap()` and `pixels()` are the ACTIVE layer, so tools work unchanged; `flat()`, `flatRegion(r)` and `flatAt(x, y)` are the picture as seen. Layer reads: `layers()`, `layerCount()`, `activeLayer()`, `layersRevision()`; `setActiveLayer(i)` (no undo step, `revision()` unchanged); `run(cmd)` runs a layer command as one step; `replaceAll(bitmaps)` and `mapLayers(fn(bitmap, layerIndex))` change every layer's bitmap in one step. Replaces `Drawing`. Over the 300-line limit's edge on purpose: nothing more goes in, see `edit_chunks.hpp` and `layer_ops.hpp`.
 
 **Depends on:** `core/color/rgba.hpp`, `core/document/changed_region.hpp`, `core/document/history.hpp`, `core/document/paint_surface.hpp`, `core/document/pixel_delta.hpp`; std: `<algorithm>`, `<cstdint>`, `<memory>`, `<optional>`, `<utility>`, `<vector>`. No UI. **Test:** `cases/artwork.inc`.
 
-**Constants:** `kPageW` / `kPageH` (816 x 1056, the default size, floats), `kMinPageSize` 1, `kMaxPageSize` 8192, `kPageColor` (opaque white: what a new page and the eraser are filled with). `struct ArtworkSnapshot { Bitmap bitmap; unsigned revision; }`: a copy a worker thread can write out.
+**Constants:** `kPageW` / `kPageH` (816 x 1056, the default size, floats), `kMinPageSize` 1, `kMaxPageSize` 8192 (both in `page_limits.hpp`), `kPageColor` (opaque white: what a new page and the eraser are filled with). `ArtworkSnapshot { Bitmap bitmap; unsigned revision; std::vector<Layer> layers; }` (`artwork_snapshot.hpp`): a copy a worker thread can write out; `bitmap` is the picture as seen, `layers` is filled only by `snapshot(true)`.
 
 **`class Artwork final : public PaintSurface`.** Moves, never copies (it owns commands).
 
@@ -564,6 +567,30 @@ The document: one bitmap (straight alpha, opaque unless the user makes it transp
 | `reset(w, h, fill = kPageColor)`, `setBitmap(bitmap)` | New and Open: a fresh history, everything changed, an open edit dropped and every painter stopped (`session()` changes); `setBitmap` refuses an empty bitmap |
 | `undo()`, `redo()` | through the history; `changed()` gets the step's box, not "all" |
 | `accepting()`, `session()`, `willWrite(r)`, `wrote(r)` | the `PaintSurface` interface |
+
+### `core/document/layer.hpp`
+`kMaxLayers` (32); `LayerProps { name, visible, opacity }` (0 to 255); `Layer { Bitmap bitmap; name; visible; opacity }` with `props()` / `setProps()`. **Depends on:** `core/raster/bitmap.hpp`. **Test:** `cases/layers.inc`.
+
+### `core/document/composite.hpp`
+`namespace layers`: `flatAt(layers, x, y)`, `flatRegion(layers, rect)`, `flatten(layers)`, `mergedDown(lower, upper)`: the visible layers painted bottom to top with `raster::over`, alpha scaled by the layer's opacity; the bottom visible layer's pixel is kept as it is (D20). **Depends on:** `layer.hpp`, `core/raster/blend.hpp`. **Test:** `cases/layers.inc`.
+
+### `core/document/layer_commands.hpp`
+The undoable layer operations as `Command`s (rule 17): `AddLayerCommand`, `DeleteLayerCommand`, `MoveLayerCommand`, `LayerPropsCommand`, `MergeDownCommand`, `FlattenCommand`. A command that takes a layer off the page holds it and counts it in `bytes()`. Indexes are trusted: make them through `layer_ops.hpp`. **Test:** `cases/layers.inc`.
+
+### `core/document/layer_ops.hpp`
+`namespace layerops`: `addLayer`, `duplicateLayer`, `deleteLayer`, `moveLayer`, `setLayerProps`, `setLayerVisible`, `setLayerOpacity`, `renameLayer`, `mergeLayerDown`, `flattenLayers`, `freshName`. Each is one undo step, checks its indexes, returns whether it did anything, and reports a failed allocation as `false`. **Test:** `cases/layers.inc`.
+
+### `io/zip.hpp`, `io/inflate.hpp`
+`zip::Writer` (`add(name, bytes)`, `finish()`: stored entries, fixed date, no zip64), `zip::Reader` (`open(bytes)`, `has`, `read(name, limit)`: stored and deflated, CRC-checked, entry count and sizes capped), `zip::crc32`; `zip::inflate(in, out, limit)`: raw DEFLATE (RFC 1951), strict. **Test:** `cases/zip.inc`.
+
+### `io/ora_xml.hpp`, `io/ora_file.hpp`, `io/picture_file.hpp`
+`ora::escapeXml/unescapeXml`, `opacityText/parseOpacity`, a tolerant tag reader; `ora::encode/save(snapshot, ...)`, `ora::decode/open(...)` (layers bottom first); `picturefile::open` (any file as layers), `save` (by name), `flattens(path, layerCount)`. `imagefile::isOra`. **Depends on:** `core/image/image_codec.hpp` (the PNGs), `io/zip.hpp`. **Test:** `cases/ora.inc`.
+
+### `core/document/edit_chunks.hpp`
+`EditChunks`: the old 128 x 128 squares an edit saves (D2), taken out of `Artwork`: `reset(w, h)`, `touch(bitmap, rect)`, `take(bitmap)` (the changed squares as `ChunkDelta`s), `putBack(bitmap, changed)`. **Test:** `cases/artwork.inc`, `cases/history.inc`.
+
+### `core/document/artwork_snapshot.hpp`, `core/document/page_limits.hpp`
+`ArtworkSnapshot` (see `artwork.hpp`); `kPageW`, `kPageH`, `kMinPageSize`, `kMaxPageSize`.
 
 ### `core/document/paint_surface.hpp`
 What a `Painter` needs from the thing it paints on: `pixels()`, `accepting()`, `session()` (changes when the painting that was going on is over: a new edit, a new document), `willWrite(r)` (the document saves the old pixels), `wrote(r)`. `Artwork` implements it; **`PlainSurface(Bitmap&)`** is a bare bitmap (no recording, always accepting) for the old-file importer and tests. **Depends on:** `core/geometry/irect.hpp`, `core/raster/bitmap.hpp`. **Test:** `cases/artwork.inc`.
@@ -1155,7 +1182,7 @@ The file types the Open and Save dialogs list, as plain `FileType { name, patter
 ### `io/image_file.hpp`
 Opening and saving the picture as a file. The bytes of a PNG, JPEG, BMP, GIF or TIFF are made and read by the `ImageCodec` port; `formatForPath` picks Jpeg for `.jpg`/`.jpeg`, Bmp24 for `.bmp`/`.dib`, Gif for `.gif`, Tiff for `.tif`/`.tiff` and Png for the rest; this file reads and writes the file around them. Pure (no globals), so it runs on a worker thread. **Depends on:** `core/document/artwork.hpp`, `core/image/image_codec.hpp`, `core/raster/bitmap.hpp`, `core/raster/blend.hpp`, `io/atomic_file.hpp`, `io/litepaint_import.hpp`; std. **Test:** `cases/image_file.inc`.
 
-`namespace imagefile`: `kJpegQuality` = 90; `kMaxFileBytes` = 1 GiB (a mistaken pick of a huge file is refused); `formatForPath(path)` (`Jpeg` for `.jpg` / `.jpeg` in any case, `Png` for everything else). **Alpha :** `open` keeps the alpha of a PNG and paints every other format over the white page; `save` flattens over white (`flattenedOnWhite`) for every format but PNG, so a transparent pixel is white, not black.
+`namespace imagefile`: `kJpegQuality` = 90; `kMaxFileBytes` = 1 GiB (a mistaken pick of a huge file is refused); `formatForPath(path)` (`Jpeg` for `.jpg` / `.jpeg` in any case, `Png` for everything else). **Alpha:** `open` keeps the alpha of a PNG and paints every other format over the white page; `save` flattens over white (`flattenedOnWhite`) for every format but PNG, so a transparent pixel is white, not black.
 
 **`std::optional<Bitmap> open(path, codec, error)`**: reads the file; if its bytes begin with `LITEPAINT` it is an old drawing (parsed and rasterized, the codec is not asked), otherwise the codec decodes it. Refused, with the reason in `error`: unreadable (`The file cannot be read`), over 1 GiB, not a picture (the codec's reason, or `Not a picture LitePaint can open`), a damaged old file (`Not a valid LitePaint file`), or bigger than 8192 on a side. Transparent and translucent pixels are painted over the white page.
 
@@ -1428,12 +1455,15 @@ At include time a `static_assert` checks `kScrollbarSize == kScrollbarThickness`
 - It only reads. The caller must have reported the display scale to the viewport first (`CanvasPanel` does); until then `vp.dpr()` is 1. The per-frame replay of strokes is gone: drawing costs one textured rectangle per visible tile, however much was drawn.
 
 ### `ui/panels/checkerboard.hpp`
-The checkerboard under a picture with transparent pixels . `drawCheckerboard(ctx, x, y, w, h, cell, area)` fills the rectangle with light squares and draws the dark ones as **dashed lines a cell wide**: liteui has no pattern fill, so one path of all the even rows and one of all the odd rows (the dash pattern shifted a cell) make two strokes for any number of squares, and only the rows that reach `area` are drawn. Anchored at the rectangle's top left corner, so the board moves with the picture. `kCheckerCell` = 8 canvas units (not zoomed), `kNavigatorCheckerCell` = 4 for the thumbnail. The caller clips to the page. **Depends on:** `liteui.hpp`; std. Needs UI. **Test:** none; checked by hand (*Transparency* in `docs/manual-tests.md`).
+The checkerboard under a picture with transparent pixels. `drawCheckerboard(ctx, x, y, w, h, cell, area)` fills the rectangle with light squares and draws the dark ones as **dashed lines a cell wide**: liteui has no pattern fill, so one path of all the even rows and one of all the odd rows (the dash pattern shifted a cell) make two strokes for any number of squares, and only the rows that reach `area` are drawn. Anchored at the rectangle's top left corner, so the board moves with the picture. `kCheckerCell` = 8 canvas units (not zoomed), `kNavigatorCheckerCell` = 4 for the thumbnail. The caller clips to the page. **Depends on:** `liteui.hpp`; std. Needs UI. **Test:** none; checked by hand (*Transparency* in `docs/manual-tests.md`).
+
+### `ui/panels/layers_panel.hpp`
+`class LayersPanel`: the panel docked right of the canvas. A fixed pool of `kMaxLayers` rows read live (top layer first; a row past the layer count is `Display::None`), each with a show/hide dot, the name and a lit background for the active layer; under the list the opacity row (- and + in steps of 10%, one undo step a click) and the buttons Add, Copy, Delete, Up, Down, Merge, Flatten (dim when they would do nothing). All of it calls `state/layer_commands.hpp`. Pinned (callbacks capture the state by reference). **Depends on:** `liteui.hpp`, `state/app_state.hpp`, `state/layer_commands.hpp`, `ui/widgets/button.hpp`. UI only; not run in a window (see manual-tests.md).
 
 ### `ui/panels/page_texture.hpp`
-The picture as the GPU sees it: the artwork's pixels in `CanvasTexture`s. The Artwork stays the source of truth; this only copies from it. UI-thread only. **Depends on:** `liteui.hpp`, `core/document/artwork.hpp`, `core/document/changed_region.hpp`, `core/geometry/irect.hpp`; std. Needs UI. **Test:** none; checked by hand (the list in `docs/manual-tests.md`).
+The picture as the GPU sees it: the artwork's pixels in `CanvasTexture`s (the layers put together, D20: a one-layer, shown, opaque picture is copied from its bitmap as it is, otherwise composited a tile at a time). The Artwork stays the source of truth; this only copies from it. UI-thread only. **Depends on:** `liteui.hpp`, `core/document/artwork.hpp`, `core/document/changed_region.hpp`, `core/geometry/irect.hpp`; std. Needs UI. **Test:** none; checked by hand (the list in `docs/manual-tests.md`).
 
-The picture is cut into **tiles** of at most `kTile` = 2048 pixels, one texture each, for two reasons that are liteui's: a texture bigger than the graphics card's limit is silently not drawn at all, and shrinking a texture (zoom below 100%) rebuilds its whole mip chain every time a pixel changes, so a stroke should only cost the tile it is in. A default page is one tile. The textures use `TextureAlpha::Straight` : the Bitmap is straight alpha and liteui premultiplies on upload, only the changed box. `hasTransparency()` says whether the picture MAY have a pixel that is not opaque (exact after a full copy; after a partial one it can only turn true): the canvas draws the checkerboard under the picture only then.
+The picture is cut into **tiles** of at most `kTile` = 2048 pixels, one texture each, for two reasons that are liteui's: a texture bigger than the graphics card's limit is silently not drawn at all, and shrinking a texture (zoom below 100%) rebuilds its whole mip chain every time a pixel changes, so a stroke should only cost the tile it is in. A default page is one tile. The textures use `TextureAlpha::Straight`: the Bitmap is straight alpha and liteui premultiplies on upload, only the changed box. `hasTransparency()` says whether the picture MAY have a pixel that is not opaque (exact after a full copy; after a partial one it can only turn true): the canvas draws the checkerboard under the picture only then.
 
 `class PageTexture`: `width()`, `height()`, `tileCount()`.
 - **`void sync(const Artwork&, const ChangedRegion&)`**: makes the textures match: new textures (and a full copy) when the artwork's size is not the one they have, a full copy when everything changed (or nothing was copied yet), else only the changed box, copied straight from the bitmap into the tiles it reaches (`CanvasTexture::update` with the bitmap's own stride, no intermediate copy). Nothing to do when nothing changed.

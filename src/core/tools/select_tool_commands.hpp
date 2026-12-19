@@ -9,7 +9,8 @@ inline void SelectTool::transform(ToolContext& ctx, Transform t)
         return;
     if (!lifted_ && !inverted_ && shape_.empty() && selected_ == ctx.art.bitmap().bounds())
     {
-        ctx.art.replaceBitmap(transformed(ctx.art.bitmap(), t));
+        // The whole picture: every layer is turned (or inverted) alike.
+        ctx.art.mapLayers([t](const Bitmap& b, std::size_t) { return transformed(b, t); });
         selected_ = ctx.art.bitmap().bounds();
         return;
     }
@@ -76,13 +77,19 @@ inline void SelectTool::crop(ToolContext& ctx)
     const IRect r = frame().intersect(ctx.art.bitmap().bounds());
     const SelectionMask keep = lifted_ ? floating_.shape() : shape_;
     deactivate(ctx);
-    Bitmap out = ctx.art.bitmap().extract(r);
-    if (!keep.empty()) // outside a free-form loop: Color 2, or transparent
-        for (int y = 0; y < out.height(); ++y)
-            for (int x = 0; x < out.width(); ++x)
-                if (!keep.contains(r.x0 + x, r.y0 + y))
-                    out.at(x, y) = ctx.blank();
-    ctx.art.replaceBitmap(std::move(out));
+    // Every layer is cut to the box; outside a free-form loop is Color 2 (or transparent) on the bottom
+    // layer and transparent on the others.
+    ctx.art.mapLayers(
+        [&](const Bitmap& b, std::size_t i)
+        {
+            Bitmap out = b.extract(r);
+            if (!keep.empty())
+                for (int y = 0; y < out.height(); ++y)
+                    for (int x = 0; x < out.width(); ++x)
+                        if (!keep.contains(r.x0 + x, r.y0 + y))
+                            out.at(x, y) = i > 0 ? Rgba8{0, 0, 0, 0} : ctx.blank();
+            return out;
+        });
 }
 
 inline void SelectTool::setTransparent(ToolContext& ctx, bool on)

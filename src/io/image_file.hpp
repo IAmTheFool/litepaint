@@ -30,7 +30,7 @@
 //         colours, monochrome); a GIF for .gif; a 24-bit TIFF for .tif or .tiff. Which names are
 //         ones we write, and what Save As suggests, is below.
 //
-// Transparency (Phase 9): a PNG keeps its alpha on open and on save. Any other format (JPEG, BMP,
+// Transparency: a PNG keeps its alpha on open and on save. Any other format (JPEG, BMP,
 // GIF, TIFF) is painted over the white page on open (a GIF's or TIFF's transparent pixels come out
 // white), and saving to one of them does the same first, so a transparent pixel is white, not black.
 namespace imagefile
@@ -54,6 +54,9 @@ inline bool hasSuffix(const std::string& path, std::string_view suffix)
     return true;
 }
 
+// An OpenRaster file (.ora): the one format that keeps the layers (io/ora_file.hpp, io/picture_file.hpp).
+inline bool isOra(const std::string& path) { return hasSuffix(path, ".ora"); }
+
 // Jpeg for a name ending in .jpg or .jpeg, Bmp24 for .bmp or .dib, Gif for .gif, Tiff for .tif or
 // .tiff (any case), Png for everything else.
 inline ImageFormat formatForPath(const std::string& path)
@@ -75,7 +78,7 @@ inline ImageFormat formatForPath(const std::string& path)
 // never writes a picture into a file of another kind.
 inline bool canSaveTo(const std::string& path)
 {
-    for (const char* ext : {".png", ".jpg", ".jpeg", ".bmp", ".dib", ".gif", ".tif", ".tiff"})
+    for (const char* ext : {".png", ".jpg", ".jpeg", ".bmp", ".dib", ".gif", ".tif", ".tiff", ".ora"})
         if (hasSuffix(path, ext))
             return true;
     return false;

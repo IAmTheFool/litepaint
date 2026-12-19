@@ -13,6 +13,7 @@
 #include "ui/panels/save_options_dialog.hpp"
 #include "ui/panels/new_document_dialog.hpp"
 #include "ui/panels/info_bar.hpp"
+#include "ui/panels/layers_panel.hpp"
 #include "ui/panels/popup_layer.hpp"
 #include "ui/panels/ribbon.hpp"
 #include "ui/panels/rulers.hpp"
@@ -28,7 +29,7 @@ public:
     RootView(AppState& state, DamagePoller& damage)
         : menus_(makeAppMenus(state))
         , menuState_(std::make_shared<MenuState>(menus_.size()))
-        , ribbon_(state, damage), info_(state, damage), canvas_(state, damage), rulers_(state, damage), popups_(state), editColors_(state, damage), newDialog_(state, damage), confirm_(state), enlarge_(state), resize_(state), properties_(state), saveOptions_(state, damage)
+        , ribbon_(state, damage), info_(state, damage), canvas_(state, damage), layers_(state), rulers_(state, damage), popups_(state), editColors_(state, damage), newDialog_(state, damage), confirm_(state), enlarge_(state), resize_(state), properties_(state), saveOptions_(state, damage)
     {
         root_.style.direction = FlexDirection::Column;
         root_.style.width = Size::full();
@@ -46,6 +47,7 @@ public:
         body_.style.flexGrow = 1;
         body_.addChild(rulers_.left());
         body_.addChild(canvas_.view());
+        body_.addChild(layers_.view()); // the Layers panel, right of the canvas
         root_.addChild(body_);
 
         // The status bar sits at the very bottom, under the body.
@@ -79,6 +81,7 @@ private:
     Ribbon ribbon_;
     InfoBar info_;
     CanvasPanel canvas_;
+    LayersPanel layers_;
     Rulers rulers_;
     PopupLayer popups_;
     EditColorsDialog editColors_;

@@ -80,7 +80,7 @@ struct AppState : ToolActions
     void clearCanvas()
     {
         finishToolWork();
-        artwork.clear(colors.transparentBack ? Rgba8{0, 0, 0, 0} : kPageColor);
+        artwork.clear(colors.transparentBack || artwork.activeLayer() > 0 ? Rgba8{0, 0, 0, 0} : kPageColor);
     }
 
     // ---- tools ----
@@ -163,10 +163,10 @@ struct AppState : ToolActions
 
     // Makes a picture that was read elsewhere (state/file_jobs.hpp, on a worker) the
     // document. The tool is told first: it may have been busy while the file loaded.
-    void adoptPicture(Bitmap&& bitmap, const std::string& path)
+    void adoptPicture(std::vector<Layer>&& layers, const std::string& path)
     {
         finishToolWork();
-        DocumentSession::adoptLoaded(std::move(bitmap), path);
+        DocumentSession::adoptLoaded(std::move(layers), path);
         noteRecent(path);
     }
 
@@ -180,12 +180,15 @@ struct AppState : ToolActions
         if (saveTo(path, ports.imageCodec(), error, saveSettings))
         {
             noteRecent(path);
-            notice.set("Saved " + title);
+            notice.set("Saved " + title + (picturefile::flattens(path, artwork.layerCount()) ? flatSaveNote() : std::string()));
             return true;
         }
         notice.set(couldNot("save", path, error));
         return false;
     }
+
+    // Said after a save of several layers to a flat format: the file has the picture as seen only.
+    static std::string flatSaveNote() { return " as one flat picture (only .ora keeps the layers)"; }
 
     // "Could not open pic.png: Not a valid LitePaint file" (the reason when there is one).
     static std::string couldNot(const std::string& verb, const std::string& path, const std::string& reason)

@@ -11,6 +11,13 @@
 // As in Paint, Rotate, Flip and Invert Colors act on the SELECTION when there is
 // one and on the whole picture when there is not.
 
+// What a whole-picture change leaves in new area: Color 2 (or transparent) on the bottom layer, transparent
+// on every layer above it.
+inline Rgba8 layerBlank(const AppState& s, std::size_t layer)
+{
+    return layer > 0 ? Rgba8{0, 0, 0, 0} : s.colors.blank();
+}
+
 // False only for Rotate and Flip while the selection is inverted ("everything but
 // this box" has no frame to turn). Invert Colors works on any selection.
 inline bool canTransformImage(AppState& s, Transform t)
@@ -39,14 +46,23 @@ inline void resizeSkewImage(AppState& s, int width, int height, int skewX, int s
     if (hasSelection(s))
         return;
     s.finishToolWork();
-    Bitmap out;
-    if (width >= 1 && height >= 1 && width <= kMaxPageSize && height <= kMaxPageSize)
-        out = skewed(resized(s.artwork.bitmap(), width, height), skewX, true, s.colors.blank());
-    if (!out.empty())
-        out = skewed(out, skewY, false, s.colors.blank());
-    if (out.empty())
+    if (width < 1 || height < 1 || width > kMaxPageSize || height > kMaxPageSize)
         return s.notice.set("That size is too large");
-    s.artwork.replaceBitmap(std::move(out));
+    // Every layer is resized and skewed alike; the corners are Color 2 (or transparent) on the bottom layer
+    // and transparent on the others.
+    bool failed = false;
+    s.artwork.mapLayers(
+        [&](const Bitmap& b, std::size_t i)
+        {
+            const Rgba8 blank = layerBlank(s, i);
+            Bitmap out = skewed(resized(b, width, height), skewX, true, blank);
+            if (!out.empty())
+                out = skewed(out, skewY, false, blank);
+            failed = failed || out.empty();
+            return out;
+        });
+    if (failed)
+        return s.notice.set("That size is too large");
     s.syncViewportToArtwork();
 }
 
@@ -74,9 +90,8 @@ inline void commitCanvasResize(AppState& s)
     if (!s.canvasResize.active())
         return;
     s.canvasResize.end();
-    Bitmap out(s.canvasResize.width, s.canvasResize.height, s.colors.blank());
-    out.blit(s.artwork.bitmap(), 0, 0);
-    s.artwork.replaceBitmap(std::move(out));
+    const int w = s.canvasResize.width, h = s.canvasResize.height;
+    s.artwork.mapLayers([&](const Bitmap& b, std::size_t i) { return resizedCanvas(b, w, h, layerBlank(s, i)); });
     s.syncViewportToArtwork();
 }
 
@@ -99,10 +114,11 @@ inline void applyProperties(AppState& s, int width, int height, bool mono)
     if (hasSelection(s) || width < 1 || height < 1 || width > kMaxPageSize || height > kMaxPageSize)
         return;
     s.finishToolWork();
-    Bitmap out(width, height, s.colors.blank());
-    out.blit(s.artwork.bitmap(), 0, 0);
-    if (mono)
-        out = blackAndWhite(std::move(out));
-    s.artwork.replaceBitmap(std::move(out));
+    s.artwork.mapLayers(
+        [&](const Bitmap& b, std::size_t i)
+        {
+            Bitmap out = resizedCanvas(b, width, height, layerBlank(s, i));
+            return mono ? blackAndWhite(std::move(out)) : out;
+        });
     s.syncViewportToArtwork();
 }

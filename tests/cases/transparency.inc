@@ -1,4 +1,4 @@
-// Transparency (Phase 9 step 1): erasing to transparent, the "transparent background" switch,
+// Transparency: erasing to transparent, the "transparent background" switch,
 // fills and picks on transparent pixels, New transparent, PNG alpha on open, flattening on save.
 // Headers: core/raster/blend.hpp, core/document/painter.hpp, core/tools/eraser_tool.hpp,
 // core/color/color_state.hpp, state/app_state.hpp, io/image_file.hpp.

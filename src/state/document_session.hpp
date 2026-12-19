@@ -7,6 +7,7 @@
 #include "core/image/image_codec.hpp"
 #include "io/file_name.hpp"
 #include "io/image_file.hpp"
+#include "io/picture_file.hpp"
 
 // The document being edited and where it lives on disk: the picture, its name
 // and path, and whether it has unsaved changes. It knows nothing about the view
@@ -58,23 +59,30 @@ struct DocumentSession
         return true;
     }
 
-    // Replaces the document with the picture in the file (a PNG, a JPEG or an old
+    // Replaces the document with the picture in the file (a PNG, a JPEG, an .ora with its layers or an old
     // .litepaint). All or nothing: on failure nothing changes and `error` says why.
     // Clean afterwards.
     bool loadFrom(const std::string& path, const ImageCodec& codec, std::string& error)
     {
-        std::optional<Bitmap> loaded = imagefile::open(path, codec, error);
+        std::optional<std::vector<Layer>> loaded = picturefile::open(path, codec, error);
         if (!loaded)
             return false;
         adoptLoaded(std::move(*loaded), path);
         return true;
     }
 
-    // Makes a picture that was read elsewhere (imagefile::open, maybe on a worker)
-    // the document. Clean afterwards.
+    // Makes a picture that was read elsewhere (picturefile::open, maybe on a worker) the document.
+    // Clean afterwards. The top layer is the lit one. A flat picture is one layer.
     void adoptLoaded(Bitmap&& bitmap, const std::string& path)
     {
-        artwork.setBitmap(std::move(bitmap));
+        std::vector<Layer> one;
+        one.push_back(Layer{std::move(bitmap), "Background"});
+        adoptLoaded(std::move(one), path);
+    }
+    void adoptLoaded(std::vector<Layer>&& layers, const std::string& path)
+    {
+        const std::size_t top = layers.empty() ? 0 : layers.size() - 1;
+        artwork.setLayers(std::move(layers), top);
         markSaved();
         currentPath = path;
         title = baseName(path);
@@ -83,12 +91,15 @@ struct DocumentSession
 
     // Writes the picture to `path` in the format its name says (atomically, see imagefile::save),
     // with the JPEG quality and BMP type of `settings`. On success `path` becomes the document's
-    // path and name, and it is clean. On failure `error` says why and nothing changes.
+    // path and name, and it is clean, EXCEPT after a flat save of several layers (picturefile::flattens):
+    // the file lacks them, so the document stays unsaved. On failure `error` says why and nothing changes.
     bool saveTo(const std::string& path, const ImageCodec& codec, std::string& error, const SaveSettings& settings = {})
     {
-        if (!imagefile::save(artwork.bitmap(), path, codec, settings, error))
+        const bool flat = picturefile::flattens(path, artwork.layerCount());
+        if (!picturefile::save(artwork.snapshot(imagefile::isOra(path)), path, codec, settings, error))
             return false;
-        markSaved();
+        if (!flat)
+            markSaved();
         currentPath = path;
         title = baseName(path);
         return true;

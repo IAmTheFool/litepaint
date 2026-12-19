@@ -19,7 +19,8 @@ struct ToolActions : DocumentSession, ToolState, UiState
     {
         return ToolContext{artwork,  brush,  viewport.pxScale(), smoothEdges,
                            colorFor(colors, button), otherColorFor(colors, button), &toolRequests_, shapes,
-                           textOptions, &ports.textEngine(), &ports.clipboard(), colors.transparentBack};
+                           textOptions, &ports.textEngine(), &ports.clipboard(),
+                           colors.transparentBack || artwork.activeLayer() > 0}; // a layer above the bottom has no page color to leave
     }
 
     void selectShape(ShapeKind kind)

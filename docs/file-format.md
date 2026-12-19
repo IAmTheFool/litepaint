@@ -120,3 +120,21 @@ The same, without the `<width> <height>` line. It means the default page,
   never be read as a newer one.
 - The magic is `LITEPAINT` and the version number written plainly: no sign, no
   leading zero, no other text.
+
+## OpenRaster (.ora): the picture with its layers
+
+The only format that keeps layers. A zip file (made by `io/zip.hpp`, entries stored, not compressed, a fixed
+date so the same picture gives the same bytes; read: stored or deflated) holding:
+
+| Entry | Content |
+|---|---|
+| `mimetype` | `image/openraster`, first, stored |
+| `stack.xml` | `<image w h version="0.0.3"><stack>` and one `<layer name src visibility opacity x y composite-op>` per layer, **top layer first**; `visibility` is `visible` or `hidden`; `opacity` is 0 to 1 with 4 decimals; `x` and `y` are 0; `composite-op` is `svg:src-over` |
+| `data/layerN.png` | the layer's pixels, full size, straight alpha (N = 0 is the top layer) |
+| `mergedimage.png` | the picture as seen |
+| `Thumbnails/thumbnail.png` | the picture as seen, at most 256 x 256 |
+
+Reading is forgiving about what other programs write (deflate, layers at an offset, nested stacks, other blend
+modes read as normal, text layers skipped) and strict about safety: sizes and offsets are checked against the
+file, entry sizes are capped (512 MiB), the layer count is capped (32), the image at 8192 x 8192, every entry's
+CRC-32 is checked, and anything damaged is refused with a reason without touching the open document.

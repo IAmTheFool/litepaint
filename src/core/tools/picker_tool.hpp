@@ -37,7 +37,7 @@ private:
         const int x = raster::pixelOf(p.x), y = raster::pixelOf(p.y);
         if (!ctx.requests || !usable(info) || !ctx.art.bitmap().contains(x, y))
             return;
-        Rgba8 c = ctx.art.bitmap().at(x, y);
+        Rgba8 c = ctx.art.flatAt(x, y); // what you see, whichever layer it is on
         if (c.a == 0)
         {
             ctx.requests->notice = "That pixel is transparent: it has no color to pick";

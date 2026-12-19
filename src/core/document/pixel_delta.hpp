@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <utility>
@@ -67,7 +68,10 @@ struct ChunkDelta
 class PixelDeltaCommand final : public Command
 {
 public:
-    explicit PixelDeltaCommand(std::vector<ChunkDelta> deltas) : deltas_(std::move(deltas))
+    // `layer` is the layer these squares belong to: edits are recorded where they were made, so a
+    // step undone later lands on the right layer whichever one is active then.
+    explicit PixelDeltaCommand(std::vector<ChunkDelta> deltas, std::size_t layer = 0)
+        : deltas_(std::move(deltas)), layer_(layer)
     {
         for (const ChunkDelta& d : deltas_)
         {
@@ -78,22 +82,26 @@ public:
 
     IRect apply(Page& page) override
     {
+        Bitmap& target = page.layers[std::min(layer_, page.layers.size() - 1)].bitmap;
         for (const ChunkDelta& d : deltas_)
-            d.after.writeTo(page.bitmap, d.rect.x0, d.rect.y0);
+            d.after.writeTo(target, d.rect.x0, d.rect.y0);
         return box_;
     }
     IRect revert(Page& page) override
     {
+        Bitmap& target = page.layers[std::min(layer_, page.layers.size() - 1)].bitmap;
         for (const ChunkDelta& d : deltas_)
-            d.before.writeTo(page.bitmap, d.rect.x0, d.rect.y0);
+            d.before.writeTo(target, d.rect.x0, d.rect.y0);
         return box_;
     }
     std::size_t bytes() const override { return bytes_; }
 
     const std::vector<ChunkDelta>& deltas() const { return deltas_; }
+    std::size_t layer() const { return layer_; }
 
 private:
     std::vector<ChunkDelta> deltas_;
+    std::size_t layer_ = 0;
     std::size_t bytes_ = 0;
     IRect box_;
 };

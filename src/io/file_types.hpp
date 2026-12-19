@@ -22,18 +22,20 @@ inline std::vector<FileType> saveFileTypes()
             {"JPEG", "*.jpg;*.jpeg"},
             {"Bitmap (BMP)", "*.bmp;*.dib"},
             {"GIF", "*.gif"},
-            {"TIFF", "*.tif;*.tiff"}};
+            {"TIFF", "*.tif;*.tiff"},
+            {"OpenRaster (keeps layers)", "*.ora"}};
 }
 
 // What Open offers: every picture first, then each type, then the old strokes file.
 inline std::vector<FileType> openFileTypes()
 {
-    return {{"All pictures", "*.png;*.jpg;*.jpeg;*.bmp;*.dib;*.gif;*.tif;*.tiff;*.litepaint"},
+    return {{"All pictures", "*.png;*.jpg;*.jpeg;*.bmp;*.dib;*.gif;*.tif;*.tiff;*.ora;*.litepaint"},
             {"PNG", "*.png"},
             {"JPEG", "*.jpg;*.jpeg"},
             {"Bitmap (BMP)", "*.bmp;*.dib"},
             {"GIF", "*.gif"},
             {"TIFF", "*.tif;*.tiff"},
+            {"OpenRaster (keeps layers)", "*.ora"},
             {"Old LitePaint files", "*.litepaint"}};
 }
 

@@ -191,20 +191,20 @@ TEST_CASE("PixelBlock writeTo puts its pixels at a place, solid or not", "[histo
 TEST_CASE("PixelDeltaCommand applies the after pixels and reverts the before pixels", "[history]")
 {
     Page page{Bitmap(40, 40, Rgba8{1, 1, 1, 255})};
-    page.bitmap.at(11, 13) = Rgba8{3, 3, 3, 255}; // so the before block is not one color
-    const Bitmap start = page.bitmap;
+    page.bitmap().at(11, 13) = Rgba8{3, 3, 3, 255}; // so the before block is not one color
+    const Bitmap start = page.bitmap();
     Bitmap after(4, 3, Rgba8{9, 9, 9, 255});
     after.at(0, 0) = Rgba8{4, 4, 4, 255};
     const IRect rect{10, 12, 14, 15};
-    PixelDeltaCommand cmd(std::vector<ChunkDelta>{ChunkDelta{rect, PixelBlock(page.bitmap.extract(rect)), PixelBlock(std::move(after))}});
+    PixelDeltaCommand cmd(std::vector<ChunkDelta>{ChunkDelta{rect, PixelBlock(page.bitmap().extract(rect)), PixelBlock(std::move(after))}});
     REQUIRE(cmd.bytes() == 2uz * 4uz * 3uz * 4uz);
 
     REQUIRE(cmd.apply(page) == rect);
-    REQUIRE(page.bitmap.at(10, 12) == Rgba8{4, 4, 4, 255});
-    REQUIRE(page.bitmap.at(12, 13) == Rgba8{9, 9, 9, 255});
-    REQUIRE(page.bitmap.at(14, 13) == Rgba8{1, 1, 1, 255});
+    REQUIRE(page.bitmap().at(10, 12) == Rgba8{4, 4, 4, 255});
+    REQUIRE(page.bitmap().at(12, 13) == Rgba8{9, 9, 9, 255});
+    REQUIRE(page.bitmap().at(14, 13) == Rgba8{1, 1, 1, 255});
     REQUIRE(cmd.revert(page) == rect);
-    REQUIRE(page.bitmap == start);
+    REQUIRE(page.bitmap() == start);
 }
 
 TEST_CASE("PixelDeltaCommand with several squares reports the box that holds them all", "[history]")
@@ -212,14 +212,14 @@ TEST_CASE("PixelDeltaCommand with several squares reports the box that holds the
     Page page{Bitmap(300, 300, Rgba8{0, 0, 0, 255})};
     std::vector<ChunkDelta> ds;
     for (const IRect r : {IRect{0, 0, 2, 2}, IRect{200, 250, 202, 252}})
-        ds.push_back(ChunkDelta{r, PixelBlock(page.bitmap.extract(r)), PixelBlock(Bitmap(r.width(), r.height(), Rgba8{5, 5, 5, 255}))});
+        ds.push_back(ChunkDelta{r, PixelBlock(page.bitmap().extract(r)), PixelBlock(Bitmap(r.width(), r.height(), Rgba8{5, 5, 5, 255}))});
     PixelDeltaCommand cmd(std::move(ds));
     REQUIRE(cmd.bytes() == 0); // both sides of both squares are one color
     REQUIRE(cmd.apply(page) == IRect{0, 0, 202, 252});
-    REQUIRE(page.bitmap.at(201, 251) == Rgba8{5, 5, 5, 255});
-    REQUIRE(page.bitmap.at(100, 100) == Rgba8{0, 0, 0, 255});
+    REQUIRE(page.bitmap().at(201, 251) == Rgba8{5, 5, 5, 255});
+    REQUIRE(page.bitmap().at(100, 100) == Rgba8{0, 0, 0, 255});
     cmd.revert(page);
-    REQUIRE(page.bitmap == Bitmap(300, 300, Rgba8{0, 0, 0, 255}));
+    REQUIRE(page.bitmap() == Bitmap(300, 300, Rgba8{0, 0, 0, 255}));
 }
 
 // ---- AppState keeps the view in step with undo and redo ----

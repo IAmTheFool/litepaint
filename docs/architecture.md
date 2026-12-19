@@ -67,9 +67,9 @@ All state is in one `AppState`, which is made of parts that each own one kind of
 
 | State | Where | Notes |
 |---|---|---|
-| The picture, its size, undo/redo | `Artwork` | a `Bitmap` (width x height RGBA8) and a command history (`History`); `revision()` changes on every edit |
+| The picture, its size, undo/redo | `Artwork` | the layers (`Layer`: a `Bitmap` of RGBA8 plus name, visibility, opacity; D20), which one is active, and a command history (`History`); `bitmap()` is the active layer; `revision()` changes on every edit, `layersRevision()` on every layer change |
 | Where the picture changed | `Artwork::takeChanged()` (a `ChangedRegion`, in pixels) | one box that grows to hold every change since the last read, or "all"; drained by one reader, the canvas (rule 19) |
-| The picture on the GPU | `PageTexture` (canvas panel) | tiled `CanvasTexture`s copied from the artwork's changed box; never the source of truth |
+| The picture on the GPU | `PageTexture` (canvas panel) | tiled `CanvasTexture`s copied from the artwork's changed box, the layers put together (`flatRegion`); never the source of truth |
 | Zoom, scroll, drag | `Viewport` | `revision()` changes on every view change |
 | Next stroke's color, width, opacity | `ToolState::brush` (a `Brush`) | the color stays opaque; opacity is merged into the paint's alpha when a stroke starts. `ColorState::transparentBack` (a manual switch) says whether the eraser and friends leave Color 2 or a transparent pixel (D19) |
 | Smooth edges | `ToolState::smoothEdges` | anti-alias the eraser and the shapes (D3); the pen always smooths; the Tool menu toggles it |

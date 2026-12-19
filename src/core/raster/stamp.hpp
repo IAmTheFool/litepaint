@@ -23,7 +23,7 @@ namespace raster
 // CENTER pixel and covers `left() = size / 2` pixels to the left of and above it
 // and the rest to the right and below, so an odd size is centered on the pixel
 // and an even size has its extra pixel on the right and bottom. Coverage here is
-// 0 or 255 (hard edges); a textured brush later puts other values in.
+// 0 or 255; a textured brush later puts other values in.
 class Stamp
 {
 public:

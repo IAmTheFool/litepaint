@@ -53,3 +53,11 @@ inline Bitmap blackAndWhite(Bitmap image)
         }
     return image;
 }
+
+// `src` on a canvas of w x h: kept at the top-left, cut off when smaller, and new area `fill`.
+inline Bitmap resizedCanvas(const Bitmap& src, int w, int h, Rgba8 fill)
+{
+    Bitmap out(w, h, fill);
+    out.blit(src, 0, 0);
+    return out;
+}

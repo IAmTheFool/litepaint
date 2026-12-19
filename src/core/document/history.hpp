@@ -5,14 +5,23 @@
 #include <optional>
 #include <utility>
 #include <vector>
+#include "core/document/layer.hpp"
 #include "core/geometry/irect.hpp"
 #include "core/raster/bitmap.hpp"
 
-// The part of a document that edits change: the picture. (Layers will
-// grow this struct.)
+// The part of a document that edits change: the picture, as layers bottom to top,
+// and which one the tools paint on. There is always at least one layer, all the same size.
+// bitmap() is the ACTIVE layer's pixels, which is what every tool reads and writes.
 struct Page
 {
-    Bitmap bitmap;
+    std::vector<Layer> layers;
+    std::size_t active = 0;
+
+    Page() : layers(1) {}
+    explicit Page(Bitmap bitmap) { layers.push_back(Layer{std::move(bitmap), "Background"}); }
+
+    Bitmap& bitmap() { return layers[active].bitmap; }
+    const Bitmap& bitmap() const { return layers[active].bitmap; }
 };
 
 // One undoable edit. apply() does it, revert() takes it back; both must leave the
@@ -29,6 +38,35 @@ public:
     virtual std::size_t bytes() const { return 0; }
 };
 
+// A change of picture size (Crop) or of every pixel at once (a turn): the bitmap of EVERY layer, one
+// per layer, counted against the history budget. The layers' names, visibility and opacity stay.
+class ReplaceBitmapsCommand final : public Command
+{
+public:
+    // Holds the bitmaps that are not on the page. apply and revert swap them with the page's,
+    // so they must alternate, starting with apply (History does).
+    explicit ReplaceBitmapsCommand(std::vector<Bitmap> after) : held_(std::move(after)) {}
+    IRect apply(Page& page) override { return swapWith(page); }
+    IRect revert(Page& page) override { return swapWith(page); }
+    // Asked after apply: the old pictures.
+    std::size_t bytes() const override
+    {
+        std::size_t total = 0;
+        for (const Bitmap& b : held_)
+            total += b.byteSize();
+        return total;
+    }
+
+private:
+    IRect swapWith(Page& page)
+    {
+        for (std::size_t i = 0; i < held_.size() && i < page.layers.size(); ++i)
+            std::swap(page.layers[i].bitmap, held_[i]);
+        return page.bitmap().bounds();
+    }
+    std::vector<Bitmap> held_;
+};
+
 // The undo and redo stacks. It does not know what an Artwork is: it applies
 // commands to a Page it is handed.
 //
@@ -36,27 +74,6 @@ public:
 // default is 256 MiB), dropping the OLDEST first. The newest step is never dropped
 // to meet the budget, even when it alone is bigger: the last thing the user did
 // can always be undone. Redo steps are not counted: they hold what undo steps held.
-// A change of picture size (Crop): both whole bitmaps, counted against the budget.
-class ReplaceBitmapCommand final : public Command
-{
-public:
-    // Holds ONE bitmap: the one that is not on the page. apply and revert swap it
-    // with the page's, so they must alternate, starting with apply (History does).
-    explicit ReplaceBitmapCommand(Bitmap after) : held_(std::move(after)) {}
-    IRect apply(Page& page) override { return swapWith(page); }
-    IRect revert(Page& page) override { return swapWith(page); }
-    // Asked after apply: the old picture.
-    std::size_t bytes() const override { return held_.byteSize(); }
-
-private:
-    IRect swapWith(Page& page)
-    {
-        std::swap(page.bitmap, held_);
-        return page.bitmap.bounds();
-    }
-    Bitmap held_;
-};
-
 class History
 {
 public:

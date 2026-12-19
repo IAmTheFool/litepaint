@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include "core/document/properties.hpp"
 #include "core/tools/select_tool.hpp"
 #include "io/image_file.hpp"
 #include "state/app_state.hpp"
@@ -126,9 +127,8 @@ inline void placePaste(AppState& s, Bitmap image, bool enlarge)
     {
         w = std::max(w, image.width());
         h = std::max(h, image.height());
-        Bitmap bigger(w, h, ctx.blank());
-        bigger.blit(s.artwork.bitmap(), 0, 0);
-        s.artwork.replaceBitmap(std::move(bigger));
+        s.artwork.mapLayers([&](const Bitmap& b, std::size_t i)
+                            { return resizedCanvas(b, w, h, i > 0 ? Rgba8{0, 0, 0, 0} : ctx.blank()); });
         s.syncViewportToArtwork();
     }
     const Point corner = s.viewport.toDoc(0, 0);

@@ -38,20 +38,19 @@ public:
     // was copied yet, else only the box that changed. Nothing to do when nothing did.
     void sync(const Artwork& art, const ChangedRegion& changed)
     {
-        const Bitmap& bm = art.bitmap();
+        const IRect all = art.bitmap().bounds();
         bool full = changed.all();
-        if (bm.width() != w_ || bm.height() != h_)
+        if (all.width() != w_ || all.height() != h_)
         {
-            rebuild(bm.width(), bm.height());
+            rebuild(all.width(), all.height());
             full = true;
         }
         if (!full && !changed.any())
             return;
-        const IRect box = full ? bm.bounds() : bm.bounds().intersect(changed.bounds());
+        const IRect box = full ? all : all.intersect(changed.bounds());
         if (full)
             transparent_ = false;
-        transparent_ = transparent_ || bm.hasTransparency(box);
-        copy(bm, box);
+        copy(art, box);
     }
 
     // Draws the tiles that reach `visible` (pixels), at their place under the
@@ -95,9 +94,18 @@ private:
             }
     }
 
-    // Copies the pixels of `box` into the tiles it reaches.
-    void copy(const Bitmap& bm, const IRect& box)
+    // One layer, shown and fully opaque: the picture IS that layer's bitmap, so it is copied as it is.
+    // Otherwise each part is put together from the layers first, a tile at a time, so
+    // the temporary never exceeds one tile.
+    static bool isPlain(const Artwork& art)
     {
+        return art.layerCount() == 1 && art.layers().front().visible && art.layers().front().opacity == 255;
+    }
+
+    // Copies the picture inside `box` into the tiles it reaches.
+    void copy(const Artwork& art, const IRect& box)
+    {
+        const bool plain = isPlain(art);
         for (int ty = box.y0 / kTile; !box.empty() && ty <= (box.y1 - 1) / kTile; ++ty)
             for (int tx = box.x0 / kTile; tx <= (box.x1 - 1) / kTile; ++tx)
             {
@@ -105,8 +113,18 @@ private:
                 const IRect part = tile.intersect(box);
                 if (part.empty())
                     continue;
-                tiles_[index(tx, ty)]->update(part.x0 - tile.x0, part.y0 - tile.y0, part.width(), part.height(),
-                                              &bm.at(part.x0, part.y0), static_cast<std::size_t>(bm.width()) * sizeof(Rgba8));
+                if (plain)
+                {
+                    const Bitmap& bm = art.bitmap();
+                    transparent_ = transparent_ || bm.hasTransparency(part);
+                    tiles_[index(tx, ty)]->update(part.x0 - tile.x0, part.y0 - tile.y0, part.width(), part.height(),
+                                                  &bm.at(part.x0, part.y0), static_cast<std::size_t>(bm.width()) * sizeof(Rgba8));
+                    continue;
+                }
+                const Bitmap flat = art.flatRegion(part);
+                transparent_ = transparent_ || flat.hasTransparency();
+                tiles_[index(tx, ty)]->update(part.x0 - tile.x0, part.y0 - tile.y0, part.width(), part.height(), flat.data(),
+                                              static_cast<std::size_t>(flat.width()) * sizeof(Rgba8));
             }
     }
 
