@@ -24,8 +24,11 @@ public:
     IRect apply(Page& page) override
     {
         previousActive_ = page.active;
-        page.layers.insert(page.layers.begin() + static_cast<std::ptrdiff_t>(index_), std::move(*held_));
-        held_.reset();
+        if (held_)
+        {
+            page.layers.insert(page.layers.begin() + static_cast<std::ptrdiff_t>(index_), std::move(*held_));
+            held_.reset();
+        }
         page.active = index_;
         return page.bitmap().bounds();
     }
@@ -62,8 +65,11 @@ public:
     }
     IRect revert(Page& page) override
     {
-        page.layers.insert(page.layers.begin() + static_cast<std::ptrdiff_t>(index_), std::move(*held_));
-        held_.reset();
+        if (held_)
+        {
+            page.layers.insert(page.layers.begin() + static_cast<std::ptrdiff_t>(index_), std::move(*held_));
+            held_.reset();
+        }
         page.active = previousActive_;
         return page.bitmap().bounds();
     }
@@ -149,8 +155,11 @@ public:
     }
     IRect revert(Page& page) override
     {
-        page.layers.insert(page.layers.begin() + static_cast<std::ptrdiff_t>(index_), std::move(*removed_));
-        removed_.reset();
+        if (removed_)
+        {
+            page.layers.insert(page.layers.begin() + static_cast<std::ptrdiff_t>(index_), std::move(*removed_));
+            removed_.reset();
+        }
         std::swap(page.layers[index_ - 1].bitmap, otherLower_);
         page.active = previousActive_;
         return page.bitmap().bounds();

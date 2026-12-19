@@ -23,6 +23,31 @@ const T& must(const std::optional<T>& o)
 
 // A codec with a trivial format, so no liteui is needed: 'P' (PNG) or 'J' (JPEG), the width and
 // height as 4 bytes each (little endian), then the RGBA pixels. Remembers the last JPEG quality.
+// The value of an optional a test has already shown to be there, or a failure of that test: it throws (Catch
+// reports a std::exception as a failed case) so that clang-tidy's optional-access check can see every use is
+// guarded. REQUIRE(opt) is not enough for it: it cannot tell that REQUIRE stops the test.
+template <class T>
+T& need(std::optional<T>& o)
+{
+    if (!o)
+        throw std::logic_error("an optional the test needs is empty");
+    return *o;
+}
+template <class T>
+const T& need(const std::optional<T>& o)
+{
+    if (!o)
+        throw std::logic_error("an optional the test needs is empty");
+    return *o;
+}
+template <class T>
+T need(std::optional<T>&& o)
+{
+    if (!o)
+        throw std::logic_error("an optional the test needs is empty");
+    return std::move(*o);
+}
+
 class FakeCodec final : public ImageCodec
 {
 public:

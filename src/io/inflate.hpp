@@ -28,7 +28,7 @@ inline bool construct(Huffman& h, const std::uint8_t* length, int n)
     for (int s = 0; s < n; ++s)
         ++h.count[length[s]];
     int left = 1;
-    for (int len = 1; len < 16; ++len)
+    for (std::size_t len = 1; len < 16; ++len)
     {
         left <<= 1;
         left -= h.count[len];
@@ -36,7 +36,7 @@ inline bool construct(Huffman& h, const std::uint8_t* length, int n)
             return false;
     }
     std::array<std::uint16_t, 16> offs{};
-    for (int len = 1; len < 15; ++len)
+    for (std::size_t len = 1; len < 15; ++len)
         offs[len + 1] = static_cast<std::uint16_t>(offs[len] + h.count[len]);
     for (int s = 0; s < n; ++s)
         if (length[s] != 0)
@@ -70,7 +70,7 @@ public:
     int decode(const Huffman& h)
     {
         int code = 0, first = 0, index = 0;
-        for (int len = 1; len < 16; ++len)
+        for (std::size_t len = 1; len < 16; ++len)
         {
             std::uint32_t bit = 0;
             if (!bits(1, bit))
@@ -78,7 +78,10 @@ public:
             code |= static_cast<int>(bit);
             const int count = h.count[len];
             if (code - count < first)
-                return h.symbol[static_cast<std::size_t>(index + (code - first))];
+            {
+                const int at = index + (code - first);
+                return h.symbol[static_cast<std::size_t>(at)];
+            }
             index += count;
             first += count;
             first <<= 1;
