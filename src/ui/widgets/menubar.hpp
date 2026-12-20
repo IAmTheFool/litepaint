@@ -1,4 +1,5 @@
 #pragma once
+#include <cassert>
 #include <functional>
 #include <memory>
 #include <string>
@@ -239,20 +240,28 @@ inline void addMenuOverlay(View& root, const std::vector<Menu>& menus, std::shar
 inline void installMenuShortcuts(LiteUI& ui, const std::vector<Menu>& menus, std::shared_ptr<MenuState> st,
                                  std::function<bool(Key, const KeyModifiers&)> taken = {})
 {
+    assert(menu_detail::duplicateAccelerators(menus).empty() && "two menu items share an accelerator");
     for (const Menu& m : menus)
         for (const MenuItem& it : m.items)
         {
-            if (it.key == Key::Unknown || !it.action)
+            if (!it.action)
                 continue;
-            ui.addShortcut(it.mods, it.key,
-                           [st, it, taken]
-                           {
-                               if (taken && taken(it.key, it.mods))
-                                   return;
-                               if (!menu_detail::isEnabled(it))
-                                   return;
-                               st->close();
-                               it.action();
-                           });
+            const auto bind = [&](Key key, const KeyModifiers& mods)
+            {
+                ui.addShortcut(mods, key,
+                               [st, it, taken, key, mods]
+                               {
+                                   if (taken && taken(key, mods))
+                                       return;
+                                   if (!menu_detail::isEnabled(it))
+                                       return;
+                                   st->close();
+                                   it.action();
+                               });
+            };
+            if (it.key != Key::Unknown)
+                bind(it.key, it.mods);
+            for (const KeyEvent& a : it.aliases)
+                bind(a.key, a.mods);
         }
 }

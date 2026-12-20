@@ -1,7 +1,9 @@
 #pragma once
 #include <cstddef>
 #include <functional>
+#include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 #include "liteui.hpp"
@@ -17,6 +19,9 @@ struct MenuItem
     // in the menu AND bound as a window shortcut by installMenuShortcuts().
     Key key = Key::Unknown;
     KeyModifiers mods{};
+    // Other keys that do the same thing (Save As is F12, as in Paint, and still Ctrl+Shift+S). Bound
+    // like `key`, but never shown in the menu: one accelerator per row.
+    std::vector<KeyEvent> aliases;
     std::function<void()> action;
     std::function<bool()> enabled; // empty = always enabled. Also guards the shortcut.
     std::function<bool()> checked; // empty = never shows a check mark
@@ -114,21 +119,51 @@ inline std::string keyName(Key k)
     }
 }
 
-// "Ctrl+Shift+S", or "" for an item without an accelerator.
-inline std::string shortcutText(const MenuItem& it)
+// "Ctrl+Shift+S", or "" for no key.
+inline std::string acceleratorText(Key key, const KeyModifiers& mods)
 {
-    if (it.key == Key::Unknown)
+    if (key == Key::Unknown)
         return "";
     std::string s;
-    if (it.mods.ctrl)
+    if (mods.ctrl)
         s += "Ctrl+";
-    if (it.mods.alt)
+    if (mods.alt)
         s += "Alt+";
-    if (it.mods.shift)
+    if (mods.shift)
         s += "Shift+";
-    if (it.mods.super)
+    if (mods.super)
         s += "Super+";
-    return s + keyName(it.key);
+    return s + keyName(key);
+}
+
+// The text shown in the menu for an item: its own key, never an alias.
+inline std::string shortcutText(const MenuItem& it) { return acceleratorText(it.key, it.mods); }
+
+// Every accelerator (keys and aliases) bound by more than one item, as text. liteui gives a key to the
+// FIRST shortcut registered for it and never offers it to the second, so a duplicate is a dead key
+// and, worse, silently so. Empty means every accelerator is unique.
+inline std::vector<std::string> duplicateAccelerators(const std::vector<Menu>& menus)
+{
+    using Id = std::tuple<int, bool, bool, bool, bool>;
+    std::set<Id> seen;
+    std::vector<std::string> dups;
+    const auto note = [&](Key key, const KeyModifiers& m)
+    {
+        if (key == Key::Unknown)
+            return;
+        if (!seen.insert(Id{static_cast<int>(key), m.shift, m.ctrl, m.alt, m.super}).second)
+            dups.push_back(acceleratorText(key, m));
+    };
+    for (const Menu& menu : menus)
+        for (const MenuItem& it : menu.items)
+        {
+            if (!it.action)
+                continue; // a separator, or an item that binds nothing
+            note(it.key, it.mods);
+            for (const KeyEvent& a : it.aliases)
+                note(a.key, a.mods);
+        }
+    return dups;
 }
 
 inline bool isEnabled(const MenuItem& it) { return !it.enabled || it.enabled(); }

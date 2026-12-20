@@ -62,7 +62,9 @@ inline std::vector<Menu> makeAppMenus(AppState& state)
                             },
                             noDialog);
     file.items.emplace_back("Save", Key::S, ctrl, [&state] { saveCommand(state); }, noDialog);
-    file.items.emplace_back("Save As...", Key::S, ctrlShift, [&state] { saveAsCommand(state); }, noDialog);
+    // F12 is Paint's key; Ctrl+Shift+S is what every other program uses, so it stays too.
+    file.items.emplace_back("Save As...", Key::F12, KeyModifiers{}, [&state] { saveAsCommand(state); }, noDialog);
+    file.items.back().aliases = {{Key::S, ctrlShift}};
     // The files opened or saved last (state/recent_files.hpp), newest first, numbered. Empty slots
     // and the separator above them are not shown, so with no history the menu is as it was.
     {
@@ -133,10 +135,10 @@ inline std::vector<Menu> makeAppMenus(AppState& state)
         image.items.emplace_back(label, Key::Unknown, KeyModifiers{}, [&state, t] { transformImage(state, t); },
                                  [&state, noDialog, t] { return noDialog() && canTransformImage(state, t); });
     };
-    image.items.emplace_back("Resize and Skew...", Key::Unknown, KeyModifiers{},
+    image.items.emplace_back("Resize and Skew...", Key::W, ctrl,
                              [&state] { state.openOverlay(Overlay::ResizeSkew); },
                              [&state, noDialog] { return noDialog() && !hasSelection(state); });
-    image.items.emplace_back("Properties...", Key::Unknown, KeyModifiers{},
+    image.items.emplace_back("Properties...", Key::E, ctrl,
                              [&state] { state.openOverlay(Overlay::Properties); },
                              [&state, noDialog] { return noDialog() && !hasSelection(state); });
     add("Rotate Right 90", Transform::RotateRight);
@@ -148,8 +150,14 @@ inline std::vector<Menu> makeAppMenus(AppState& state)
     add("Invert Colors", Transform::InvertColors);
 
     Menu view{"View", {}};
-    view.items.emplace_back("Zoom In", Key::Equal, ctrl, [zoomBy] { zoomBy(kButtonZoomStep); });
-    view.items.emplace_back("Zoom Out", Key::Minus, ctrl, [zoomBy] { zoomBy(1.0f / kButtonZoomStep); });
+    // Paint zooms with Ctrl+PgUp and Ctrl+PgDn. Ctrl and the plus or minus key stay as well (the plus
+    // key needs Shift on many layouts, so Ctrl+Shift+= counts). Paint's Ctrl and numeric-keypad plus
+    // and minus change the brush width instead, but liteui has no keypad keys, and the width keeps
+    // its [ and ] (window_bindings.hpp).
+    view.items.emplace_back("Zoom In", Key::PageUp, ctrl, [zoomBy] { zoomBy(kButtonZoomStep); });
+    view.items.back().aliases = {{Key::Equal, ctrl}, {Key::Equal, ctrlShift}};
+    view.items.emplace_back("Zoom Out", Key::PageDown, ctrl, [zoomBy] { zoomBy(1.0f / kButtonZoomStep); });
+    view.items.back().aliases = {{Key::Minus, ctrl}};
     view.items.emplace_back("Actual Size (100%)", Key::N1, ctrl, [&state] { state.viewport.zoomAboutCenter(1.0f); });
     view.items.emplace_back("Fit to Window", Key::N0, ctrl, [&state] { state.viewport.requestFit(); });
     view.items.push_back(MenuItem::sep());

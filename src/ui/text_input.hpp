@@ -55,6 +55,8 @@ inline bool routeTextKey(AppState& state, Key key, const KeyModifiers& m)
         state.textKey(TextKeyEvent{*t, m.shift, m.ctrl});
         return true;
     }
+    if (key >= Key::F1 && key <= Key::F12)
+        return false; // types nothing: F12 (Save As) and F1 (the shortcut list) work in a text box
     return !m.ctrl && !m.alt; // a plain key types a character: see typeCodepoint
 }
 

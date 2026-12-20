@@ -30,9 +30,10 @@ The picture is opaque (like classic Paint): the eraser paints white and there is
 | `B` `E` `L` `R` `O` `H` | pen, eraser, line, rectangle, ellipse, hand |
 | `[` / `]` | smaller / larger brush |
 | `Ctrl+N` `Ctrl+O` | new document, open |
-| `Ctrl+S` / `Ctrl+Shift+S` | save (asks only the first time) / save as |
+| `Ctrl+S` / `F12` | save (asks only the first time) / save as (`Ctrl+Shift+S` works too) |
+| `Ctrl+E` / `Ctrl+W` | image properties / resize and skew |
 | `Ctrl+Z` / `Ctrl+Y` | undo / redo |
-| `Ctrl+=` `Ctrl+-` `Ctrl+1` `Ctrl+0` | zoom in, zoom out, 100%, fit |
+| `Ctrl+PgUp` `Ctrl+PgDn` `Ctrl+1` `Ctrl+0` | zoom in, zoom out, 100%, fit (`Ctrl+=` and `Ctrl+-` zoom too) |
 | `Space` + drag | pan (while the canvas has focus; the hand tool always works) |
 | `Esc` | close the open popup or dialog |
 | Mouse wheel | zoom about the pointer |
