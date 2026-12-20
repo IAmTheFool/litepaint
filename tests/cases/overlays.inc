@@ -16,8 +16,10 @@ TEST_CASE("Overlay order is the priority: later is shown over earlier", "[overla
     REQUIRE(Overlay::Popup < Overlay::EditColors);
     REQUIRE(Overlay::EditColors < Overlay::NewDialog);
     REQUIRE(Overlay::NewDialog < Overlay::ConfirmSave);
+    REQUIRE(Overlay::Properties < Overlay::Recover);
+    REQUIRE(Overlay::Recover < Overlay::ConfirmSave); // the question can still open over it
     REQUIRE(Overlay::ConfirmSave < Overlay::SaveOptions); // the options can open over the question that asked for the save
-    REQUIRE(kOverlayCount == 8);
+    REQUIRE(kOverlayCount == 9);
 }
 
 TEST_CASE("Overlays start with nothing open", "[overlays]")

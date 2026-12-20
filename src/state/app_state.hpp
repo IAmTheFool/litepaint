@@ -9,6 +9,7 @@
 #include "state/background_state.hpp"
 #include "state/overlays.hpp"
 #include "state/pending_action.hpp"
+#include "state/recovery_state.hpp"
 #include "state/tool_actions.hpp"
 
 // Single source of truth for the app. UI code gets this by reference.
@@ -26,6 +27,8 @@
 //                    `background`, not a base: its few names are not the state's)
 //   Ports            the image codec and the clipboard, as interfaces App fills in
 //                    (a member, `ports`, like `background`)
+//   RecoveryState    autosaved pictures of runs that crashed, on offer or recovered
+//                    (a member, `recovery`; state/recovery_commands.hpp and autosave.hpp)
 //
 // AppState derives from the first three so `state.artwork`, `state.brush`,
 // `state.notice` and so on stay as they are; PendingAction is a private member
@@ -34,6 +37,7 @@
 struct AppState : ToolActions
 {
     BackgroundState background;
+    RecoveryState recovery;
 
     // The document point under the pointer (meaningful only if hoverValid()).
     Point hoverDoc() const { return viewport.toDoc(hoverX(), hoverY()); }
@@ -118,6 +122,11 @@ struct AppState : ToolActions
             return false;
         if (*top == Overlay::ConfirmSave)
             cancelPending();
+        else if (*top == Overlay::Recover)
+        {
+            recovery.offered.clear(); // "not now": the files stay for the next start
+            closeOverlay(Overlay::Recover);
+        }
         else if (*top == Overlay::SaveOptions)
             cancelPendingSave(); // the "Save changes?" question, if it asked for this save, stays
         else
@@ -169,6 +178,16 @@ struct AppState : ToolActions
         finishToolWork();
         DocumentSession::adoptLoaded(std::move(layers), path);
         noteRecent(path);
+    }
+
+    // Makes a recovery copy (state/recovery_commands.hpp, read on a worker) the document, under the name and
+    // path it had. It is unsaved, whatever the file it came from says, and it is NOT a recent file.
+    void adoptRecovered(std::vector<Layer>&& layers, const std::string& name, const std::string& path)
+    {
+        finishToolWork();
+        DocumentSession::adoptLoaded(std::move(layers), path);
+        title = name.empty() ? std::string("Untitled") : name;
+        markUnsaved();
     }
 
     // A file was opened or written: it goes to the top of the File menu's list, and its folder is the

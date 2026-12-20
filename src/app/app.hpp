@@ -2,11 +2,16 @@
 #include "state/selection_commands.hpp"
 #include "liteui.hpp"
 #include "state/app_state.hpp"
+#include "state/autosave.hpp"
+#include "state/recovery_commands.hpp"
 #include "state/settings_store.hpp"
 #include "ui/damage_poller.hpp"
 #include "ui/platform/liteui_clipboard.hpp"
 #include "core/image/builtin_formats_codec.hpp"
+#include "io/config_folder.hpp"
+#include "io/process_id.hpp"
 #include "io/recent_files_file.hpp"
+#include "io/recovery_folder.hpp"
 #include "io/settings_file.hpp"
 #include "ui/platform/liteui_image_codec.hpp"
 #include "ui/platform/liteui_text_engine.hpp"
@@ -53,6 +58,16 @@ public:
         settings_.load(state_);
         ui_.addInterval(1000, [this] { settings_.saveIfChanged(state_); });
 
+        // Crash recovery (state/autosave.hpp, state/recovery_commands.hpp): while the picture has unsaved
+        // changes a copy of it is kept in the recovery folder, written on the same worker as the file jobs.
+        // A copy left behind by a run that did not end normally (and whose program is not still working in
+        // another window) is offered right now, before anything else; run() removes this run's own copies
+        // on a normal exit. Like the settings, none of it is fatal when it cannot be done.
+        autosave_.usePool(&workers_);
+        if (const auto& dir = autosave_.folder())
+            recoverycmd::offer(state_, recoveryfile::orphans(*dir, unixSeconds(), procid::current(), procid::alive));
+        ui_.addInterval(static_cast<int>(AutoSave::kBeatSeconds * 1000), [this] { autosave_.tick(state_, unixSeconds()); });
+
         // Background jobs (file save and open). A worker thread finishes a job and
         // calls wake(), the one liteui call that is safe off the UI thread; the
         // UI thread then runs the finished jobs' completions here, before the
@@ -71,6 +86,7 @@ public:
     {
         ui_.run(); // blocks, pumps the platform event loop
         settings_.saveIfChanged(state_); // what changed since the last check, before the state goes
+        autosave_.finish(state_);        // a normal exit: the recovery copies are not needed any more
         return 0;
     }
 
@@ -87,6 +103,7 @@ private:
     LiteuiTextEngine textEngine_;
     AppState state_;
     SettingsStore settings_; // after state_: it only reads and writes the state it is handed
+    AutoSave autosave_{configdir::folder(), procid::current(), unixSeconds()}; // likewise; its writes go to workers_
     DamagePoller damage_; // before rootView_ and ui_: both use it, and it is destroyed after them
     RootView rootView_;
     LiteUI ui_;

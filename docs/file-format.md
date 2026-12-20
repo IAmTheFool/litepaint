@@ -138,3 +138,35 @@ Reading is forgiving about what other programs write (deflate, layers at an offs
 modes read as normal, text layers skipped) and strict about safety: sizes and offsets are checked against the
 file, entry sizes are capped (512 MiB), the layer count is capped (32), the image at 8192 x 8192, every entry's
 CRC-32 is checked, and anything damaged is refused with a reason without touching the open document.
+
+## Recovery files (autosave)
+
+Not documents: copies kept while a picture has unsaved changes, in `recovery/` inside the configuration
+folder, so that a crash does not lose the work (decisions.md D22). A copy is two files with the same stem,
+`autosave-<pid>-<start>` (the process id and the second the program started):
+
+| File | Content |
+|---|---|
+| `autosave-<pid>-<start>.ora` | the picture, every layer, as OpenRaster (above) |
+| `autosave-<pid>-<start>.txt` | the meta file, below |
+
+The meta file is text, one `key=value` per line under the header `LITEPAINT-RECOVERY 1`:
+
+```
+LITEPAINT-RECOVERY 1
+saved=1766200000          seconds since 1970, when the picture was written
+beat=1766200045           seconds since 1970, the owner's last sign of life
+title=Sunset              the document's name (left out when it has none)
+path=/home/me/sunset.png  the document's own file (left out when it has none)
+image=autosave-4242-1766199900.ora
+width=800
+height=600
+layers=3
+```
+
+Reading is forgiving (CRLF, unknown keys, lines without `=`, nonsense numbers and over-long values are skipped;
+a later broken line does not undo an earlier good one) except that `saved`, the header and an `image` that is a
+bare name of letters, digits, `.`, `-`, `_` ending in `.ora` (no folder part, no `..`) are required: a doctored
+file cannot point the program at another file. `beat` defaults to `saved`. Both files are written atomically,
+the picture first. A set is **live** when its process exists and `beat` is under 3 minutes old; every other
+set is an orphan, offered at the next start and deleted after 30 days.

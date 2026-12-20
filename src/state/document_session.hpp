@@ -33,6 +33,10 @@ struct DocumentSession
     // A save that ran in the background wrote the picture as it was at `revision`,
     // not as it is now: edits made while it ran stay unsaved.
     void markSavedAt(unsigned revision) { savedRevision = revision; }
+    // The picture was read from somewhere that is not its file (a recovery copy): it counts as changed, so
+    // closing asks and Ctrl+S writes it. Revisions only grow and dirty() compares with !=, so one less is
+    // always "not the saved one".
+    void markUnsaved() { savedRevision = artwork.revision() - 1u; }
 
     // Counts how often the whole document was replaced (New, Open). Revisions
     // cannot tell: a new document starts a new history. A background job notes it
