@@ -1248,19 +1248,26 @@ struct FileFilter {
   std::string pattern; // ';'-separated globs, e.g. "*.png;*.jpg"
 };
 
+// Every picker takes an optional `startFolder`: the folder the dialog opens
+// in. Empty (the default) leaves it to the platform, as before. A folder that
+// does not exist is ignored by the dialog, which then opens where it would
+// have anyway. The path is UTF-8.
+//
 // Blocks until the user picks a file or cancels. Returns the chosen path,
 // or std::nullopt on cancel/failure. Safe to call from an onClick handler —
 // it's a modal, synchronous call on both platforms, matching how
 // IFileOpenDialog::Show() already blocks.
 std::optional<std::string>
 openFilePicker(const std::string &title = "Open File",
-               const std::vector<FileFilter> &filters = {});
+               const std::vector<FileFilter> &filters = {},
+               const std::string &startFolder = "");
 
 // Like openFilePicker, but the user may select several files (Ctrl / Shift).
 // Returns the chosen paths, or an empty vector on cancel/failure.
 std::vector<std::string>
 openFilesPicker(const std::string &title = "Open Files",
-                const std::vector<FileFilter> &filters = {});
+                const std::vector<FileFilter> &filters = {},
+                const std::string &startFolder = "");
 
 // Blocks until the user picks a save location or cancels. `defaultName` is
 // the pre-filled filename (e.g. "export.png"); `defaultExt` (no leading
@@ -1271,7 +1278,8 @@ std::optional<std::string>
 saveFilePicker(const std::string &title = "Save File",
                const std::string &defaultName = "",
                const std::vector<FileFilter> &filters = {},
-               const std::string &defaultExt = "");
+               const std::string &defaultExt = "",
+               const std::string &startFolder = "");
 
 // Blocks until the user picks a folder or cancels. Unlike files, folders
 // have no natural "open" vs "save" distinction — saveFolderPicker exists
@@ -1279,10 +1287,12 @@ saveFilePicker(const std::string &title = "Save File",
 // Folder" for a save-destination use case). Returns the chosen path, or
 // std::nullopt on cancel/failure.
 std::optional<std::string>
-openFolderPicker(const std::string &title = "Open Folder");
+openFolderPicker(const std::string &title = "Open Folder",
+                 const std::string &startFolder = "");
 
 std::optional<std::string>
-saveFolderPicker(const std::string &title = "Select Folder");
+saveFolderPicker(const std::string &title = "Select Folder",
+                 const std::string &startFolder = "");
 
 // ---------------- Clipboard / image decoding (implemented in the
 // LITEUI_IMPLEMENTATION section) ----------------
@@ -3472,6 +3482,7 @@ struct Request {
   std::vector<FileFilter> filters;
   std::string defaultName; // SaveFile only
   std::string defaultExt;  // SaveFile only
+  std::string startFolder; // UTF-8; empty = the platform's choice
 };
 
 inline std::optional<std::string> first(std::vector<std::string> &&v) {
@@ -3563,6 +3574,17 @@ std::vector<std::string> showDialog(const Request &r, DWORD extraOpts) {
   }
   if (!r.defaultName.empty())
     dlg->SetFileName(toWide(r.defaultName).c_str());
+  if (!r.startFolder.empty()) {
+    // SetFolder (not SetDefaultFolder): the caller asked for this folder, so
+    // it wins over the one Windows remembers. A path that does not exist just
+    // fails here and the dialog opens where it would have anyway.
+    IShellItem *folder = nullptr;
+    if (SUCCEEDED(SHCreateItemFromParsingName(
+            toWide(r.startFolder).c_str(), nullptr, IID_PPV_ARGS(&folder)))) {
+      dlg->SetFolder(folder);
+      folder->Release();
+    }
+  }
   // Prompt-on-overwrite is IFileSaveDialog's default, so nothing to request.
   if (!r.defaultExt.empty())
     dlg->SetDefaultExtension(toWide(r.defaultExt).c_str());
@@ -3652,6 +3674,15 @@ inline std::string zenityFilterArgs(const std::vector<FileFilter> &filters) {
 
 // kdialog wants one trailing arg: "*.png *.jpg|Images\n*.mp3|Audio".
 // Returns " '<spec>'" (leading space), or "" when there are no filters.
+// The start folder with a trailing '/', which is what makes zenity and
+// kdialog treat it as a folder to open in rather than a file to select.
+// Empty stays empty.
+inline std::string folderWithSlash(const std::string &dir) {
+  if (dir.empty() || dir.back() == '/')
+    return dir;
+  return dir + "/";
+}
+
 inline std::string kdialogFilterArg(const std::vector<FileFilter> &filters) {
   if (filters.empty())
     return {};
@@ -3760,36 +3791,41 @@ inline std::vector<std::string> pick(const Request &r) {
   const std::string t = shellQuote(r.title);
   const std::string zf = zenityFilterArgs(r.filters);
   const std::string kf = kdialogFilterArg(r.filters);
+  const std::string dir = folderWithSlash(r.startFolder);
+  // zenity: --filename=<dir/> opens in <dir>. kdialog: the first argument.
+  const std::string zdir = dir.empty() ? "" : " --filename=" + shellQuote(dir);
+  const std::string kdir = shellQuote(dir.empty() ? "." : dir);
   std::string zen, kde;
 
   switch (r.mode) {
   case Mode::OpenFile:
-    zen = "zenity --file-selection --title=" + t + zf;
-    kde = "kdialog --getopenfilename . --title " + t + kf;
+    zen = "zenity --file-selection --title=" + t + zdir + zf;
+    kde = "kdialog --getopenfilename " + kdir + " --title " + t + kf;
     break;
   case Mode::OpenFiles:
     zen = "zenity --file-selection --multiple --separator=" + shellQuote("\n") +
-          " --title=" + t + zf;
-    kde = "kdialog --getopenfilename . --multiple --separate-output "
+          " --title=" + t + zdir + zf;
+    kde = "kdialog --getopenfilename " + kdir + " --multiple --separate-output "
           "--title " +
           t + kf;
     break;
   case Mode::SaveFile:
     zen = "zenity --file-selection --save --confirm-overwrite --title=" + t;
-    if (!r.defaultName.empty())
-      zen += " --filename=" + shellQuote(r.defaultName);
+    if (!r.defaultName.empty() || !dir.empty())
+      zen += " --filename=" + shellQuote(dir + r.defaultName);
     zen += zf;
     // kdialog itself prompts on overwrite by default.
     kde = "kdialog --getsavefilename " +
-          shellQuote(r.defaultName.empty() ? "." : r.defaultName) + kf +
-          " --title " + t;
+          shellQuote(dir.empty() && r.defaultName.empty() ? "."
+                                                          : dir + r.defaultName) +
+          kf + " --title " + t;
     break;
   case Mode::Folder:
   case Mode::SaveFolder:
     // zenity/kdialog have no separate "save" mode for directories; the
     // two modes differ only in the title the caller passes.
-    zen = "zenity --file-selection --directory --title=" + t;
-    kde = "kdialog --getexistingdirectory . --title " + t;
+    zen = "zenity --file-selection --directory --title=" + t + zdir;
+    kde = "kdialog --getexistingdirectory " + kdir + " --title " + t;
     break;
   }
 
@@ -3814,35 +3850,39 @@ inline std::vector<std::string> pick(const Request &r) {
 
 std::optional<std::string>
 openFilePicker(const std::string &title,
-               const std::vector<FileFilter> &filters) {
+               const std::vector<FileFilter> &filters,
+               const std::string &startFolder) {
   return liteui_filepicker::first(liteui_filepicker::pick(
-      {liteui_filepicker::Mode::OpenFile, title, filters, {}, {}}));
+      {liteui_filepicker::Mode::OpenFile, title, filters, {}, {}, startFolder}));
 }
 
 std::vector<std::string>
 openFilesPicker(const std::string &title,
-                const std::vector<FileFilter> &filters) {
+                const std::vector<FileFilter> &filters,
+                const std::string &startFolder) {
   return liteui_filepicker::pick(
-      {liteui_filepicker::Mode::OpenFiles, title, filters, {}, {}});
+      {liteui_filepicker::Mode::OpenFiles, title, filters, {}, {}, startFolder});
 }
 
 std::optional<std::string>
 saveFilePicker(const std::string &title, const std::string &defaultName,
                const std::vector<FileFilter> &filters,
-               const std::string &defaultExt) {
+               const std::string &defaultExt, const std::string &startFolder) {
   return liteui_filepicker::first(
       liteui_filepicker::pick({liteui_filepicker::Mode::SaveFile, title,
-                               filters, defaultName, defaultExt}));
+                               filters, defaultName, defaultExt, startFolder}));
 }
 
-std::optional<std::string> openFolderPicker(const std::string &title) {
+std::optional<std::string> openFolderPicker(const std::string &title,
+                                            const std::string &startFolder) {
   return liteui_filepicker::first(liteui_filepicker::pick(
-      {liteui_filepicker::Mode::Folder, title, {}, {}, {}}));
+      {liteui_filepicker::Mode::Folder, title, {}, {}, {}, startFolder}));
 }
 
-std::optional<std::string> saveFolderPicker(const std::string &title) {
+std::optional<std::string> saveFolderPicker(const std::string &title,
+                                            const std::string &startFolder) {
   return liteui_filepicker::first(liteui_filepicker::pick(
-      {liteui_filepicker::Mode::SaveFolder, title, {}, {}, {}}));
+      {liteui_filepicker::Mode::SaveFolder, title, {}, {}, {}, startFolder}));
 }
 
 // ==================== File / text drop ====================

@@ -10,14 +10,14 @@ inline void copyToFileCommand(AppState& s)
     if (!hasSelection(s))
         return;
     const auto path = saveFilePicker("Copy Selection To", "selection.png",
-                                     {{"PNG", "*.png"}, {"JPEG", "*.jpg"}}, "png");
+                                     {{"PNG", "*.png"}, {"JPEG", "*.jpg"}}, "png", s.lastFolder);
     if (path)
         copySelectionToFile(s, *path);
 }
 
 inline void pasteFromFileCommand(AppState& s)
 {
-    const auto path = openFilePicker("Paste From", {{"Pictures", "*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.litepaint"}});
+    const auto path = openFilePicker("Paste From", {{"Pictures", "*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.litepaint"}}, s.lastFolder);
     if (path)
         pasteFromFile(s, *path);
 }

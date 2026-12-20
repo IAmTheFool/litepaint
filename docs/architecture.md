@@ -80,7 +80,9 @@ All state is in one `AppState`, which is made of parts that each own one kind of
 | A question waiting for an answer | `AppState::guard()` / `PendingAction` | New, Open, drops and closing wait here while "Save changes?" is up |
 | Popups and dialogs | `UiState::overlays()` (an `Overlays` set) | which overlays are open, how often each was opened, and which is on top; the overlays read it live. The "Save changes?" question is in the set too, open exactly while an action waits |
 | How pictures are written (JPEG quality, BMP type) and a Save As waiting for those answers | `UiState::saveSettings`, `UiState::pendingSave` | remembered for the session; Ctrl+S reuses them; `state/save_commands.hpp` drives the dialog |
-| The recent files (10) | `UiState::recent` (`RecentFiles`) | kept in the config folder by `App` through `onChange`; read at startup |
+| The recent files (10) | `UiState::recent` (`RecentFiles`) | kept in the settings file (next row); read at startup |
+| The folder of the file opened or saved last | `UiState::lastFolder` | set by `AppState::noteRecent`; the start folder of the file dialogs |
+| What is remembered between runs: the recent files, `lastFolder`, the custom colors (`ToolState::customColors`), `UiState::wheelZooms`, `ToolState::smoothEdges` | those fields | `settings.txt` in the config folder (`io/settings_file.hpp`); `SettingsStore` reads it once and writes it when its text changed, checked once a second and at exit |
 | Which view aids show (rulers, gridlines, status bar, thumbnail) | `UiState::viewOptions` (`ViewOptions`) | a view setting, not part of the document; its `revision()` repaints the canvas (rule 8) |
 | Pointer over the canvas | `UiState::setHover()` | canvas-local coordinates; no revision, never repaints |
 

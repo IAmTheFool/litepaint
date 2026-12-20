@@ -1,5 +1,4 @@
 #pragma once
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -10,9 +9,12 @@
 #include <system_error>
 #include <vector>
 #include "io/atomic_file.hpp"
+#include "io/config_folder.hpp"
 
-// The recent-files list on disk: a small text file in the user's configuration folder, one path
-// a line under a one-line header. Reading is forgiving (a missing, empty or damaged file is an
+// The old recent-files list on disk: a small text file in the user's configuration folder, one path
+// a line under a one-line header. Since the settings file (io/settings_file.hpp) keeps the recent
+// files too, this file is only READ now, once, to carry an old list over (state/settings_store.hpp);
+// the program never writes it any more. Reading is forgiving (a missing, empty or damaged file is an
 // empty list, never an error: it is only a convenience) and writing is atomic (fileio), so a
 // crash cannot leave half a list. No liteui, no globals: the environment is passed in, so it is
 // tested with a made-up one.
@@ -68,46 +70,23 @@ inline std::vector<std::string> parse(std::string_view text)
     return out;
 }
 
-// Looks up an environment variable; null when it is not set. (std::getenv in the program.)
-using GetEnv = std::function<const char*(const char*)>;
+using GetEnv = configdir::GetEnv;
 
-// Where the list lives: %APPDATA%\LitePaint\recent.txt on Windows, otherwise
-// $XDG_CONFIG_HOME/litepaint/recent.txt, otherwise ~/.config/litepaint/recent.txt. Nothing
-// when none of those variables is set (then the list simply is not kept).
+// Where the list lives: recent.txt in the configuration folder (io/config_folder.hpp). Nothing
+// when there is no such folder (then the list simply is not kept).
 inline std::optional<std::filesystem::path> configFile(const GetEnv& env)
 {
-    auto set = [&env](const char* name) -> std::optional<std::string>
-    {
-        const char* v = env(name);
-        if (v == nullptr || *v == '\0')
-            return std::nullopt;
-        return std::string(v);
-    };
-    if (const auto appData = set("APPDATA"))
-        return std::filesystem::path(*appData) / "LitePaint" / "recent.txt";
-    if (const auto xdg = set("XDG_CONFIG_HOME"))
-        return std::filesystem::path(*xdg) / "litepaint" / "recent.txt";
-    if (const auto home = set("HOME"))
-        return std::filesystem::path(*home) / ".config" / "litepaint" / "recent.txt";
+    if (const auto dir = configdir::folder(env))
+        return *dir / "recent.txt";
     return std::nullopt;
 }
 
-// The real environment. getenv is "not thread safe" only against another thread changing the
-// environment (setenv, putenv), and nothing here does; this is called once, from the App
-// constructor, before any worker thread exists. Everything else takes the lookup as a
-// parameter, which is how the tests give it a made-up environment.
+// The real environment (see configdir::folder()).
 inline std::optional<std::filesystem::path> configFile()
 {
-#if defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable : 4996) // MSVC's "getenv may be unsafe": the same reasoning as the NOLINT below
-#endif
-    // NOLINTNEXTLINE(concurrency-mt-unsafe)
-    auto file = configFile([](const char* name) { return std::getenv(name); });
-#if defined(_MSC_VER)
-#pragma warning(pop)
-#endif
-    return file;
+    if (const auto dir = configdir::folder())
+        return *dir / "recent.txt";
+    return std::nullopt;
 }
 
 // The list in the file, or an empty one when it is missing, unreadable, too big or damaged.

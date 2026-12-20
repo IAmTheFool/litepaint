@@ -58,6 +58,11 @@ struct UiState
     // The files opened or saved last, for the File menu (state/recent_files.hpp).
     RecentFiles recent;
 
+    // The folder of the file opened or saved last, empty before the first one (AppState::noteRecent
+    // sets it). Kept in the settings file so that the next run knows it; it need not exist any more,
+    // whoever uses it as a starting folder checks.
+    std::string lastFolder;
+
     // The popups and dialogs. Read them through overlays(); open and close the
     // color picker and the New dialog with openOverlay / closeOverlay. (The
     // "Save changes?" question is driven by AppState::guard, see overlays.hpp.)

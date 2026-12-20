@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "io/file_name.hpp"
 #include "state/background_state.hpp"
 #include "state/overlays.hpp"
 #include "state/pending_action.hpp"
@@ -170,8 +171,14 @@ struct AppState : ToolActions
         noteRecent(path);
     }
 
-    // A file was opened or written: it goes to the top of the File menu's list.
-    void noteRecent(const std::string& path) { recent.add(path); }
+    // A file was opened or written: it goes to the top of the File menu's list, and its folder is the
+    // one to start from next time. A bare name (no folder) leaves the last folder as it was.
+    void noteRecent(const std::string& path)
+    {
+        recent.add(path);
+        if (std::string folder = folderOf(path); !folder.empty())
+            lastFolder = std::move(folder);
+    }
 
     bool saveFile(const std::string& path)
     {

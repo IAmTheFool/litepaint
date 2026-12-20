@@ -2,10 +2,12 @@
 #include "state/selection_commands.hpp"
 #include "liteui.hpp"
 #include "state/app_state.hpp"
+#include "state/settings_store.hpp"
 #include "ui/damage_poller.hpp"
 #include "ui/platform/liteui_clipboard.hpp"
 #include "core/image/builtin_formats_codec.hpp"
 #include "io/recent_files_file.hpp"
+#include "io/settings_file.hpp"
 #include "ui/platform/liteui_image_codec.hpp"
 #include "ui/platform/liteui_text_engine.hpp"
 #include "ui/root_view.hpp"
@@ -41,14 +43,15 @@ public:
         state_.ports.useClipboard(&clipboard_);
         state_.ports.useTextEngine(&textEngine_);
 
-        // The File menu's recent files live in the user's configuration folder: read once now,
-        // written after every change (a list that cannot be read or written is just an empty or
-        // forgetful one: it is only a convenience, so errors are not reported).
-        if (const auto file = recentfile::configFile())
-        {
-            state_.recent.load(recentfile::load(*file));
-            state_.recent.onChange = [path = *file](const std::vector<std::string>& paths) { recentfile::save(path, paths); };
-        }
+        // What the program remembers between runs (the recent files, the last folder, the custom colors,
+        // the wheel and smoothing choices) lives in one settings file in the user's configuration folder
+        // (io/settings_file.hpp): read once now, and written when something changed, checked about once
+        // a second and again when the window closes (run). A file that cannot be read or written just
+        // means the defaults or a forgetful program: it is only a convenience, so errors are not
+        // reported. The recent list of earlier versions (recent.txt) is carried over once.
+        settings_ = SettingsStore(settingsfile::configFile(), recentfile::configFile());
+        settings_.load(state_);
+        ui_.addInterval(1000, [this] { settings_.saveIfChanged(state_); });
 
         // Background jobs (file save and open). A worker thread finishes a job and
         // calls wake(), the one liteui call that is safe off the UI thread; the
@@ -67,6 +70,7 @@ public:
     int run()
     {
         ui_.run(); // blocks, pumps the platform event loop
+        settings_.saveIfChanged(state_); // what changed since the last check, before the state goes
         return 0;
     }
 
@@ -82,6 +86,7 @@ private:
     LiteuiClipboard clipboard_;
     LiteuiTextEngine textEngine_;
     AppState state_;
+    SettingsStore settings_; // after state_: it only reads and writes the state it is handed
     DamagePoller damage_; // before rootView_ and ui_: both use it, and it is destroyed after them
     RootView rootView_;
     LiteUI ui_;

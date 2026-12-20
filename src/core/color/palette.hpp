@@ -32,12 +32,14 @@ inline constexpr std::array<Rgba8, 48> kBasicColors{{
 
 // The colors the user saved with "Add to Custom Colors": 16 slots, filled in
 // order and then reused from the first, oldest first. The ribbon shows the first
-// kRibbonShown of them. Kept in memory for now.
+// kRibbonShown of them. Kept between runs in the settings file (io/settings_file.hpp),
+// which is why the slots and the next one can be read back and put back.
 class CustomColors
 {
 public:
     static constexpr std::size_t kSlots = 16;
     static constexpr std::size_t kRibbonShown = 10;
+    using Slots = std::array<std::optional<Rgba8>, kSlots>;
 
     // The color in slot `i`, or nothing when it is empty or `i` is out of range.
     std::optional<Rgba8> slot(std::size_t i) const
@@ -63,6 +65,31 @@ public:
                 ++n;
         return n;
     }
+
+    // The slot the next add() fills.
+    std::size_t nextSlot() const { return next_; }
+
+    // Puts back what a settings file held: the slots as they were, and the one add() fills next.
+    // A `next` that is no slot (the file did not say, or said something silly) is where add() would
+    // have gone anyway: the first empty slot, or the first one when every slot is full.
+    void restore(const Slots& slots, std::size_t next)
+    {
+        slots_ = slots;
+        if (next < kSlots)
+        {
+            next_ = next;
+            return;
+        }
+        next_ = 0;
+        for (std::size_t i = 0; i < kSlots; ++i)
+            if (!slots_[i].has_value())
+            {
+                next_ = i;
+                break;
+            }
+    }
+
+    friend bool operator==(const CustomColors&, const CustomColors&) = default;
 
 private:
     std::array<std::optional<Rgba8>, kSlots> slots_{};

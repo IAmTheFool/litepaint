@@ -28,7 +28,7 @@ inline std::vector<FileFilter> pickerFilters(const std::vector<FileType>& types)
 inline bool saveWithPicker(AppState& state, JobDone onDone = {})
 {
     auto path = saveFilePicker("Save As", imagefile::suggestedSaveName(state.currentPath), pickerFilters(saveFileTypes()),
-                               kDefaultSaveExtension);
+                               kDefaultSaveExtension, state.lastFolder);
     if (!path)
         return false;
     return beginSave(state, *path, std::move(onDone));

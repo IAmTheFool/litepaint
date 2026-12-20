@@ -30,7 +30,8 @@ inline void openCommand(AppState& state)
     state.guard(
         [&state]
         {
-            auto path = openFilePicker("Open", pickerFilters(openFileTypes()));
+            // Opens in the folder of the file opened or saved last (a folder that is gone is ignored).
+            auto path = openFilePicker("Open", pickerFilters(openFileTypes()), state.lastFolder);
             if (path) // empty if the user cancelled
                 openFileAsync(state, *path);
         });
