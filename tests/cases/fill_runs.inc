@@ -1,4 +1,4 @@
-// The run-based fill. raster::floodFill hands a sink whole runs when the sink
+// the run-based fill. raster::floodFill hands a sink whole runs when the sink
 // has plotRun(), and Painter::plotRun paints them with block operations; both must give exactly
 // what the one-pixel calls give. Headers: core/raster/flood_fill.hpp, core/document/painter.hpp.
 
