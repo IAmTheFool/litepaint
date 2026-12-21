@@ -54,13 +54,14 @@ std::size_t floodFill(const Bitmap& bm, int seedX, int seedY, Sink& sink)
             --l;
         while (r + 1 < w && !mask[r + 1] && matches(row[r + 1]))
             ++r;
-        std::memset(mask + l, 1, static_cast<std::size_t>(r - l + 1));
+        const std::size_t runLen = static_cast<std::size_t>(r) - static_cast<std::size_t>(l) + 1;
+        std::memset(mask + l, 1, runLen);
         if constexpr (requires { sink.plotRun(sy, l, r + 1); })
             sink.plotRun(sy, l, r + 1);
         else
             for (int x = l; x <= r; ++x)
                 sink.plot(x, sy, std::uint8_t{255});
-        count += static_cast<std::size_t>(r - l + 1);
+        count += runLen;
         for (const int ny : {sy - 1, sy + 1})
         {
             if (ny < 0 || ny >= h)

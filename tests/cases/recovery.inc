@@ -185,7 +185,7 @@ TEST_CASE("Autosave: a picture over the limit gets no copy, and says so once", "
     r.state.notice.set("marker");
     r.autosave.tick(r.state, 1015);
     REQUIRE(r.state.notice.current() == "marker");
-    r.autosave.setMaxPixelBytes(16 * 12 * 4 * 2); // exactly the size: allowed
+    r.autosave.setMaxPixelBytes(std::size_t{16} * 12 * 4 * 2); // exactly the size: allowed
     r.autosave.tick(r.state, 1030);
     REQUIRE(r.autosave.hasCopy());
 }

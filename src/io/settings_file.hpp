@@ -87,8 +87,9 @@ inline void appendLine(std::string& out, std::string_view key, std::string_view 
 inline std::optional<std::size_t> parseIndex(std::string_view t)
 {
     std::size_t v = 0;
-    const char* end = t.data() + t.size();
-    const auto res = std::from_chars(t.data(), end, v);
+    const char* const begin = t.data();
+    const char* const end = begin + t.size();
+    const auto res = std::from_chars(begin, end, v);
     if (t.empty() || res.ec != std::errc{} || res.ptr != end)
         return std::nullopt;
     return v;

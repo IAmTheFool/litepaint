@@ -9,7 +9,7 @@
 namespace
 {
 constexpr std::int64_t kRcNow = 1'800'000'000;
-constexpr std::int64_t kRcDay = 24 * 3600;
+constexpr std::int64_t kRcDay = std::int64_t{24} * 3600;
 
 // A made-up configuration folder, emptied at the start and removed at the end of the test that has it.
 struct RcDir

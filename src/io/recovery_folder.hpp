@@ -211,7 +211,10 @@ inline std::vector<Set> orphans(const std::filesystem::path& folder, std::int64_
     std::vector<Set> found;
     for (const std::string& stem : stems)
     {
-        const Session s = *detail::sessionOf(stem); // stemInName only lets real ones through
+        const std::optional<Session> parsed = detail::sessionOf(stem);
+        if (!parsed) // stemInName only lets real ones through, so this does not happen
+            continue;
+        const Session s = *parsed;
         const std::optional<Meta> meta = readMeta(metaPath(folder, s));
         const bool usable = meta && meta->image == imageName(s) && exists(folder, s);
         const bool running = s.pid != ownPid && alive(s.pid);

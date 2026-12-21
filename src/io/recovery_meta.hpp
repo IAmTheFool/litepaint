@@ -29,7 +29,7 @@ namespace recoveryfile
 inline constexpr std::string_view kHeader = "LITEPAINT-RECOVERY 1";
 inline constexpr std::size_t kMaxValueBytes = 4096;  // a title or a path longer than this is not one
 inline constexpr std::size_t kMaxKeyBytes = 8;
-inline constexpr std::uintmax_t kMaxFileBytes = 64 * 1024;
+inline constexpr std::uintmax_t kMaxFileBytes = std::uintmax_t{64} * 1024;
 inline constexpr std::size_t kMaxImageNameBytes = 64;
 
 struct Meta
@@ -57,8 +57,9 @@ template <class T>
 std::optional<T> parseNumber(std::string_view t)
 {
     T v{};
-    const char* end = t.data() + t.size();
-    const auto res = std::from_chars(t.data(), end, v);
+    const char* const begin = t.data();
+    const char* const end = begin + t.size();
+    const auto res = std::from_chars(begin, end, v);
     if (t.empty() || res.ec != std::errc{} || res.ptr != end)
         return std::nullopt;
     return v;

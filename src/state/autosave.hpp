@@ -78,7 +78,7 @@ public:
         {
             step(s, now);
         }
-        catch (...) // a failed allocation for the snapshot, a filesystem error: no copy this time, nothing else
+        catch (...) // NOLINT(bugprone-empty-catch): a failed allocation for the snapshot, a filesystem error: no copy this time, nothing else
         {
         }
     }
@@ -129,7 +129,7 @@ private:
                 removeEverything(s);
             return;
         }
-        if (hasSet_ && !recoveryfile::exists(*folder_, session_))
+        if (hasSet_ && !recoveryfile::exists(folder_.value(), session_))
             forget(); // somebody cleared the folder: write the copy again
         const bool changed = !hasSet_ || keyOf(s) != key_;
         if (changed && now >= nextFull_)
@@ -147,7 +147,7 @@ private:
 
     void removeEverything(AppState& s)
     {
-        recoveryfile::removeSession(*folder_, session_);
+        recoveryfile::removeSession(folder_.value(), session_);
         for (const recoveryfile::Set& set : s.recovery.inherited)
             recoveryfile::remove(set);
         s.recovery.inherited.clear();
@@ -193,7 +193,7 @@ private:
         }
         inFlight_ = true;
         ImageCodec* codec = &s.ports.imageCodec();
-        auto work = [folder = *folder_, session = session_, snap = std::move(snap), meta, codec, shared = shared_]() mutable
+        auto work = [folder = folder_.value(), session = session_, snap = std::move(snap), meta, codec, shared = shared_]() mutable
         {
             struct Release // however the job ends, finish() may go on
             {

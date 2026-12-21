@@ -146,7 +146,7 @@ TEST_CASE("Recovery question: the words", "[recovery][commands]")
     REQUIRE(recoverycmd::ageText(3600) == "1 hour ago");
     REQUIRE(recoverycmd::ageText(7200) == "2 hours ago");
     REQUIRE(recoverycmd::ageText(86400) == "1 day ago");
-    REQUIRE(recoverycmd::ageText(3 * 86400) == "3 days ago");
+    REQUIRE(recoverycmd::ageText(std::int64_t{3} * 86400) == "3 days ago");
 
     const RcDir d("lp_rc_words");
     AppState s;

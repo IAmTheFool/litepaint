@@ -492,7 +492,7 @@ TEST_CASE("byteSizeText: units, rounding, and never 1024 of a unit", "[app][stat
     REQUIRE(byteSizeText(1023) == "1023 B");
     REQUIRE(byteSizeText(1024) == "1 KB");
     REQUIRE(byteSizeText(1536) == "2 KB");           // rounds half up
-    REQUIRE(byteSizeText(1024 * 1023) == "1023 KB");
+    REQUIRE(byteSizeText(std::size_t{1024} * 1023) == "1023 KB");
     REQUIRE(byteSizeText(1024 * 1024 - 1) == "1.0 MB"); // would be 1024 KB
     REQUIRE(byteSizeText(std::size_t{96} << 20) == "96.0 MB");
     REQUIRE(byteSizeText((std::size_t{96} << 20) + (std::size_t{1} << 19)) == "96.5 MB");
