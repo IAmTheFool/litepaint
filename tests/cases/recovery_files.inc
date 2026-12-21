@@ -60,8 +60,9 @@ void rcWrite(const std::filesystem::path& folder, recoveryfile::Session s, const
     REQUIRE(recoveryfile::writeSet(folder, s, rcLayered(), meta, testCodec(), err));
 }
 
-const recoveryfile::Alive kRcNobody = [](std::uint32_t) { return false; };
-const recoveryfile::Alive kRcEveryone = [](std::uint32_t) { return true; };
+
+constexpr bool (*kRcNobody)(std::uint32_t) = [](std::uint32_t) { return false; };
+constexpr bool (*kRcEveryone)(std::uint32_t) = [](std::uint32_t) { return true; };
 
 std::size_t rcFiles(const std::filesystem::path& folder)
 {
