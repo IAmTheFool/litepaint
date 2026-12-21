@@ -76,7 +76,7 @@ public:
             return;
         try
         {
-            step(s, now);
+            step(s, now, *folder_);
         }
         catch (...) // NOLINT(bugprone-empty-catch): a failed allocation for the snapshot, a filesystem error: no copy this time, nothing else
         {
@@ -94,7 +94,7 @@ public:
             std::unique_lock lock(shared_->m);
             shared_->cv.wait(lock, [this] { return !shared_->busy; });
         }
-        removeEverything(s);
+        removeEverything(s, *folder_);
     }
 
 private:
@@ -120,22 +120,23 @@ private:
 
     static Key keyOf(const AppState& s) { return Key{s.generation(), s.artwork.revision(), s.title, s.currentPath}; }
 
-    void step(AppState& s, std::int64_t now)
+    // `folder` is folder_'s value: the callers have checked that it is there.
+    void step(AppState& s, std::int64_t now, const std::filesystem::path& folder)
     {
         if (!s.dirty())
         {
             warnedBig_ = false;
             if (hasSet_ || !s.recovery.inherited.empty())
-                removeEverything(s);
+                removeEverything(s, folder);
             return;
         }
-        if (hasSet_ && !recoveryfile::exists(folder_.value(), session_))
+        if (hasSet_ && !recoveryfile::exists(folder, session_))
             forget(); // somebody cleared the folder: write the copy again
         const bool changed = !hasSet_ || keyOf(s) != key_;
         if (changed && now >= nextFull_)
-            startFull(s, now);
+            startFull(s, now, folder);
         else if (hasSet_)
-            startBeat(s, now);
+            startBeat(s, now, folder);
     }
 
     void forget()
@@ -145,16 +146,16 @@ private:
         nextFull_ = 0;
     }
 
-    void removeEverything(AppState& s)
+    void removeEverything(AppState& s, const std::filesystem::path& folder)
     {
-        recoveryfile::removeSession(folder_.value(), session_);
+        recoveryfile::removeSession(folder, session_);
         for (const recoveryfile::Set& set : s.recovery.inherited)
             recoveryfile::remove(set);
         s.recovery.inherited.clear();
         forget();
     }
 
-    void startFull(AppState& s, std::int64_t now)
+    void startFull(AppState& s, std::int64_t now, const std::filesystem::path& folder)
     {
         const std::size_t bytes = static_cast<std::size_t>(s.artwork.width()) * static_cast<std::size_t>(s.artwork.height()) * 4u * s.artwork.layerCount();
         if (bytes > maxPixelBytes_)
@@ -173,18 +174,18 @@ private:
         meta.height = s.artwork.height();
         meta.layers = s.artwork.layerCount();
         const Key key = keyOf(s);
-        launch(s, now, s.artwork.snapshot(true), std::move(meta), &key);
+        launch(s, now, folder, s.artwork.snapshot(true), std::move(meta), &key);
     }
 
-    void startBeat(AppState& s, std::int64_t now)
+    void startBeat(AppState& s, std::int64_t now, const std::filesystem::path& folder)
     {
         recoveryfile::Meta meta = meta_;
         meta.beat = now;
-        launch(s, now, std::nullopt, std::move(meta), nullptr);
+        launch(s, now, folder, std::nullopt, std::move(meta), nullptr);
     }
 
     // `snap` (a full write) or nothing (only the meta file). `key` is what a full write will show.
-    void launch(AppState& s, std::int64_t now, std::optional<ArtworkSnapshot> snap, recoveryfile::Meta meta, const Key* key)
+    void launch(AppState& s, std::int64_t now, const std::filesystem::path& folder, std::optional<ArtworkSnapshot> snap, recoveryfile::Meta meta, const Key* key)
     {
         const bool full = snap.has_value();
         {
@@ -193,7 +194,7 @@ private:
         }
         inFlight_ = true;
         ImageCodec* codec = &s.ports.imageCodec();
-        auto work = [folder = folder_.value(), session = session_, snap = std::move(snap), meta, codec, shared = shared_]() mutable
+        auto work = [folder, session = session_, snap = std::move(snap), meta, codec, shared = shared_]() mutable
         {
             struct Release // however the job ends, finish() may go on
             {
