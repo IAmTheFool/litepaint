@@ -30,6 +30,7 @@
 #include "state/app_state.hpp"
 #include "state/selection_commands.hpp"
 #include "state/image_commands.hpp"
+#include "state/layer_commands.hpp"
 #include "core/document/page_transform.hpp"
 #include "state/background_state.hpp"
 #include "state/file_jobs.hpp"

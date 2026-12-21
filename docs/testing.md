@@ -18,9 +18,9 @@ How Paint's unit tests are organized, how to run them, what each case checks, an
 
 The tests cover `core/`, `io/` and `state/`. None of those include `liteui.hpp`, so the test program never opens a window and never links liteui. It links `litepaint_core` and Catch2 only.
 
-The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. (Pointer-ownership rule in `CanvasViewInput` was checked with a throwaway program that feeds it two pointers and then deleted: a second pointer's move, release and cancel change nothing, the owner's end the drag. That stays a manual check, see *Tablet and HiDPI* in [manual-tests.md](manual-tests.md).) They are checked by compiling them against `liteui.hpp` and by running the app. This is why logic that can be tested is kept out of the UI: `Viewport` (zoom, scroll, scrollbar and drag math), the tools, the color picker maths, the status text, the unsaved-changes tracking and the file commands' state logic all live in `core/` or `AppState` and are tested through plain function calls, while the panels only forward events to them and show what they return.
+The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. (pointer-ownership rule in `CanvasViewInput` was checked with a throwaway program that feeds it two pointers and then deleted: a second pointer's move, release and cancel change nothing, the owner's end the drag. That stays a manual check, see *Tablet and HiDPI* in [manual-tests.md](manual-tests.md).) They are checked by compiling them against `liteui.hpp` and by running the app. This is why logic that can be tested is kept out of the UI: `Viewport` (zoom, scroll, scrollbar and drag math), the tools, the color picker maths, the status text, the unsaved-changes tracking and the file commands' state logic all live in `core/` or `AppState` and are tested through plain function calls, while the panels only forward events to them and show what they return.
 
-910 cases in 47 files (`transparency.inc`: 13 cases, tag `transparency`). A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 623. (The per-tag table below predates new tags: `colors` 8, `wheel` 9, `lifecycle` 9, `hsl`/`palette`/`popup`/`zoom`/`status`/`ribbon` 19, in `colors.inc`, `wheel.inc`, `tool_lifecycle.inc`, `ribbon.inc`. The old `drawing.inc` and `litepaint_file.inc` are gone.)
+912 cases in 47 files (`transparency.inc`: 13 cases, tag `transparency`). A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 623. (The per-tag table below predates new tags: `colors` 8, `wheel` 9, `lifecycle` 9, `hsl`/`palette`/`popup`/`zoom`/`status`/`ribbon` 19, in `colors.inc`, `wheel.inc`, `tool_lifecycle.inc`, `ribbon.inc`. The old `drawing.inc` and `litepaint_file.inc` are gone.)
 
 | Tag | Cases | Files | Covers |
 |---|---|---|---|
@@ -410,6 +410,8 @@ The old-format reader (`io/litepaint_import.hpp`) against cut-off, damaged, host
 
 ### `tests/cases/app_state.inc`
 `AppState`: files, unsaved changes, the status bar and the remembered path. Headers: `state/app_state.hpp`, `state/status_text.hpp`.
+
+The memory readout is here too, tag `memory`: `byteSizeText` (units, half-up rounding, never `1024 KB` or `1024.0 MB`, zero-padded GB hundredths) and `memoryText` (every layer counted, the undo steps added, a new picture starting over).
 
 It uses `drawOneStroke(AppState&)` and `dotCount` from `helpers.inc`, and defines **`std::string tempLitepaint(const char* name)`** (a path in the temp folder; the name is historical, the files are PNGs written by the fake codec).
 

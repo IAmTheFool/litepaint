@@ -327,11 +327,17 @@ The Image menu and the ribbon's Image group. Free functions of the state (like `
 ### `state/status_text.hpp`
 What the status bar says about the state. Presentation, so it lives beside `AppState` and not in it. Free functions, all `inline`, in the global namespace.
 
-**Depends on:** `state/app_state.hpp`; std: `<cmath>`, `<string>`. No UI. **Test:** `cases/app_state.inc`.
+**Depends on:** `state/app_state.hpp`; std: `<cmath>`, `<cstddef>`, `<cstdint>`, `<string>`. No UI. **Test:** `cases/app_state.inc`.
 
 **Functions**
 
 **`std::string zoomText(const Viewport& viewport)`**: `lround(viewport.zoom() x 100)` and `%`, for example `75%`.
+
+**`std::string byteSizeText(std::size_t bytes)`**: a size for people, 1024 per step: `812 B`, `64 KB` (whole), `96.0 MB` (one decimal), `1.25 GB` (two). Rounded half up, and a size that rounds up to the next unit is shown in it (never `1024 KB`).
+
+**`std::size_t memoryBytes(const AppState&)`**: what the DOCUMENT holds: the pixels of every layer (hidden ones too, 4 bytes a pixel) plus `History::undoBytes()`. Not counted: redo steps, the strokes of an edit still open, the screen's copy of the picture, the program itself (so the Task Manager's number is larger).
+
+**`std::string memoryText(const AppState&)`**: `Memory ` and `byteSizeText(memoryBytes(state))`, for example `Memory 96.0 MB`: the status bar's memory field.
 
 **`std::string cursorText(const AppState& state)`**: empty when there is no hover; otherwise `"x, y"`, the pixel under the pointer: each coordinate is `floor` of the document coordinate (so the page's top-left pixel is `0, 0`, and a point half a unit above the page is `-1`). Outside the page the numbers are negative or past the size; it is not clamped.
 
@@ -784,7 +790,7 @@ The geometry constants (`kViewMargin`, `kScrollbarSize`, `kMinThumbLen`) are in 
 
 **`void requestFit()`**
 - Details: asks for "fit the page to the view". The zoom becomes the smaller of 100% and the zoom at which the page plus margins fits both axes (`(view − 2 x kViewMargin) x dpr / pageSize`), with a floor of `kMinZoom`. It **never enlarges past 100%**. The scroll resets to 0 and the revision changes. If the view size is not known yet (width or height 0), the request stays pending, nothing changes (no revision bump), and it runs by itself on the first `setViewSize` after the size is known. Each call is a new request; the Fit button and Ctrl+0 call it, and the first layout uses the same pending fit (the flag starts true).
-- **Startup order** A pending fit runs as soon as the view size is known, using the `dpr` the viewport has at that moment, which is 1.0 until the first `setDpr`. The real app lays out first and paints second, so the startup fit is computed with a *guessed* dpr 1. Such a fit is remembered as provisional (`fitGuessed_`, with the zoom it chose in `guessedZoom_`), and the first `setDpr` redoes it at the real scale, provided the zoom and scroll are still what the fit left (the user has not touched the view). Before the fix, a 1000 x 628 view on a 200% display started at zoom 0.549 where an explicit Fit gives 1.0. A `setDocSize` before the first paint is provisional in the same way.
+- **Startup order.** A pending fit runs as soon as the view size is known, using the `dpr` the viewport has at that moment, which is 1.0 until the first `setDpr`. The real app lays out first and paints second, so the startup fit is computed with a *guessed* dpr 1. Such a fit is remembered as provisional (`fitGuessed_`, with the zoom it chose in `guessedZoom_`), and the first `setDpr` redoes it at the real scale, provided the zoom and scroll are still what the fit left (the user has not touched the view). Before the fix, a 1000 x 628 view on a 200% display started at zoom 0.549 where an explicit Fit gives 1.0. A `setDocSize` before the first paint is provisional in the same way.
 
 **`void setDocSize(float w, float h)`**
 - Inputs: the new page size in document units (greater than 0).
@@ -1370,7 +1376,7 @@ What Gridlines and Thumbnail add to the canvas, as drawing only: `drawGrid` (one
 `EditColorsDialog(state, damage)`: the modal Edit Colors window (`Overlay::EditColors`): basic and custom colors, spectrum, RGB and HSL fields, hex, Add to Custom Colors, OK and Cancel. Edits a working `ColorEditor`; only OK writes Color 1 or 2. A probe canvas restarts the editor when the dialog opens and refills fields that are not being typed in.
 
 ### `ui/panels/info_bar.hpp`
-`InfoBar(state, damage)`: the status bar: notice or title, pointer position, selection size (only while set), picture size, zoom percentage and a zoom slider (`core/viewport/zoom_slider.hpp`). The View tab's Status bar switch hides the whole bar.
+`InfoBar(state, damage)`: the status bar: notice or title, pointer position, selection size (only while set), picture size, memory (`memoryText`, a 120-pixel field whose tooltip says what is counted), zoom percentage and a zoom slider (`core/viewport/zoom_slider.hpp`). The View tab's Status bar switch hides the whole bar.
 
 ### `core/color/hsl.hpp`
 `Hsl{h 0..359, s 0..100, l 0..100}`, `toHsl`, `fromHsl` (rounded half up). **Test:** `cases/ribbon.inc`.
@@ -1578,7 +1584,7 @@ The canvas: it fills everything under the toolbars and right of the tool strip. 
 - **Pointer leave.** Clears the hover position.
 - **Pointer up** (`onUp`). `viewInput_.release(e)`; if no view drag was running, `gesture_.release(e)`.
 - **Pointer cancel.** Each part acts only if the cancelled pointer is its own: `viewInput_.cancel(e)` ends a viewport drag the pointer started, the canvas-resize drag ends if `resizePointer_` is that pointer, and `gesture_.cancel(e)` cancels the gesture if that pointer is the one in it (`Tool::cancel`: the pen keeps what it drew, a shape is discarded).
-- **One owner per drag** A pan, a scrollbar or thumbnail drag (`CanvasViewInput::dragPointer_`) and a canvas-resize handle drag (`CanvasPanel::resizePointer_`) belong to the pointer that pressed. A move, a release or a cancel from any other pointer (a second finger, the mouse while a pen drags) is swallowed and changes nothing, so a second finger can neither move the view to where it is nor end the drag by lifting. Tool gestures already worked this way (`CanvasGesture::activePointer_`).
+- **One owner per drag.** A pan, a scrollbar or thumbnail drag (`CanvasViewInput::dragPointer_`) and a canvas-resize handle drag (`CanvasPanel::resizePointer_`) belong to the pointer that pressed. A move, a release or a cancel from any other pointer (a second finger, the mouse while a pen drags) is swallowed and changes nothing, so a second finger can neither move the view to where it is nor end the drag by lifting. Tool gestures already worked this way (`CanvasGesture::activePointer_`).
 - **Drag and drop.** `drop_.enter(hasFiles)`, `drop_.leave()`, `drop_.drop(paths)`. The drop handler does not call `stopPropagation()`.
 
 Edge behavior worth knowing: a stroke may start or run outside the page (on the backdrop), and its points are stored but cut off when drawn. Pressing Clear in the middle of a stroke closes it in the drawing, so the rest of that gesture adds nothing (the gesture's own flag is reset on release). A touch or a pen counts as the left button, and a second finger while one is drawing is ignored.

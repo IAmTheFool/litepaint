@@ -62,7 +62,7 @@ std::vector<int> referenceRegion(const Bitmap& bm, int sx, int sy)
     for (std::size_t i = 0; i < q.size(); ++i)
     {
         const auto [x, y] = q[i];
-        for (const auto [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}})
+        for (const auto& [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}})
         {
             const int nx = x + dx, ny = y + dy;
             if (!bm.contains(nx, ny))
@@ -150,7 +150,7 @@ TEST_CASE("floodFill reports exactly the region a plain queue fill finds, by pix
     for (std::uint32_t seed : {1u, 2u, 3u, 99u})
     {
         const Bitmap bm = noisyPicture(150, 90, seed);
-        for (const auto [sx, sy] : {std::pair{0, 0}, std::pair{75, 45}, std::pair{149, 89}, std::pair{10, 80}})
+        for (const auto& [sx, sy] : {std::pair{0, 0}, std::pair{75, 45}, std::pair{149, 89}, std::pair{10, 80}})
         {
             const std::vector<int> want = referenceRegion(bm, sx, sy);
             MarkSink one(150, 90, false);

@@ -1,4 +1,4 @@
-// how long does a fill on 4096 x 4096 take?  Standalone, no window.
+// How long does a fill on 4096 x 4096 take?  Standalone, no window.
 // Build: g++ -std=c++23 -O2 -Isrc bench/fill_bench.cpp $(find src/core -name '*.cpp') -pthread
 #include <chrono>
 #include <cstdio>

@@ -485,3 +485,43 @@ TEST_CASE("AppState a dropped file sets the remembered path too", "[app][path]")
     REQUIRE(s.currentPath == path);
     std::filesystem::remove(path);
 }
+
+TEST_CASE("byteSizeText: units, rounding, and never 1024 of a unit", "[app][status][memory]")
+{
+    REQUIRE(byteSizeText(0) == "0 B");
+    REQUIRE(byteSizeText(1023) == "1023 B");
+    REQUIRE(byteSizeText(1024) == "1 KB");
+    REQUIRE(byteSizeText(1536) == "2 KB");           // rounds half up
+    REQUIRE(byteSizeText(1024 * 1023) == "1023 KB");
+    REQUIRE(byteSizeText(1024 * 1024 - 1) == "1.0 MB"); // would be 1024 KB
+    REQUIRE(byteSizeText(std::size_t{96} << 20) == "96.0 MB");
+    REQUIRE(byteSizeText((std::size_t{96} << 20) + (std::size_t{1} << 19)) == "96.5 MB");
+    REQUIRE(byteSizeText((std::size_t{1} << 30) - 1) == "1.00 GB"); // would be 1024.0 MB
+    REQUIRE(byteSizeText(std::size_t{1} << 30) == "1.00 GB");
+    REQUIRE(byteSizeText((std::size_t{5} << 30) + (std::size_t{1} << 28)) == "5.25 GB");
+    REQUIRE(byteSizeText((std::size_t{1} << 30) + (std::size_t{1} << 23)) == "1.01 GB"); // two digits after the point, zero-padded
+}
+
+TEST_CASE("memoryText counts every layer and the undo steps, and follows them", "[app][status][memory]")
+{
+    AppState s;
+    s.ports.useImageCodec(&testCodec());
+    s.newDocument(1000, 500); // 2,000,000 bytes: one layer, no undo steps
+    REQUIRE(memoryBytes(s) == std::size_t{1000} * 500 * 4);
+    REQUIRE(memoryText(s) == "Memory 1.9 MB");
+
+    layercmd::add(s); // a second full-size layer; adding one holds nothing for undo
+    REQUIRE(memoryBytes(s) == std::size_t{2} * 1000 * 500 * 4 + s.artwork.history().undoBytes());
+    layercmd::add(s);
+    REQUIRE(memoryBytes(s) == std::size_t{3} * 1000 * 500 * 4 + s.artwork.history().undoBytes());
+
+    drawOneStroke(s); // an undo step holds the squares it changed
+    const std::size_t layersOnly = std::size_t{3} * 1000 * 500 * 4;
+    REQUIRE(s.artwork.history().undoBytes() > 0);
+    REQUIRE(memoryBytes(s) == layersOnly + s.artwork.history().undoBytes());
+    REQUIRE(memoryText(s) == "Memory " + byteSizeText(memoryBytes(s)));
+
+    s.newDocument(10, 10); // a new picture: one small layer and a fresh history
+    REQUIRE(memoryBytes(s) == std::size_t{10} * 10 * 4);
+    REQUIRE(memoryText(s) == "Memory 400 B");
+}

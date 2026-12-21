@@ -12,7 +12,7 @@
 // The status bar at the bottom, Paint's way: on the left the notice (open/save
 // results) or else the title; then, in fixed-width fields so nothing jitters, the
 // pointer position, the selection size (only while something is selected), the
-// picture size, and the zoom: a percentage and a slider. All of it is read live
+// picture size, the memory the document holds, and the zoom: a percentage and a slider. All of it is read live
 // from AppState. The View tab can hide the whole bar.
 class InfoBar
 {
@@ -35,6 +35,8 @@ public:
         bar_.addChild(makeField([&state] { return cursorText(state); }, 110, "Pointer position (pixels)"));
         bar_.addChild(makeField([&state] { return selectionText(state); }, 100, "Selection size"));
         bar_.addChild(makeField([&state] { return imageSizeText(state); }, 120, "Picture size"));
+        bar_.addChild(makeField([&state] { return memoryText(state); }, 120,
+                                "Memory the document holds: all layers plus the undo steps. The window's own copy and the program are not counted"));
         bar_.addChild(makeField([&state] { return zoomText(state.viewport); }, 52, "Zoom"));
         bar_.addChild(makeSlider(damage, 140, [&state] { return zoomToSlider(state.viewport.zoom()); },
                                  [&state](float t) { state.viewport.zoomAboutCenter(sliderToZoom(t)); }));

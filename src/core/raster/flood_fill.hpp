@@ -25,7 +25,7 @@ namespace raster
 // was reported (a mask of reported pixels, one byte each, sees to that), and pixels
 // not yet reported are not touched by the sink.
 //
-// Speed : rows are read through pointers, the mask is bytes rather
+// Speed: rows are read through pointers, the mask is bytes rather
 // than the bit-packed std::vector<bool>, and a run is reported whole.
 template <class Sink>
 std::size_t floodFill(const Bitmap& bm, int seedX, int seedY, Sink& sink)
