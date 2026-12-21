@@ -18,9 +18,9 @@ How Paint's unit tests are organized, how to run them, what each case checks, an
 
 The tests cover `core/`, `io/` and `state/`. None of those include `liteui.hpp`, so the test program never opens a window and never links liteui. It links `litepaint_core` and Catch2 only.
 
-The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are checked by compiling them against `liteui.hpp` and by running the app. This is why logic that can be tested is kept out of the UI: `Viewport` (zoom, scroll, scrollbar and drag math), the tools, the color picker maths, the status text, the unsaved-changes tracking and the file commands' state logic all live in `core/` or `AppState` and are tested through plain function calls, while the panels only forward events to them and show what they return.
+The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. (Pointer-ownership rule in `CanvasViewInput` was checked with a throwaway program that feeds it two pointers and then deleted: a second pointer's move, release and cancel change nothing, the owner's end the drag. That stays a manual check, see *Tablet and HiDPI* in [manual-tests.md](manual-tests.md).) They are checked by compiling them against `liteui.hpp` and by running the app. This is why logic that can be tested is kept out of the UI: `Viewport` (zoom, scroll, scrollbar and drag math), the tools, the color picker maths, the status text, the unsaved-changes tracking and the file commands' state logic all live in `core/` or `AppState` and are tested through plain function calls, while the panels only forward events to them and show what they return.
 
-899 cases in 46 files (`transparency.inc`: 13 cases, tag `transparency`). A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 623. (The per-tag table below predates new tags: `colors` 8, `wheel` 9, `lifecycle` 9, `hsl`/`palette`/`popup`/`zoom`/`status`/`ribbon` 19, in `colors.inc`, `wheel.inc`, `tool_lifecycle.inc`, `ribbon.inc`. The old `drawing.inc` and `litepaint_file.inc` are gone.)
+910 cases in 47 files (`transparency.inc`: 13 cases, tag `transparency`). A case carries one or more tags; a case that exercises two domains (a tool and the brush, say) carries both, so the counts below add up to more than 623. (The per-tag table below predates new tags: `colors` 8, `wheel` 9, `lifecycle` 9, `hsl`/`palette`/`popup`/`zoom`/`status`/`ribbon` 19, in `colors.inc`, `wheel.inc`, `tool_lifecycle.inc`, `ribbon.inc`. The old `drawing.inc` and `litepaint_file.inc` are gone.)
 
 | Tag | Cases | Files | Covers |
 |---|---|---|---|
@@ -43,7 +43,7 @@ The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. They are
 | `layering` | 3 | `layering.inc` | the include rules between `core`, `io`, `state`, `ui` and `app`, and the 300-line limit, checked on the source files |
 | `size` | 1 | `layering.inc` | no file under `src/` is longer than 300 lines |
 | `brush` | 19 | `brush.inc` | `Brush` (width, opacity, stepping), the slider maths, `kPalette`, `kBrushSizes`, opacity through the tools |
-| `viewport` | 28 | `viewport.inc`, `view_geometry.inc`, `page.inc` | `Viewport`, including `setDocSize`, and the scrollbar geometry |
+| `viewport` | 35 | `viewport.inc`, `view_geometry.inc`, `page.inc` | `Viewport`, including `setDocSize`, and the scrollbar geometry |
 | `bmp` | 26 | `bmp.inc` | the BMP reader and writer: bytes of each depth, round trips, files from other programs (top-down, 16 and 32 bits, bit fields, old header), every shorter file, corrupted and hostile files (`[robust]`), the routing codec (`[codec]`), `.bmp` names (`[imagefile]`) |
 | `saveas` | 18 | `save_as.inc` | Save As: the settings (`[settings]`: quality clamp, BMP type, slider mapping), which names a picture is written to (`[path]`: `canSaveTo`, `saveKindFor`, `suggestedSaveName`, Ctrl+S on an old `.litepaint`), the type lists against the real formats (`[filetypes]`), and the flow through the options dialog (`[flow]`) |
 | `recent` | 15 | `recent_files.inc` | the recent list, its file and its location (`[file]`), and AppState keeping it (`[app]`) |
@@ -288,6 +288,13 @@ The include rules of `architecture.md` rule 1, checked on the source files thems
 | Viewport scrollbar: track click pages, thumb click starts a drag | `viewport` | a press on the page is not consumed; a press on the vertical track below the thumb is consumed, starts no drag and scrolls one page (`availH`); a press on the thumb starts a `VThumb` drag and moving down 50 scrolls further. Vertical bar only |
 | Viewport thumb is at least the minimum length | `viewport` | at `kMaxZoom` both thumbs are at least `kMinThumbLen` long |
 | Viewport dpr: pending fit runs once the scale is known | `viewport` | with `setDpr(2)` called before the first `setViewSize(1000, 700)`, the pending fit runs at dpr 2: zoom is exactly 1.0 and `pxScale()` is 0.5. This is the paint-before-layout order only |
+| Viewport dpr: layout first, then the first paint, fits at the real scale | `viewport` `dpr` | `setViewSize(1000, 628)` then `setDpr(2)` (the real app's order) gives the same zoom, geometry and bars as `setDpr(2)` then `setViewSize`: exactly 1.0, `pxScale()` 0.5, scroll 0 (it was 0.549) |
+| Viewport dpr: the redone fit still shrinks a page too big for the view | `viewport` `dpr` | in a 400 x 300 view at dpr 2 the zoom is below 1 and equals `(300 − 2 x margin) x 2 / page height`: the refit uses device pixels |
+| Viewport dpr: a first report of 1 leaves the startup fit as it was | `viewport` `dpr` | zoom and scroll are unchanged |
+| Viewport dpr: a view the user has already zoomed is not fitted again | `viewport` `dpr` | after `zoomAboutCenter(3)`, `setDpr(2)` leaves the zoom at exactly 3 |
+| Viewport dpr: only the first report refits; a later change keeps the zoom | `viewport` `dpr` | after a first `setDpr(1)`, `setDpr(2)` leaves the zoom and `pxScale()` becomes zoom / 2 |
+| Viewport dpr: a New or Open before the first paint also fits at the real scale | `viewport` `dpr` | a 1500 x 1000 page in a 1000 x 628 view is shrunk (below 0.7) at dpr 1 and is exactly 1.0 after `setDpr(2)` |
+| Viewport dpr: the first report changes the revision | `viewport` `dpr` | the canvas is told to repaint at the new zoom |
 | Viewport dpr change keeps the scrolled point | `viewport` | after scrolling at dpr 1, `setDpr(2)` halves `scrollX` (tolerance 0.5) |
 | Viewport revision changes on every state change | `viewport` | the revision changes on the first `setViewSize` and on `zoomAboutCenter`; the same `setViewSize` again, with no fit pending, leaves it unchanged |
 
@@ -491,6 +498,9 @@ It defines one helper in an anonymous namespace: **`struct ToolRig`** holds an `
 ### `tests/cases/basic_tools.inc`
 `raster::floodFill` (region, 4-connectivity, corridor, snake, checkerboard, outside), `FillTool`, `PencilTool`, the Eraser's Color 2 and the color eraser, `PickerTool` and `MagnifierTool` (the requests they leave), `nextMagnifierZoom`, `Viewport::toLocal`, and `AppState::applyToolRequests` (color set, slot activated, back to the previous tool, a request is carried out once, the zoom keeps the point under the pointer). Uses `ToolRig` from `tools.inc`. Headers: `core/tools/{pencil,fill,picker,magnifier,eraser}_tool.hpp`, `core/raster/flood_fill.hpp`, `core/viewport/zoom_steps.hpp`, `state/app_state.hpp`.
 
+### `tests/cases/fill_runs.inc`
+The run-based fill. `raster::floodFill` against a plain queue fill, by pixel and by run, over noisy pictures that include fully transparent pixels of different RGB; `Painter::plotRun` against the same fill through single `plot` calls (pixels, painted box, undo, also after a weaker coat and a `restore`, in the opaque, translucent and Erase modes, with and without earlier coverage); `plotRun` at the picture's edges and across a chunk border. Tag `runs`. 4 cases. Helpers in an anonymous namespace: `PixelOnlyPainter`, `MarkSink`, `MarkRunSink`, `noisyPicture`, `referenceRegion`, `samePixels`, `fillPathsAgree`.
+
 ### `tests/cases/shapes.inc`
 The shape geometry and the line, rectangle and ellipse tools. Headers: `core/tools/shape_geometry.hpp`, `shape_tool.hpp`, `line_tool.hpp`, `rect_tool.hpp`, `ellipse_tool.hpp`.
 
@@ -639,7 +649,6 @@ Behavior that is described in [headers.md](headers.md) but that no case asserts 
 - That the default brush color equals `kPalette[0]`, and the palette values.
 
 **`Viewport`**
-- The startup order that the real app uses: layout first, then the first paint. The fit then runs with dpr 1 and is not repeated when `setDpr` reports the real scale (see "Known issue" under `requestFit` in [headers.md](headers.md)). The existing dpr case only covers the opposite order, so a test for the layout-first order would currently fail.
 - The precise (trackpad) wheel path.
 - The horizontal scrollbar: press, thumb drag, and track clicks towards the top or left; the corner square not being a hit.
 - A thumb on a track shorter than `kMinThumbLen`.

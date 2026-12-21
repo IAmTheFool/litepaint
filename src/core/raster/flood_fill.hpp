@@ -1,5 +1,7 @@
 #pragma once
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <utility>
 #include <vector>
 #include "core/raster/bitmap.hpp"
@@ -16,10 +18,15 @@ namespace raster
 // so a fill does not leak through a diagonal gap.
 //
 // Reports sink.plot(x, y, 255) once for each pixel of the region and returns how
-// many that was (0 when the seed is outside the picture). The sink may paint the
-// bitmap it is reading from: a pixel is never looked at again after it was
-// reported (a mask of reported pixels, one bit each, sees to that), and pixels not
-// yet reported are not touched by the sink.
+// many that was (0 when the seed is outside the picture). A sink that also has
+// plotRun(y, x0, x1) is given each horizontal run in one call instead (x1 is one past
+// the last pixel); it must mean the same as plot(x, y, 255) for x0 <= x < x1. The sink
+// may paint the bitmap it is reading from: a pixel is never looked at again after it
+// was reported (a mask of reported pixels, one byte each, sees to that), and pixels
+// not yet reported are not touched by the sink.
+//
+// Speed : rows are read through pointers, the mask is bytes rather
+// than the bit-packed std::vector<bool>, and a run is reported whole.
 template <class Sink>
 std::size_t floodFill(const Bitmap& bm, int seedX, int seedY, Sink& sink)
 {
@@ -27,9 +34,10 @@ std::size_t floodFill(const Bitmap& bm, int seedX, int seedY, Sink& sink)
         return 0;
     const int w = bm.width(), h = bm.height();
     const Rgba8 target = bm.at(seedX, seedY);
-    std::vector<bool> done(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), false);
-    auto index = [w](int x, int y) { return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x); };
-    auto open = [&](int x, int y) { return !done[index(x, y)] && raster::sameColor(bm.at(x, y), target); };
+    // sameColor(p, target): equal, or both fully transparent.
+    const bool targetClear = target.a == 0;
+    auto matches = [&](const Rgba8& p) { return p == target || (targetClear && p.a == 0); };
+    std::vector<std::uint8_t> done(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
 
     std::size_t count = 0;
     std::vector<std::pair<int, int>> seeds{{seedX, seedY}};
@@ -37,27 +45,34 @@ std::size_t floodFill(const Bitmap& bm, int seedX, int seedY, Sink& sink)
     {
         const auto [sx, sy] = seeds.back();
         seeds.pop_back();
-        if (!open(sx, sy))
+        const Rgba8* row = bm.row(sy);
+        std::uint8_t* mask = done.data() + static_cast<std::size_t>(sy) * static_cast<std::size_t>(w);
+        if (mask[sx] || !matches(row[sx]))
             continue;
         int l = sx, r = sx;
-        while (l > 0 && open(l - 1, sy))
+        while (l > 0 && !mask[l - 1] && matches(row[l - 1]))
             --l;
-        while (r + 1 < w && open(r + 1, sy))
+        while (r + 1 < w && !mask[r + 1] && matches(row[r + 1]))
             ++r;
-        for (int x = l; x <= r; ++x)
-        {
-            done[index(x, sy)] = true;
-            sink.plot(x, sy, std::uint8_t{255});
-        }
+        std::memset(mask + l, 1, static_cast<std::size_t>(r - l + 1));
+        if constexpr (requires { sink.plotRun(sy, l, r + 1); })
+            sink.plotRun(sy, l, r + 1);
+        else
+            for (int x = l; x <= r; ++x)
+                sink.plot(x, sy, std::uint8_t{255});
         count += static_cast<std::size_t>(r - l + 1);
         for (const int ny : {sy - 1, sy + 1})
         {
             if (ny < 0 || ny >= h)
                 continue;
+            // Read after the sink has painted: a painted pixel is in the mask, which is
+            // looked at first, so its new color is never compared.
+            const Rgba8* nrow = bm.row(ny);
+            const std::uint8_t* nmask = done.data() + static_cast<std::size_t>(ny) * static_cast<std::size_t>(w);
             bool inRun = false;
             for (int x = l; x <= r; ++x)
             {
-                const bool match = open(x, ny);
+                const bool match = !nmask[x] && matches(nrow[x]);
                 if (match && !inRun)
                     seeds.emplace_back(x, ny);
                 inRun = match;

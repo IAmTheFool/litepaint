@@ -146,6 +146,7 @@ bool near(float a, float b, float eps = 0.01f) { return std::fabs(a - b) <= eps;
 #include "cases/tool_lifecycle.inc"
 #include "cases/ribbon.inc"
 #include "cases/basic_tools.inc"
+#include "cases/fill_runs.inc"
 #include "cases/shape_catalog.inc"
 #include "cases/staged_shapes.inc"
 #include "cases/curve_polygon.inc"

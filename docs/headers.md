@@ -543,7 +543,7 @@ Pixel arithmetic in integers. **The rounding rule, used by everything:** a resul
 `pixelOf(float)`: the pixel a document position is in (the floor, clamped, NaN is 0). **Depends on:** `core/geometry/irect.hpp`, `core/geometry/point.hpp`, `core/raster/stamp.hpp`, `<algorithm>`, `<cmath>`, `<cstdint>`, `<cstdlib>`. **Test:** `cases/raster.inc` (`[lines]`).
 
 ### `core/raster/flood_fill.hpp`
-**`template <class Sink> std::size_t floodFill(const Bitmap&, int seedX, int seedY, Sink&)`**: scanline flood fill, no recursion (a big picture cannot overflow the stack). Grows the seed to the whole horizontal run of pixels with exactly the seed pixel's color, reports it with `sink.plot(x, y, 255)`, then seeds each separate matching run in the rows above and below. **4-connected** (a diagonal gap does not leak). Returns how many pixels it reported; 0 when the seed is outside. The sink may paint the bitmap being read: a one-bit-per-pixel mask of reported pixels means none is looked at twice. **Depends on:** `core/raster/bitmap.hpp`. No UI. **Test:** `cases/basic_tools.inc` (`[fill]`).
+**`template <class Sink> std::size_t floodFill(const Bitmap&, int seedX, int seedY, Sink&)`**: scanline flood fill, no recursion (a big picture cannot overflow the stack). Grows the seed to the whole horizontal run of pixels with exactly the seed pixel's color, reports it, then seeds each separate matching run in the rows above and below. A sink that has `plotRun(y, x0, x1)` (x1 one past the end; `Painter` has it) is given the whole run in one call, any other sink gets `sink.plot(x, y, 255)` per pixel; both mean the same. **4-connected** (a diagonal gap does not leak). Returns how many pixels it reported; 0 when the seed is outside. The sink may paint the bitmap being read: a one-byte-per-pixel mask of reported pixels (not `std::vector<bool>`: D25) means none is looked at twice; rows are read through pointers. **Depends on:** `core/raster/bitmap.hpp`. No UI. **Test:** `cases/basic_tools.inc` (`[fill]`), `cases/fill_runs.inc` (`[runs]`: run path against a plain queue fill and against the one-pixel path).
 
 ### `core/raster/shape_raster.hpp`
 Rectangles and ellipses as pixels, given as a half-open `IRect` of pixels. `limited(box)` moves a box into +-16384 so the ellipse arithmetic (four sizes multiplied, in 64 bits) cannot overflow; every function applies it. `fillRect(sink, box, clip)`; `outlineRect(sink, stamp, box, clip)` (four stamped lines through the edge pixels: square corners with a square stamp); `fillEllipse(sink, box, clip)`: every pixel whose center is inside the ellipse, by the exact integer test `(2i + 1 - w)^2 h^2 + (2j + 1 - h)^2 w^2 <= w^2 h^2`, so it is symmetric by construction; `outlineEllipse(sink, stamp, box, clip)`: the pixels of the filled ellipse that touch the outside (a thin closed ring), with the stamp pressed on each, walked in two passes (left sides, then right sides) so the `Stamper` stays cheap. **Depends on:** `core/geometry/irect.hpp`, `core/raster/lines.hpp`, `core/raster/stamp.hpp`. **Test:** `cases/raster.inc` (`[shape]`).
@@ -619,6 +619,7 @@ Paints ONE stroke (one color, one opacity) onto a surface, laying the color over
 | `clip()` | the whole picture, for the raster functions |
 | `draw(fn)` | runs `fn(painter)` and then tells the surface what changed, once. Use this |
 | `plot(x, y, coverage)` | the sink call (inside `draw`); outside the picture ignored; a coverage not larger than before changes nothing |
+| `plotRun(y, x0, x1)` | `plot(x, y, 255)` for a whole piece of a row, clipped to the picture (what a fill reports, D25): the chunk is found once per 128 pixels, a piece nothing has reached yet is saved and painted with block operations, the dirty and painted boxes grow once per piece. The result is exactly that of the single calls |
 | `restore(r)`, `restoreAll()` | puts the pixels back as before the stroke and forgets the coverage, so they can be painted again: how a shape is previewed |
 | `painted()` | the box of what is painted and not taken back |
 
@@ -783,7 +784,7 @@ The geometry constants (`kViewMargin`, `kScrollbarSize`, `kMinThumbLen`) are in 
 
 **`void requestFit()`**
 - Details: asks for "fit the page to the view". The zoom becomes the smaller of 100% and the zoom at which the page plus margins fits both axes (`(view − 2 x kViewMargin) x dpr / pageSize`), with a floor of `kMinZoom`. It **never enlarges past 100%**. The scroll resets to 0 and the revision changes. If the view size is not known yet (width or height 0), the request stays pending, nothing changes (no revision bump), and it runs by itself on the first `setViewSize` after the size is known. Each call is a new request; the Fit button and Ctrl+0 call it, and the first layout uses the same pending fit (the flag starts true).
-- **Known issue (checked by calling the functions in this order).** A pending fit runs as soon as the view size is known, using the `dpr` the viewport has at that moment, which is 1.0 until the first `setDpr`. If the first layout comes before the first paint, the startup fit is therefore computed with dpr 1 and is not repeated when `setDpr` reports the real scale. For a 1000 x 628 view on a 200% display, the startup zoom comes out at 0.549 where an explicit Fit gives 1.0. Pressing Fit (or Ctrl+0) afterwards is correct.
+- **Startup order** A pending fit runs as soon as the view size is known, using the `dpr` the viewport has at that moment, which is 1.0 until the first `setDpr`. The real app lays out first and paints second, so the startup fit is computed with a *guessed* dpr 1. Such a fit is remembered as provisional (`fitGuessed_`, with the zoom it chose in `guessedZoom_`), and the first `setDpr` redoes it at the real scale, provided the zoom and scroll are still what the fit left (the user has not touched the view). Before the fix, a 1000 x 628 view on a 200% display started at zoom 0.549 where an explicit Fit gives 1.0. A `setDocSize` before the first paint is provisional in the same way.
 
 **`void setDocSize(float w, float h)`**
 - Inputs: the new page size in document units (greater than 0).
@@ -797,7 +798,7 @@ The geometry constants (`kViewMargin`, `kScrollbarSize`, `kMinThumbLen`) are in 
 
 **`void setDpr(float dpr)`**
 - Inputs: device pixels per logical unit; call it from the paint callback, because the display scale is only known there.
-- Details: `dpr` <= 0 is ignored, and so is a repeat of the value already reported. The first report (even 1.0) and every change are applied: the scroll is rescaled by old/new `dpr` so the same document point stays in view (zoom is in device pixels, so the page's logical size changes), a fit that is still pending runs, the scroll is clamped and the revision changes. This is why a window dragged to a monitor with another scale keeps its picture in place.
+- Details: `dpr` <= 0 is ignored, and so is a repeat of the value already reported. The first report (even 1.0) and every change are applied: the scroll is rescaled by old/new `dpr` so the same document point stays in view (zoom is in device pixels, so the page's logical size changes), a fit that is still pending runs, **and so does a fit that was made at the guessed dpr 1 (only on the first report, and only if the zoom and scroll are unchanged since)**, the scroll is clamped and the revision changes. This is why a window dragged to a monitor with another scale keeps its picture in place: after the first report a change of scale never refits, and the zoom (in device pixels) stays as it was.
 
 **Functions: scrollbars and panning**
 
@@ -995,7 +996,7 @@ The tool interface and the small types it speaks, with no liteui types. `ToolCon
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `button` | `PointerButton` | `Left` | the button |
-| `pressure` | `float` | 0.5 | 0..1; 0.5 for a mouse. Nothing reads it yet |
+| `pressure` | `float` | 0.5 | 0..1; 0.5 for a mouse. Nothing reads it yet. For a pen, `CanvasGesture::move` gives every coalesced sample its own pressure; a mouse or finger keeps the event's |
 | `mods` | `PointerMods` | none held | modifier keys at this event |
 | `pointerId` | `uint32_t` | 1 | which pointer (finger, pen, mouse) |
 
@@ -1576,13 +1577,14 @@ The canvas: it fills everything under the toolbars and right of the tool strip. 
 - **Pointer move** (`onMove`). Stores the hover position (`state.setHover`), then `viewInput_.move(e)`; if no view drag was running, `gesture_.move(e)`.
 - **Pointer leave.** Clears the hover position.
 - **Pointer up** (`onUp`). `viewInput_.release(e)`; if no view drag was running, `gesture_.release(e)`.
-- **Pointer cancel.** `viewInput_.cancel()` ends any viewport drag, `gesture_.cancel(e)` cancels the gesture if that pointer is the one in it (`Tool::cancel`: the pen keeps what it drew, a shape is discarded).
+- **Pointer cancel.** Each part acts only if the cancelled pointer is its own: `viewInput_.cancel(e)` ends a viewport drag the pointer started, the canvas-resize drag ends if `resizePointer_` is that pointer, and `gesture_.cancel(e)` cancels the gesture if that pointer is the one in it (`Tool::cancel`: the pen keeps what it drew, a shape is discarded).
+- **One owner per drag** A pan, a scrollbar or thumbnail drag (`CanvasViewInput::dragPointer_`) and a canvas-resize handle drag (`CanvasPanel::resizePointer_`) belong to the pointer that pressed. A move, a release or a cancel from any other pointer (a second finger, the mouse while a pen drags) is swallowed and changes nothing, so a second finger can neither move the view to where it is nor end the drag by lifting. Tool gestures already worked this way (`CanvasGesture::activePointer_`).
 - **Drag and drop.** `drop_.enter(hasFiles)`, `drop_.leave()`, `drop_.drop(paths)`. The drop handler does not call `stopPropagation()`.
 
 Edge behavior worth knowing: a stroke may start or run outside the page (on the backdrop), and its points are stored but cut off when drawn. Pressing Clear in the middle of a stroke closes it in the drawing, so the rest of that gesture adds nothing (the gesture's own flag is reset on release). A touch or a pen counts as the left button, and a second finger while one is drawing is ignored.
 
 ### `ui/panels/canvas_view_input.hpp`
-`class CanvasViewInput` (pinned; holds `AppState&`): the part of the canvas that moves the view. Owns `spaceHeld_` and `panButton_`; the zoom and scroll stay in `AppState::viewport`. Left button: scrollbar, otherwise the active tool (it pans instead with the Hand tool, or while Space is held); middle and right buttons pan; the wheel zooms about the pointer.
+`class CanvasViewInput` (pinned; holds `AppState&`): the part of the canvas that moves the view. Owns `spaceHeld_` and `panButton_`; the zoom and scroll stay in `AppState::viewport`. Also owns `dragPointer_`, the pointer that pressed last, which is the owner of a view drag while one runs (`move`, `release` and `cancel(const PointerEvent&)` ignore every other pointer). Left button: scrollbar, otherwise the active tool (it pans instead with the Hand tool, or while Space is held); middle and right buttons pan; the wheel zooms about the pointer.
 - `panWithLeft()`: `spaceHeld_` or the current tool's `pansView()`. `dragging()`: a pan or thumb drag is running. `cursor()`: the closed hand during a pan, the open hand when a left drag would pan, otherwise a crosshair.
 - `keyDown(e)`, `keyUp(e)`, `blur()`: Space sets and clears `spaceHeld_`; losing focus clears it. liteui delivers key-up only to the focused view, so Space-to-pan works while the canvas has focus.
 - `wheel(e)`: `viewport.zoomWithWheel(dy, precise, x, y)`, then `stopPropagation()` so liteui's built-in scrolling does not pan as well.

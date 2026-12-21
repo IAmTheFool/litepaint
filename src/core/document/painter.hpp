@@ -1,7 +1,10 @@
 #pragma once
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -86,13 +89,73 @@ public:
             return;
         Rgba8& px = bm.at(x, y);
         if (c.cover[i] == 0)
-            c.base[i] = px;
+            c.setBase(i, px);
         c.cover[i] = coverage;
-        px = mode_ == PaintMode::Erase ? raster::erased(c.base[i], coverage)
-                                       : raster::over(c.base[i], raster::withCoverage(color_, coverage));
+        px = mode_ == PaintMode::Erase ? raster::erased(c.base(i), coverage)
+                                       : raster::over(c.base(i), raster::withCoverage(color_, coverage));
         const IRect one{x, y, x + 1, y + 1};
         dirty_ = dirty_.united(one);
         painted_ = painted_.united(one);
+    }
+
+    // plot(x, y, 255) for the pixels x0 <= x < x1 of row y, in one call: what a fill reports
+    // (raster::floodFill uses it when the sink has it). The result is exactly that of the
+    // single calls, but the chunk is looked up once per 128 pixels and the dirty box grows once
+    // per piece instead of once per pixel.
+    void plotRun(int y, int x0, int x1)
+    {
+        Bitmap& bm = s_.pixels();
+        if (y < 0 || y >= bm.height())
+            return;
+        x0 = std::max(x0, 0);
+        x1 = std::min(x1, bm.width());
+        // An opaque color laid over anything is that color (raster::over's first rule).
+        const bool plain = mode_ == PaintMode::Over && color_.a == 255;
+        const Rgba8 coat = raster::withCoverage(color_, 255);
+        Rgba8* row = bm.row(y);
+        const unsigned uy = static_cast<unsigned>(y);
+        const std::size_t line = static_cast<std::size_t>(uy & 127u) * kChunkSize;
+        for (int x = x0; x < x1;)
+        {
+            const int cx = x >> 7;
+            const int end = std::min(x1, (cx + 1) << 7);
+            Chunk& c = chunk(cx, static_cast<int>(uy >> 7));
+            int first = -1, last = -1;
+            const std::size_t k0 = line + static_cast<std::size_t>(x & 127), n = static_cast<std::size_t>(end - x);
+            // The usual case, by far: nothing of this stroke reached this piece of the row yet.
+            // Then the whole piece is saved and painted with block operations.
+            if (plain && std::all_of(c.cover.begin() + static_cast<std::ptrdiff_t>(k0), c.cover.begin() + static_cast<std::ptrdiff_t>(k0 + n),
+                                     [](std::uint8_t v) { return v == 0; }))
+            {
+                static_assert(sizeof(Rgba8) == sizeof(std::uint32_t));
+                std::memcpy(&c.baseWords[k0], row + x, n * sizeof(Rgba8));
+                std::memset(&c.cover[k0], 255, n);
+                std::fill(row + x, row + end, color_);
+                first = x;
+                last = end - 1;
+            }
+            else
+                for (int i = x; i < end; ++i)
+                {
+                    const std::size_t k = line + static_cast<std::size_t>(i & 127);
+                    if (c.cover[k] == 255)
+                        continue;
+                    if (c.cover[k] == 0)
+                        c.setBase(k, row[i]);
+                    c.cover[k] = 255;
+                    row[i] = plain ? color_ : mode_ == PaintMode::Erase ? raster::erased(c.base(k), 255) : raster::over(c.base(k), coat);
+                    if (first < 0)
+                        first = i;
+                    last = i;
+                }
+            if (first >= 0)
+            {
+                const IRect piece{first, y, last + 1, y + 1};
+                dirty_ = dirty_.united(piece);
+                painted_ = painted_.united(piece);
+            }
+            x = end;
+        }
     }
 
     // Takes this painter's paint off the pixels of `r`: they go back to what they
@@ -116,7 +179,7 @@ public:
                         const std::size_t i = static_cast<std::size_t>(y % kChunkSize) * kChunkSize + static_cast<std::size_t>(x % kChunkSize);
                         if (c->cover[i] == 0)
                             continue;
-                        bm.at(x, y) = c->base[i];
+                        bm.at(x, y) = c->base(i);
                         c->cover[i] = 0;
                     }
                 dirty_ = dirty_.united(part);
@@ -137,7 +200,12 @@ private:
     {
         static constexpr std::size_t kArea = static_cast<std::size_t>(kChunkSize) * kChunkSize;
         std::array<std::uint8_t, kArea> cover{};
-        std::vector<Rgba8> base = std::vector<Rgba8>(kArea);
+        // The pixels as they were, as raw words. NOT initialized (a new chunk would otherwise write
+        // 64 KB it never reads: base[k] means something only where cover[k] != 0), so a Chunk is
+        // made with `new Chunk`, never with make_unique, which would zero it all.
+        std::array<std::uint32_t, kArea> baseWords;
+        Rgba8 base(std::size_t k) const { return std::bit_cast<Rgba8>(baseWords[k]); }
+        void setBase(std::size_t k, Rgba8 c) { baseWords[k] = std::bit_cast<std::uint32_t>(c); }
     };
 
     // The data of square (cx, cy), made (and its old pixels saved by the surface)
@@ -148,7 +216,7 @@ private:
         if (!slot)
         {
             s_.willWrite(IRect{cx * kChunkSize, cy * kChunkSize, (cx + 1) * kChunkSize, (cy + 1) * kChunkSize});
-            slot = std::make_unique<Chunk>();
+            slot.reset(new Chunk); // not make_unique: see Chunk::baseWords
         }
         return *slot;
     }
