@@ -16,6 +16,8 @@ enum class Overlay : std::uint8_t
     ConfirmEnlarge, // "the pasted picture is larger": enlarge, keep the size or cancel
     ResizeSkew,  // a dialog: Image > Resize and Skew
     Properties,  // a dialog: Image > Properties
+    About,       // a dialog: Help > About LitePaint (name, version, licence). Over Resize and Properties, under
+                 // the start-up question
     Recover,     // a dialog at start-up: "LitePaint closed before this was saved": recover, discard or not now.
                  // Open while AppState::recovery has something on offer (state/recovery_commands.hpp)
     ConfirmSave, // the "Save changes?" question: shown over everything else but SaveOptions
@@ -23,7 +25,7 @@ enum class Overlay : std::uint8_t
                  // Over ConfirmSave: that question can be what asked for the save
 };
 
-inline constexpr std::size_t kOverlayCount = 9;
+inline constexpr std::size_t kOverlayCount = 10;
 
 struct AppState;
 
@@ -51,7 +53,7 @@ public:
     {
         return isOpen(Overlay::NewDialog) || isOpen(Overlay::EditColors) || isOpen(Overlay::ConfirmSave) ||
                isOpen(Overlay::ConfirmEnlarge) || isOpen(Overlay::ResizeSkew) || isOpen(Overlay::Properties) ||
-               isOpen(Overlay::Recover) || isOpen(Overlay::SaveOptions);
+               isOpen(Overlay::About) || isOpen(Overlay::Recover) || isOpen(Overlay::SaveOptions);
     }
 
     // The overlay shown over all the others, if any is open.

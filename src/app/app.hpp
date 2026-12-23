@@ -3,6 +3,7 @@
 #include "liteui.hpp"
 #include "state/app_state.hpp"
 #include "state/autosave.hpp"
+#include "state/file_jobs.hpp"
 #include "state/recovery_commands.hpp"
 #include "state/settings_store.hpp"
 #include "ui/damage_poller.hpp"
@@ -22,10 +23,15 @@
 class App
 {
 public:
-    App()
+    // `openPaths`: the pictures named on the command line (absolute, UTF-8; main.cpp makes them so). The
+    // first of them that opens becomes the document, as for a file dropped on the window.
+    explicit App(std::vector<std::string> openPaths = {})
         : rootView_(state_, damage_)
         , ui_("Paint", 1000, 700, true) // true: no native title bar, the top bar replaces it
     {
+        // Wayland: how the desktop finds the window's icon and its place in "open with". It is the name of
+        // packaging/linux/litepaint.desktop without the extension. (Windows: nothing.)
+        ui_.setAppId("litepaint");
         // The canvases' "is my picture stale?" checks run here, once per frame,
         // before LiteUI reads any source, and turn a change into damage.
         ui_.setPollHandler([this] { damage_.poll(); });
@@ -80,6 +86,14 @@ public:
                 if (state_.background.pump() > 0)
                     ui_.requestRepaint(); // a completion may have closed a dialog or changed the title
             });
+
+        // "Open with" and `litepaint pic.png`: last, because opening is a background job that needs the
+        // worker pool and the wake handler above. The document is empty and unchanged now, so nothing is
+        // asked; a failure only puts a notice in the status bar, and the empty page stays. A crash-recovery
+        // question (offered above) can be up at the same time: it is modal, and answering Recover
+        // afterwards replaces this picture, which was not changed.
+        if (!openPaths.empty())
+            openDroppedAsync(state_, std::move(openPaths));
     }
 
     int run()

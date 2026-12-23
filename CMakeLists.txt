@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(litepaint VERSION 0.1.0 LANGUAGES CXX)
+project(litepaint VERSION 0.2.0 LANGUAGES CXX)
 
 # Set before anything is fetched so Catch2 is built with the same settings.
 set(CMAKE_CXX_STANDARD 23)
@@ -152,11 +152,14 @@ if(LITEPAINT_CORE_SOURCES)
     target_include_directories(litepaint_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(litepaint_core PUBLIC Threads::Threads)
     target_link_libraries(litepaint_core PRIVATE litepaint_warnings)
+    # The one place the version is set is project(VERSION) above; core/info/app_info.hpp reads it here.
+    target_compile_definitions(litepaint_core PUBLIC LITEPAINT_VERSION="${PROJECT_VERSION}")
     litepaint_enable_clang_tidy(litepaint_core)
 else()
     add_library(litepaint_core INTERFACE)
     target_include_directories(litepaint_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(litepaint_core INTERFACE Threads::Threads)
+    target_compile_definitions(litepaint_core INTERFACE LITEPAINT_VERSION="${PROJECT_VERSION}")
 endif()
 
 # ------------------------------------------------------------------------
@@ -220,6 +223,12 @@ if(UNIX AND NOT APPLE)
         install(FILES LICENSE
                 DESTINATION ${CMAKE_INSTALL_DOCDIR})
     endif()
+    # The user guide and the changelog go next to the licence (/usr/share/doc/litepaint).
+    foreach(_doc CHANGELOG.md docs/user-guide.md)
+        if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${_doc})
+            install(FILES ${_doc} DESTINATION ${CMAKE_INSTALL_DOCDIR})
+        endif()
+    endforeach()
 endif()
 
 # ------------------------------------------------------------------------
@@ -231,6 +240,8 @@ if(UNIX AND NOT APPLE)
     set(CPACK_PACKAGE_VENDOR               "Roshan")
     set(CPACK_PACKAGE_CONTACT              "Roshan <chaudharyroshan2020@gmail.com>")
     set(CPACK_PACKAGE_DESCRIPTION_SUMMARY  "Lightweight paint app")
+    set(CPACK_PACKAGE_HOMEPAGE_URL         "https://github.com/IAmTheFool/litepaint")
+    set(CPACK_DEBIAN_PACKAGE_HOMEPAGE      "https://github.com/IAmTheFool/litepaint")
     set(CPACK_PACKAGING_INSTALL_PREFIX     "/usr")
     set(CPACK_STRIP_FILES                  ON)
     set(CPACK_DEBIAN_PACKAGE_SECTION       "graphics")

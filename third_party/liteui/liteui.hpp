@@ -3205,6 +3205,12 @@ public:
   // returned handle. Each tick polls Dynamic<> sources and repaints.
   int addInterval(int ms, std::function<void()> fn);
   void removeInterval(int handle);
+  // Wayland: the application's identifier (xdg_toplevel.set_app_id). A desktop
+  // matches a window to its .desktop file by it, which is where the window's
+  // icon and its place in "open with" come from, so it should be that file's
+  // name without ".desktop". Call it before run(). Windows: does nothing (the
+  // taskbar shows the icon of the program's own file).
+  void setAppId(const std::string &id);
   void setTooltipStyle(TooltipStyle s);
   void setWindowBackground(Color c);
   // Window-wide default scrollbar colors (a view's own Style colors override).
@@ -17720,6 +17726,7 @@ public:
   // can freely flip plain bools/state and have it show up on screen.
   int addInterval(int ms, std::function<void()> fn);
   void removeInterval(int handle);
+  void setAppId(const std::string &id);
   void setTooltipStyle(TooltipStyle s) { tooltipStyle_ = std::move(s); }
   void setWindowBackground(Color c) {
     windowBg_ = c;
@@ -23760,6 +23767,7 @@ inline void LiteUIImpl::removeInterval(int handle) {
   KillTimer(hwnd_, static_cast<UINT_PTR>(handle));
   timers_.erase(static_cast<UINT_PTR>(handle));
 }
+inline void LiteUIImpl::setAppId(const std::string &) {} // no such thing here
 inline void LiteUIImpl::wake() {
   if (!hwnd_)
     return;
@@ -23792,6 +23800,10 @@ inline void LiteUIImpl::removeInterval(int handle) {
       intervalTimers_.end());
   close(fd);
   intervalHandleToFd_.erase(it);
+}
+inline void LiteUIImpl::setAppId(const std::string &id) {
+  if (toplevel_ && !id.empty())
+    xdg_toplevel_set_app_id(toplevel_, id.c_str());
 }
 inline void LiteUIImpl::wake() {
   if (wakeFd_ < 0)
@@ -24166,6 +24178,7 @@ int LiteUI::addInterval(int ms, std::function<void()> fn) {
   return p_->addInterval(ms, std::move(fn));
 }
 void LiteUI::removeInterval(int handle) { p_->removeInterval(handle); }
+void LiteUI::setAppId(const std::string &id) { p_->setAppId(id); }
 void LiteUI::setTooltipStyle(TooltipStyle s) {
   p_->setTooltipStyle(std::move(s));
 }

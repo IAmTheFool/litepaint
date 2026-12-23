@@ -39,7 +39,10 @@ The `src/ui/` headers, `app/app.hpp` and `main.cpp` have no unit tests. (pointer
 | `history` | 15 | `history.inc` | `History` (steps, bytes, budget), `PixelBlock`, `PixelDeltaCommand`, `AppState::undo()/redo()` |
 | `notice` | 1 | `state.inc` | `Notice` |
 | `state` | 15 | `state.inc` | the parts of `AppState` alone: `DocumentSession`, `PendingAction`, `UiState`, `ToolState`, and how they fit |
-| `overlays` | 16 | `overlays.inc` | which popups and dialogs are open, priority, the "Save changes?" question as an overlay, Escape |
+| `overlays` | 17 | `overlays.inc` | which popups and dialogs are open, priority, the "Save changes?" question as an overlay, Escape, the About dialog |
+| `cmdline` | 11 | `command_line.inc` | the command line: files, `--help`, `--version`, `--`, relative to absolute paths |
+| `appinfo` | 1 | `command_line.inc` | the program's version is the one CMake sets |
+| `packaging` | 2 | `packaging.inc` | the `.desktop` file and the installer cover every type the program opens |
 | `layering` | 3 | `layering.inc` | the include rules between `core`, `io`, `state`, `ui` and `app`, and the 300-line limit, checked on the source files |
 | `size` | 1 | `layering.inc` | no file under `src/` is longer than 300 lines |
 | `brush` | 19 | `brush.inc` | `Brush` (width, opacity, stepping), the slider maths, `kPalette`, `kBrushSizes`, opacity through the tools |
@@ -312,6 +315,12 @@ The include rules of `architecture.md` rule 1, checked on the source files thems
 
 ### `tests/cases/recovery_files.inc`, `recovery.inc` and `recovery_commands.inc`
 Crash recovery (decisions.md D22), 34 cases, tag `recovery`. `recovery_files.inc` is the `io/` half and holds the helpers (`rc` prefix) the other two use: `RcDir` (a made-up configuration folder), `rcWrite`, `rcMeta`, `rcSameLayers`. `recovery.inc` drives `AutoSave` with made-up times (`tick(state, 1015)`), with no pool (the write finishes inside the call) and with a real one (`[pool]`); a deliberately slow codec makes the exit race real, and removing the wait from `AutoSave::finish` makes that case fail. `recovery_commands.inc` answers the question and replays two crashes from one `AppState` to the next. Run under ThreadSanitizer and AddressSanitizer/UBSan; the dialog, the timer and the real kill are in manual-tests.md.
+
+### `tests/cases/command_line.inc`
+11 cases, tags `cmdline` and `appinfo` (the last case is both). The parser (files in order, empty arguments dropped, `-h`/`-v` long and short, unknown options and which one is reported, `--`), the help text, `makeAbsolute` with POSIX, Windows, UNC and UTF-8 paths, the OS part (a folder, and `argv` after the program name; the second only off Windows), and that `appinfo::kVersion` is what `CMakeLists.txt` sets (reads the file next to `tests/`, skipped when it is not there).
+
+### `tests/cases/packaging.inc`
+2 cases, tag `packaging`. Reads `packaging/linux/litepaint.desktop` and `packaging/windows/litepaint.iss` from the source tree and checks them against `openFileTypes()`: the desktop file's `MimeType` is exactly the MIME types of the extensions the program opens (and `Exec` takes `%f`, `Icon` and `StartupWMClass` are `litepaint`); the installer has an `OpenWithProgids` and a `SupportedTypes` entry for every extension, the `"<exe>" "%1"` command, `ChangesAssociations=yes`, every registry line under the `openwith` task, and the documents it ships exist. Both were checked by deleting a type from each file and watching the case fail. A new format added to Open but not to these files fails here first.
 
 ### `tests/cases/settings_store.inc`
 10 cases. **Needs `cases/settings_file.inc` first** (`seSample`). What is captured from one `AppState` is what is put into another, through the real text; applying the defaults takes everything away; applying does not call the recent list's `onChange`. `lastFolder`: set by a save, an open and `noteRecent` (both kinds of path, a bare name or an empty one leaves it alone); a failed open or save leaves it alone, and a recent file that is gone is taken off the list but its folder stays. `SettingsStore`: nothing is written until something differs from what was just read; a toggle, a recent file, a custom color and a removed recent file each write once; toggling and toggling back writes nothing; deleting the file does not make it write; a new run starts from what the last one left and does not write it back. With no file nothing is read or written. Not fatal: a damaged file gives the defaults and is replaced after the next change, a folder where the file should be and a file where its folder should be give a false and no exception, and a failed write is not tried again every second but is tried again after a change. The old `recent.txt`: carried over once and written at once; ignored when the settings file is good (even if the old file changed), never deleted; used when the settings file is damaged; not used when a good file has an empty list.

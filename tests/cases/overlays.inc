@@ -16,10 +16,12 @@ TEST_CASE("Overlay order is the priority: later is shown over earlier", "[overla
     REQUIRE(Overlay::Popup < Overlay::EditColors);
     REQUIRE(Overlay::EditColors < Overlay::NewDialog);
     REQUIRE(Overlay::NewDialog < Overlay::ConfirmSave);
+    REQUIRE(Overlay::Properties < Overlay::About);
+    REQUIRE(Overlay::About < Overlay::Recover); // the start-up question is over it
     REQUIRE(Overlay::Properties < Overlay::Recover);
     REQUIRE(Overlay::Recover < Overlay::ConfirmSave); // the question can still open over it
     REQUIRE(Overlay::ConfirmSave < Overlay::SaveOptions); // the options can open over the question that asked for the save
-    REQUIRE(kOverlayCount == 9);
+    REQUIRE(kOverlayCount == 10);
 }
 
 TEST_CASE("Overlays start with nothing open", "[overlays]")
@@ -80,6 +82,26 @@ TEST_CASE("Overlays: a popup alone is not a dialog, the New dialog is", "[overla
     u.closeOverlay(Overlay::EditColors);
     u.openOverlay(Overlay::NewDialog);
     REQUIRE(u.overlays().dialogOpen());
+}
+
+TEST_CASE("Overlays: About is a dialog, Escape closes it, and the question can stack over it", "[overlays]")
+{
+    AppState s;
+    s.ports.useImageCodec(&testCodec());
+    s.openOverlay(Overlay::About);
+    REQUIRE(s.overlays().isOpen(Overlay::About));
+    REQUIRE(s.overlays().dialogOpen()); // the file shortcuts wait, as for Properties
+    REQUIRE(s.overlays().top() == Overlay::About);
+
+    // Closing the window with unsaved work while About is up: the question is shown over it.
+    makeDirty(s);
+    s.guard([] {});
+    REQUIRE(s.overlays().top() == Overlay::ConfirmSave);
+    REQUIRE(s.dismissTopOverlay()); // Escape answers the question first (Cancel)
+    REQUIRE(s.overlays().top() == Overlay::About);
+    REQUIRE(s.dismissTopOverlay()); // then closes About
+    REQUIRE_FALSE(s.overlays().any());
+    REQUIRE_FALSE(s.dismissTopOverlay());
 }
 
 TEST_CASE("Overlays: ConfirmSave cannot be opened or closed by hand", "[overlays]")

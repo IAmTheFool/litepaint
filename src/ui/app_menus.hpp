@@ -9,7 +9,7 @@
 #include "ui/file_commands.hpp"
 #include "ui/widgets/menu_model.hpp"
 
-// The menus of Paint: File, Edit, View, Tool. They replace the old "file / zoom"
+// The menus of Paint: File, Edit, Image, View, Tool, Help. They replace the old "file / zoom"
 // toolbar, so every command that bar had is here, with its accelerator shown
 // and bound (installMenuShortcuts, called from window_bindings.hpp).
 //
@@ -191,5 +191,14 @@ inline std::vector<Menu> makeAppMenus(AppState& state)
                             [&state] { state.colors.transparentBack = !state.colors.transparentBack; }, noOverlay,
                             [&state] { return state.colors.transparentBack; });
 
-    return {std::move(file), std::move(edit), std::move(image), std::move(view), std::move(tool)};
+    Menu help{"Help", {}};
+    help.items.emplace_back("About LitePaint", Key::Unknown, KeyModifiers{},
+                            [&state]
+                            {
+                                state.closeOverlay(Overlay::Popup);
+                                state.openOverlay(Overlay::About);
+                            },
+                            noDialog);
+
+    return {std::move(file), std::move(edit), std::move(image), std::move(view), std::move(tool), std::move(help)};
 }

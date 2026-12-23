@@ -27,6 +27,8 @@
 #include <type_traits>
 #include <typeinfo>
 
+#include "core/info/app_info.hpp"
+#include "io/command_line.hpp"
 #include "state/app_state.hpp"
 #include "state/selection_commands.hpp"
 #include "state/image_commands.hpp"
@@ -132,6 +134,8 @@ bool near(float a, float b, float eps = 0.01f) { return std::fabs(a - b) <= eps;
 #include "cases/app_state.inc"
 #include "cases/state.inc"
 #include "cases/overlays.inc"
+#include "cases/command_line.inc"
+#include "cases/packaging.inc"
 #include "cases/layering.inc"
 #include "cases/tools.inc"
 #include "cases/shapes.inc"

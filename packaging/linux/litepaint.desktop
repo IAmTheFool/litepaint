@@ -1,9 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=Litepaint
-Comment=Lightweight paint app
-Exec=litepaint
+Name=LitePaint
+GenericName=Paint Program
+Comment=Lightweight paint program
+Keywords=paint;draw;sketch;bitmap;image;picture;
+Exec=litepaint %f
 Icon=litepaint
 Terminal=false
 Categories=Graphics;2DGraphics;RasterGraphics;
+MimeType=image/png;image/jpeg;image/bmp;image/gif;image/tiff;image/openraster;
 StartupWMClass=litepaint

@@ -10,36 +10,34 @@
   <img src="docs/screenshot.png" width="720" alt="LitePaint window: toolbars, tool strip and a blank page">
 </p>
 
-## What it does today
+## What it does
 
-- **Six tools:** pen, eraser, line, rectangle, ellipse and hand. Shapes are drawn on the picture as you drag; hold **Shift** to constrain (45-degree lines, squares, circles) and **Alt** to draw from the center.
-- **Color:** a picker popup (saturation/value square, hue bar, hex field), ten swatches, and the last ten colors you drew with.
-- **Brush:** size from 1 to 100 and opacity from 5% to 100%, with a live preview of the brush at the current zoom. The pen draws smoothed, anti-aliased lines; the eraser and shapes have hard pixels like classic Paint (**Tool, Smooth Edges** turns on anti-aliasing for them).
-- **Any picture size** from 1 x 1 to 8192 x 8192 pixels, with presets (Letter, A4, 1920 x 1080, square).
-- **View:** wheel zoom about the pointer, middle or right drag to pan, scrollbars, Fit and 100%, and a status bar with the cursor position in document units.
-- **A real bitmap:** the picture is pixels, drawn on the GPU as textures. Zoomed in you see hard pixels; zoomed out it is filtered. While you draw only the box that changed is copied and repainted.
-- **Undo and redo**, one step per stroke, shape or Clear: at most 50 steps and 256 MB of history, and only the 128 x 128 squares you touched are kept.
-- **Files:** open and save **PNG** and **JPEG** (by the file name; the default is PNG). Old `.litepaint` files still open, as pictures ([docs/file-format.md](docs/file-format.md)). Saving is atomic, so a failed save never damages your file. Drop a picture on the window to open it. The app asks "Save changes?" before anything that would discard your work, including closing the window.
+LitePaint is modelled on Microsoft Paint: a bitmap you draw on with two colors (left button Color 1, right
+button Color 2), a ribbon, and Paint's keys.
 
-The picture is opaque (like classic Paint): the eraser paints white and there is no transparency yet. There is no fill, text, selection or layers yet.
+- **Tools:** pen, pencil, eraser, fill, color picker, magnifier, line, curve, polygon, 20 editable shapes,
+  rectangle and free-form selection, text, and hand. Every stroke is one undo step (50 steps).
+- **Selection and clipboard:** move, copy, stretch, rotate, flip, crop; cut, copy and paste with other programs.
+- **Image menu:** crop, rotate, flip, resize and skew, properties, and resizing the page by its edges.
+- **Layers and transparency** (PNG alpha, OpenRaster layers), rulers, gridlines, a thumbnail and zoom from 5% to 3200%.
+- **Files:** PNG, JPEG, BMP, GIF, TIFF and OpenRaster, opened and saved by the file name; old `.litepaint`
+  files still open. Saving is atomic, and a crash leaves a recovery copy that is offered at the next start.
+- **Any picture size** from 1 x 1 to 8192 x 8192 pixels.
 
-## Keys and mouse
+The full list is in the [changelog](CHANGELOG.md); how to use it is in the [user guide](docs/user-guide.md),
+with every keyboard shortcut. Not there yet: Paint's nine brushes and textured shape styles.
 
-| | |
-|---|---|
-| `B` `E` `L` `R` `O` `H` | pen, eraser, line, rectangle, ellipse, hand |
-| `[` / `]` | smaller / larger brush |
-| `Ctrl+N` `Ctrl+O` | new document, open |
-| `Ctrl+S` / `F12` | save (asks only the first time) / save as (`Ctrl+Shift+S` works too) |
-| `Ctrl+E` / `Ctrl+W` | image properties / resize and skew |
-| `Ctrl+Z` / `Ctrl+Y` | undo / redo |
-| `Ctrl+PgUp` `Ctrl+PgDn` `Ctrl+1` `Ctrl+0` | zoom in, zoom out, 100%, fit (`Ctrl+=` and `Ctrl+-` zoom too) |
-| `Space` + drag | pan (while the canvas has focus; the hand tool always works) |
-| `Esc` | close the open popup or dialog |
-| Mouse wheel | zoom about the pointer |
-| Middle or right drag | pan |
+## Running it
 
-The tool letters are ignored while a popup or dialog with a text field is open, so you can type a hex color without changing tools.
+```
+litepaint                  a blank page
+litepaint picture.png      open a picture
+litepaint --help           the options
+```
+
+Releases are on the [releases page](https://github.com/IAmTheFool/litepaint/releases): a Windows installer
+(which can add LitePaint to the *Open with* list of pictures) and a zip, and on Linux a `.deb` (which adds a
+desktop entry, so *Open with* works in the file manager) and a tarball.
 
 ## Building
 
@@ -78,13 +76,13 @@ The unit tests cover everything that does not need a window: the drawing model, 
 ctest --preset msvc-debug        (or gcc-debug)
 ```
 
-Run one group by its tag, for example `ctest --preset msvc-debug -L tools`. Three more checks have presets or switches: `cmake --preset gcc-release-strict` (warnings as errors), `cmake --preset gcc-debug-asan` (the tests under AddressSanitizer and UBSan) and `-DLITEPAINT_CLANG_TIDY=ON` (clang-tidy while building); CI runs all three. They are described under "Checks" in [docs/architecture.md](docs/architecture.md). See [docs/testing.md](docs/testing.md) for the tags and what each test checks. Things that need a window are checked by hand from a checklist (`docs/manual-tests.md`, still to be written).
+Run one group by its tag, for example `ctest --preset msvc-debug -L tools`. Three more checks have presets or switches: `cmake --preset gcc-release-strict` (warnings as errors), `cmake --preset gcc-debug-asan` (the tests under AddressSanitizer and UBSan) and `-DLITEPAINT_CLANG_TIDY=ON` (clang-tidy while building); CI runs all three. They are described under "Checks" in [docs/architecture.md](docs/architecture.md). See [docs/testing.md](docs/testing.md) for the tags and what each test checks. Things that need a window are checked by hand from a checklist ([docs/manual-tests.md](docs/manual-tests.md)).
 
 ## How the code is organized
 
 ```
 src/core/    pure logic, no UI: drawing, tools, color, brush, viewport
-src/io/      the .litepaint file format
+src/io/      files: PNG and the other formats, the old .litepaint, settings, recovery copies, the command line
 src/state/   the application state: document, tools, dialogs, status text
 src/app/     the App: wires the state, the root view and the window together
 src/ui/      everything that touches LiteUI: panels, widgets, popups, shortcuts
@@ -98,6 +96,8 @@ docs/        the documentation below
 
 | | |
 |---|---|
+| [docs/user-guide.md](docs/user-guide.md) | how to use LitePaint, and every shortcut |
+| [CHANGELOG.md](CHANGELOG.md) | what changed in each release |
 | [docs/architecture.md](docs/architecture.md) | how the code fits together and the rules that keep it that way |
 | [docs/headers.md](docs/headers.md) | one entry for every source file: constants, types, functions |
 | [docs/testing.md](docs/testing.md) | running the tests, and what each case checks |
