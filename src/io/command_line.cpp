@@ -38,9 +38,11 @@ std::vector<std::string> arguments(int /*argc*/, char** /*argv*/)
     LPWSTR* wide = CommandLineToArgvW(GetCommandLineW(), &count);
     if (wide == nullptr)
         return out;
+
     for (int i = 1; i < count; ++i) // 0 is the program
         out.push_back(toUtf8(wide[i]));
-    LocalFree(wide);
+
+    LocalFree(static_cast<HLOCAL>(wide));
     return out;
 }
 
